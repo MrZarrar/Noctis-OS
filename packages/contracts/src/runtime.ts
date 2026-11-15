@@ -508,6 +508,9 @@ export const RuntimeTurnEvidenceSchema = z
       .object({
         inputTokens: z.int().nonnegative().optional(),
         outputTokens: z.int().nonnegative().optional(),
+        /** Context the provider served from its prompt cache, and wrote to it: most of a long session. */
+        cacheReadTokens: z.int().nonnegative().optional(),
+        cacheWriteTokens: z.int().nonnegative().optional(),
       })
       .strict()
       .optional(),

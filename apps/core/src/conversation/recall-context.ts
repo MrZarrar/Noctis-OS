@@ -31,6 +31,24 @@ const PREAMBLE =
 /** Freshness a line is not worth carrying: nobody looked, or the note is gone. */
 const CARRIED: ReadonlySet<string> = new Set(["current", "stale"]);
 
+/** A note the old vault engine made for a name and nobody wrote in: it says nothing. */
+const STUB = "*Auto-created by the vault engine";
+
+/**
+ * The prompts this thread's earlier turns were sent with, recall included. A note quoted there
+ * is already in the conversation, and a second copy is paid for on every later step.
+ */
+function earlierPrompts(db: NoctisDatabase, threadId: string): string {
+  const rows = db
+    .prepare(
+      `SELECT json_extract(payload_json, '$.prompt') AS prompt FROM node_jobs
+        WHERE capability = 'runtime.turn' AND json_extract(payload_json, '$.threadId') = ?`,
+    )
+    .all(threadId) as Array<{ prompt: string | null }>;
+
+  return rows.map((row) => row.prompt ?? "").join("\n");
+}
+
 export interface RecallContextDeps {
   vaultRoot?: VaultRoot;
 }
@@ -56,14 +74,24 @@ export function recallForPrompt(
   db: NoctisDatabase,
   prompt: string,
   deps: RecallContextDeps,
+  threadId?: string,
 ): VaultRecallEvidence[] {
-  if (deps.vaultRoot === undefined) {
+  // A slash command is the runtime's own, and only runs with nothing in front of it.
+  if (deps.vaultRoot === undefined || prompt.trimStart().startsWith("/")) {
     return [];
   }
 
   const found = recallNamedIn(db, prompt, { root: deps.vaultRoot });
+  const earlier = threadId === undefined ? "" : earlierPrompts(db, threadId);
 
-  return found.evidence.filter((item) => CARRIED.has(item.freshness)).slice(0, MAX_LINES);
+  return found.evidence
+    .filter(
+      (item) =>
+        CARRIED.has(item.freshness) &&
+        !item.quote.trimStart().startsWith(STUB) &&
+        !earlier.includes(`- ${item.path} (`),
+    )
+    .slice(0, MAX_LINES);
 }
 
 function clip(text: string, max: number): string {

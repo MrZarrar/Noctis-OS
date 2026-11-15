@@ -565,6 +565,60 @@ describe("recall from what the owner typed", () => {
     expect(found.evidence[0]?.quote).toBe("My younger brother.");
   });
 
+  it("leaves tagged notes out when the message names a note, so a common word does not crowd it out", () => {
+    const kernel = makeKernel();
+    const root = vaultRoot();
+    writeFileSync(
+      join(root.path, "inbox/a-very-long-note-name-about-window-positions.md"),
+      "---\ntags: [alex]\n---\n\nChrome ignores the window position flag.\n",
+    );
+    indexVault(kernel, context, root, key());
+
+    const paths = recallNamedIn(kernel.db, "what do you know about alex", { root }).evidence.map(
+      (item) => item.path,
+    );
+
+    expect(paths).toContain("people/alex-kerr.md");
+    expect(paths).not.toContain("inbox/a-very-long-note-name-about-window-positions.md");
+  });
+
+  it("carries no empty stub, and no note this thread was already given", () => {
+    const kernel = makeKernel();
+    const root = vaultRoot();
+    const threadId = "0199a000-0000-7000-8000-0000000000e1";
+    writeFileSync(
+      join(root.path, "reference/codex.md"),
+      "*Auto-created by the vault engine - mentioned across your notes. Backlinks show where.*\n",
+    );
+    indexVault(kernel, context, root, key());
+    const ask = (text: string) =>
+      recallForPrompt(kernel.db, text, { vaultRoot: root }, threadId).map((item) => item.path);
+
+    expect(ask("ask codex about alex")).toContain("people/alex-kerr.md");
+    expect(ask("ask codex about alex")).not.toContain("reference/codex.md");
+
+    kernel.db
+      .prepare(
+        `INSERT INTO node_jobs (id, capability, status, idempotency_key, payload_version, payload_json, created_at, updated_at)
+         VALUES ('j1', 'runtime.turn', 'succeeded', 'k1', 1, ?, '2026-09-06', '2026-09-06')`,
+      )
+      .run(
+        JSON.stringify({
+          threadId,
+          prompt: promptWithRecall("ask codex about alex", [
+            ...recallForPrompt(kernel.db, "ask codex about alex", { vaultRoot: root }, threadId),
+          ]),
+        }),
+      );
+
+    expect(ask("and what else about alex")).toEqual([]);
+    expect(
+      recallForPrompt(kernel.db, "and what else about alex", { vaultRoot: root }).length,
+    ).toBeGreaterThan(0);
+    // A slash command is Claude Code's, not a question for the Vault.
+    expect(ask("/compact")).toEqual([]);
+  });
+
   it("a note indexed before tags were kept learns them on the next reindex", () => {
     const kernel = makeKernel();
     const root = vaultRoot();

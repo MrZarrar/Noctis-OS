@@ -329,6 +329,18 @@ export function effortLevels(model: ModelRef | undefined): NonNullable<ModelRef[
   return model.supportedEfforts ?? ["low", "medium", "high", "xhigh"];
 }
 
+/**
+ * Claude Code's own /compact: the conversation so far is replaced by a summary, so every later
+ * step re-reads the summary instead of the whole thread. Only Claude Code has the command.
+ */
+export function offersCompact(thread: {
+  threadId: string | undefined;
+  providerId: string | undefined;
+  steering: boolean;
+}): boolean {
+  return thread.threadId !== undefined && thread.providerId === "claude" && !thread.steering;
+}
+
 export function withEffort(model: ModelRef, effort: ModelRef["effort"]): ModelRef {
   const base = { ...model };
   delete base.effort;
@@ -719,6 +731,22 @@ export function PromptForm({
             style={buttonStyle}
           >
             {stopping ? "Stopping..." : "Stop"}
+          </button>
+        )}
+        {offersCompact({ threadId, providerId: selected?.providerId, steering }) && (
+          <button
+            type="button"
+            disabled={disabled || stopping}
+            title="Replace this conversation with a summary, so later messages use less"
+            onClick={() => {
+              onSend(
+                "/compact",
+                selected === undefined ? {} : { model: withEffort(selected, effort) },
+              );
+            }}
+            style={buttonStyle}
+          >
+            Compact
           </button>
         )}
         <button

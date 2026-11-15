@@ -14,6 +14,15 @@ export const EFFICIENCY_INSTRUCTIONS =
   "The owner prefers lower subscription and token usage over speed unless they explicitly ask for speed. Work in the current thread by default, including routine investigation, testing and review. This supersedes older guidance to use subagents as much as possible. Delegate when the owner asks, another PC or runtime is required, or a bounded isolated task is likely to reduce total usage. For Codex delegation, choose model by task size: gpt-6.1-terra for very simple tasks, gpt-6.1-sol for medium to complex tasks. Use Luna almost never, and only gpt-6-luna. When an independent check is necessary, use one concise review with only the relevant context and reuse that thread for follow-up. Keep tool output and handoffs short, and run focused checks appropriate to the change.";
 
 /**
+ * Measured 2026-11-15: every step of a turn re-reads the whole conversation, so tool output a
+ * main session never needed costs again on each later step. A job handed to a cheaper agent
+ * keeps its output out of that conversation. An agent starts with a context of its own, so a
+ * job of a step or two is cheaper done in place.
+ */
+export const CHEAPER_AGENTS_INSTRUCTIONS =
+  "You have two cheaper agents. Hand the bulk agent (Sonnet) a self-contained job of many steps whose detail you do not need back: a wide search, a mechanical change across files, a build-and-fix loop, a batch of renders or conversions. Hand the quick agent (Haiku) long extraction or a run of routine commands. Give each the goal, the files and the form of the answer, and ask for a short report. Keep in this thread anything of a few steps, anything that needs judgement, design or what was said here, and the check of their work. Do not use an agent that runs on your own model or a larger one.";
+
+/**
  * Left to itself the agent summarised its work in chat at the end, skipped what
  * it could not find, and went quiet while sub-agents worked. Told to show
  * everything, it then spent minutes building and screenshot-checking figures
@@ -208,7 +217,7 @@ ${
     : `${ACTING_INSTRUCTIONS}
 ${PRODUCTIVITY_INSTRUCTIONS}
 ${(input.runtime === "claude" || input.runtime === "codex") && lightsAgentsEnabled(input.env) ? "Use noctis_lights to read or change this PC's lights. Call it with {} first to get the light names and available scenes." : ""}
-${EFFICIENCY_INSTRUCTIONS}
+${EFFICIENCY_INSTRUCTIONS}${input.runtime === "claude" ? ` ${CHEAPER_AGENTS_INSTRUCTIONS}` : ""}
 ${WORKING_INSTRUCTIONS}`
 }`;
 }

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   PromptForm,
   effortLevels,
+  offersCompact,
   withEffort,
   lastRun,
   modelChoice,
@@ -293,4 +294,14 @@ describe("lastRun", () => {
       ]),
     ).toEqual({ model: CLAUDE, rootGrantId: "g-2" });
   });
+});
+
+it("offers Compact on a Claude thread that has a conversation and is not mid-turn", () => {
+  const thread = { threadId: "t1", providerId: "claude", steering: false };
+
+  expect(offersCompact(thread)).toBe(true);
+  // Nothing to summarise yet, a turn is running, or the runtime has no such command.
+  expect(offersCompact({ ...thread, threadId: undefined })).toBe(false);
+  expect(offersCompact({ ...thread, steering: true })).toBe(false);
+  expect(offersCompact({ ...thread, providerId: "codex" })).toBe(false);
 });

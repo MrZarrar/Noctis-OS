@@ -395,6 +395,131 @@ describe("the Claude Agent SDK runtime", () => {
     expect(calls[0]?.options?.resume).toBe(SESSION);
   });
 
+  it("sends /compact as the CLI's own command and says what it saved", async () => {
+    const { query, calls } = scripted(
+      list(
+        init(),
+        {
+          type: "system",
+          subtype: "compact_boundary",
+          session_id: SESSION,
+          compact_metadata: { trigger: "manual", pre_tokens: 412_300, post_tokens: 38_000 },
+        },
+        result({ result: "" }),
+      ),
+    );
+    const recorded = recorder();
+
+    const evidence = await createClaudeRuntime({ query }).turn(
+      input({ prompt: " /compact\n" }),
+      recorded.sink,
+    );
+    const first = await calls[0]?.prompt[Symbol.asyncIterator]().next();
+
+    // With a second text block beside it the CLI takes "/compact" for a prompt and only says it compacted.
+    expect(first?.value).toMatchObject({ message: { role: "user", content: "/compact" } });
+    expect(evidence.finalText).toBe("Compacted this conversation: 412k tokens down to 38k.");
+    expect(recorded.items.at(-1)).toMatchObject({
+      kind: "agent_message",
+      text: "Compacted this conversation: 412k tokens down to 38k.",
+    });
+  });
+
+  it("counts the cached tokens a turn read and wrote, which are nearly all of a long session", async () => {
+    const { query } = scripted(
+      list(
+        init(),
+        result({
+          usage: {
+            input_tokens: 12,
+            output_tokens: 5,
+            cache_read_input_tokens: 340_000,
+            cache_creation_input_tokens: 2_100,
+          },
+        }),
+      ),
+    );
+
+    const evidence = await createClaudeRuntime({ query }).turn(input(), recorder().sink);
+
+    expect(RuntimeTurnEvidenceSchema.parse(evidence).usage).toEqual({
+      inputTokens: 12,
+      outputTokens: 5,
+      cacheReadTokens: 340_000,
+      cacheWriteTokens: 2_100,
+    });
+  });
+
+  it("lists the PCs and folders again only when they changed or a compaction dropped them", async () => {
+    const targets = (online: boolean) => ({
+      pcs: [
+        { nodeId: "0199a000-0000-7000-8000-0000000000b1", hostId: "home", current: true, online },
+      ],
+      folders: [],
+      tasks: [],
+    });
+    const sent: string[] = [];
+    const { query } = scripted(async function* (params) {
+      yield init();
+      let turn = 0;
+      for await (const message of params.prompt) {
+        const content = message.message.content;
+        sent.push(typeof content === "string" ? content : JSON.stringify(content));
+        turn += 1;
+        if (turn === 3) {
+          yield {
+            type: "system",
+            subtype: "compact_boundary",
+            session_id: SESSION,
+            compact_metadata: { trigger: "auto", pre_tokens: 900_000, post_tokens: 40_000 },
+          };
+        }
+        yield result();
+      }
+    });
+    const runtime = createClaudeRuntime({ query });
+    const turn = (online: boolean) =>
+      runtime.turn(input({ sessionRef: SESSION, targets: targets(online) }), recorder().sink);
+
+    await turn(true);
+    await turn(true);
+    await turn(false);
+    await turn(false);
+    await runtime.close?.();
+
+    expect(sent.map((text) => text.includes("Owner's PCs"))).toEqual([true, false, true, true]);
+    expect(sent.every((text) => text.includes("<noctis-clock>"))).toBe(true);
+  });
+
+  it("leaves out the owner's plugins a Noctis session has no use for", async () => {
+    const { query, calls } = scripted(list(init(), result()));
+
+    await createClaudeRuntime({ query }).turn(input(), recorder().sink);
+
+    expect(calls[0]?.options?.settings).toEqual({
+      enabledPlugins: {
+        "postman@claude-plugins-official": false,
+        "auth0@claude-plugins-official": false,
+        "ui-theme-designer@claude-plugins-official": false,
+        "chrome-devtools-mcp@claude-plugins-official": false,
+      },
+    });
+  });
+
+  it("offers a Sonnet agent for bulk work and a Haiku agent for simple steps", async () => {
+    const { query, calls } = scripted(list(init(), result()));
+
+    await createClaudeRuntime({ query }).turn(input(), recorder().sink);
+
+    expect(calls[0]?.options?.agents).toMatchObject({
+      bulk: { model: "sonnet" },
+      quick: { model: "haiku" },
+    });
+    expect(calls[0]?.options?.systemPrompt).toMatchObject({
+      append: expect.stringContaining("bulk agent") as string,
+    });
+  });
+
   it("forks a session started outside Noctis instead of writing into it", async () => {
     const { query, calls } = scripted(list(init(), result()));
 

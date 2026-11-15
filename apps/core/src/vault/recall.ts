@@ -184,26 +184,32 @@ export function recallNamedIn(
     return recallOf(db, [], options);
   }
 
+  const exact = "(e.key = t.value OR instr(e.keys_index, '|' || t.value || '|') > 0)";
+  // A person is called by one of their names: "huda" for kasha-huda-amer.
+  const named = `(${exact} OR (e.type = 'person' AND instr('-' || e.key || '-', '-' || t.value || '-') > 0))`;
   const entities = db
     .prepare(
-      `SELECT DISTINCT e.id, e.key, e.item_id FROM vault_entities e, json_each(?) t
-        WHERE (e.key = t.value OR instr(e.keys_index, '|' || t.value || '|') > 0
-               -- A person is called by one of their names: "huda" for kasha-huda-amer.
-               OR (e.type = 'person' AND instr('-' || e.key || '-', '-' || t.value || '-') > 0)
+      `SELECT e.id, MAX(${named}) AS named FROM vault_entities e, json_each(?) t
+        WHERE (${named}
                -- A word a note is tagged with: "my family" finds the family.
                OR EXISTS (SELECT 1 FROM vault_items ti
                            WHERE ti.id = e.item_id AND instr(ti.tags, '|' || t.value || '|') > 0))
           ${options.includeSensitive === true ? "" : `AND ${VISIBLE_ENTITY}`}
-        ORDER BY (e.item_id IS NOT NULL) DESC,
-                 (e.key = t.value OR instr(e.keys_index, '|' || t.value || '|') > 0) DESC,
-                 length(e.key) DESC
+        GROUP BY e.id
+        ORDER BY named DESC, (e.item_id IS NOT NULL) DESC, MAX(${exact}) DESC, length(e.key) DESC
         LIMIT ?`,
     )
-    .all(JSON.stringify([...terms]), options.limit ?? DEFAULT_LIMIT) as Array<{ id: string }>;
+    .all(JSON.stringify([...terms]), options.limit ?? DEFAULT_LIMIT) as Array<{
+    id: string;
+    named: number;
+  }>;
+  // A tag is a common word ("noctis", "video"): when the message names a note, the notes that
+  // only share a tag with it took the places the named ones needed.
+  const byName = entities.filter((entity) => entity.named === 1);
 
   return recallOf(
     db,
-    entities.map((entity) => entity.id),
+    (byName.length > 0 ? byName : entities).map((entity) => entity.id),
     options,
   );
 }

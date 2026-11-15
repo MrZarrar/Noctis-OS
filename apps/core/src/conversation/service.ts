@@ -734,7 +734,7 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
         identityId,
         model: selected.model,
         userMessageId,
-        prompt: promptWithRecall(request.text, recallForPrompt(tx, request.text, deps)),
+        prompt: promptWithRecall(request.text, recallForPrompt(tx, request.text, deps, thread.id)),
         primaryRootGrantId,
         ...(session === undefined ? {} : { sessionRef: session.sessionRef }),
         ...(session?.forkPending === true ? { forkSession: true } : {}),

@@ -256,6 +256,40 @@ function realTmpdir(): string {
 /** Claude's artifact publishing, which competed with Noctis's own panels for showing work. */
 const DISALLOWED_TOOLS = ["Artifact", "ArtifactComments", "ArtifactData", "DesignSync"];
 
+/** Claude Code's own command: it only runs as the whole message, with nothing beside it. */
+const COMPACT = "/compact";
+
+/**
+ * Cheaper models for work the main session only needs the outcome of. The card says when to use
+ * them; each keeps the main session's tools.
+ */
+const CHEAPER_AGENTS: NonNullable<Options["agents"]> = {
+  bulk: {
+    description:
+      "Sonnet. A self-contained job of many steps whose detail the main thread does not need: wide searches, mechanical multi-file changes, build-and-fix loops, batches of renders.",
+    prompt:
+      "You do one bounded job for the main agent. Do exactly what was asked, check it, and end with a short report: what you did, what you found, the files you changed, and anything left undone. No narration.",
+    model: "sonnet",
+  },
+  quick: {
+    description:
+      "Haiku. Simple, well-specified steps: extracting facts from files or long output, running a list of routine commands, reformatting data.",
+    prompt:
+      "You do one simple, well-specified job for the main agent. Return only what was asked for, as short as it can be. If the job needs judgement you were not given, say so and stop.",
+    model: "haiku",
+  },
+};
+
+/**
+ * The owner's plugins switched off for a Noctis session only (VS Code keeps them). Each one's
+ * skills and tool lists are in every session's context before a word is typed: measured
+ * 2026-11-15, these four are 29 of 153 skills and 2 MCP servers. Noctis lends its own browser,
+ * so Chrome DevTools is a second one.
+ */
+const UNUSED_PLUGINS = ["postman", "auth0", "ui-theme-designer", "chrome-devtools-mcp"];
+
+const thousands = (tokens: number): string => `${String(Math.round(tokens / 1000))}k`;
+
 const QUESTIONS_IN_THREAD =
   "Noctis has shown these questions and their options to the owner in the thread. " +
   "End your turn now: do not pick an answer yourself or carry on with a default. " +
@@ -616,6 +650,8 @@ interface ClaudeProcess extends LiveProcess {
   background: Set<string>;
   /** Background tasks the CLI says are running, ambient ones left out. */
   liveTasks: number;
+  /** The PCs, folders and tasks last listed to the CLI, so an unchanged list is not sent again. */
+  listed: string | undefined;
 }
 
 export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime {
@@ -641,18 +677,29 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
       agents: new Map(),
       background: new Set(),
       liveTasks: 0,
+      listed: undefined,
       get alive() {
         return alive;
       },
       send(prompt, timeZone, targets, steer) {
+        const compact = prompt.trim() === COMPACT;
+        const listed = JSON.stringify(targets);
+        const clock = ownerClockBlock(timeZone, listed === proc.listed ? undefined : targets);
+
+        if (!compact) {
+          proc.listed = listed;
+        }
+
         inbox.push({
           type: "user",
           message: {
             role: "user",
-            content: [
-              { type: "text", text: prompt },
-              { type: "text", text: ownerClockBlock(timeZone, targets) },
-            ],
+            content: compact
+              ? COMPACT
+              : [
+                  { type: "text", text: prompt },
+                  { type: "text", text: clock },
+                ],
           },
           parent_tool_use_id: null,
           ...steer,
@@ -808,6 +855,12 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
       disallowedTools: DISALLOWED_TOOLS,
       settingSources: ["user", "project", "local"],
       skills: "all",
+      agents: CHEAPER_AGENTS,
+      settings: {
+        enabledPlugins: Object.fromEntries(
+          UNUSED_PLUGINS.map((name) => [`${name}@claude-plugins-official`, false]),
+        ),
+      },
       // The preset keeps Claude Code's own prompt, so the owner's setup still loads.
       ...(card === undefined
         ? {}
@@ -1198,9 +1251,14 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
               break;
             }
             case "result": {
+              const { cache_read_input_tokens: read, cache_creation_input_tokens: wrote } =
+                message.usage;
+
               usage = {
                 inputTokens: message.usage.input_tokens,
                 outputTokens: message.usage.output_tokens,
+                ...(typeof read === "number" ? { cacheReadTokens: read } : {}),
+                ...(typeof wrote === "number" ? { cacheWriteTokens: wrote } : {}),
               };
 
               // A steer the CLI folded into this answer, or ran as its own turn
@@ -1245,6 +1303,28 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
             case "system": {
               if (message.subtype === "background_tasks_changed") {
                 proc.liveTasks = message.tasks.filter((task) => task.ambient !== true).length;
+                break;
+              }
+
+              if (message.subtype === "compact_boundary") {
+                // The summary may not carry the list of PCs and folders: send it again.
+                proc.listed = undefined;
+
+                if (message.compact_metadata.trigger === "manual") {
+                  const { pre_tokens: before, post_tokens: after } = message.compact_metadata;
+
+                  messageIndex += 1;
+                  finalText = `Compacted this conversation: ${thousands(before)} tokens${
+                    typeof after === "number" ? ` down to ${thousands(after)}` : ""
+                  }.`;
+                  emit({
+                    itemId: `msg-${String(messageIndex)}`,
+                    kind: "agent_message",
+                    status: "completed",
+                    text: finalText,
+                  });
+                }
+
                 break;
               }
 
