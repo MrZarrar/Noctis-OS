@@ -14,6 +14,8 @@ import {
   ConversationalIdentityIdSchema,
   ModelRefSchema,
   RuntimeItemSchema,
+  ATTACHMENT_MEDIA_TYPES,
+  maxAttachmentBytes,
 } from "@noctis/contracts";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { z } from "zod";
@@ -159,8 +161,11 @@ export interface ConversationActions {
    * `rootGrantId` pins the turn to one granted folder. When the host holding
    * it is asleep the core refuses with `node_offline` and writes nothing, so
    * the same prompt can be sent again unpinned.
+   *
+   * Resolves false when the prompt went nowhere and nothing holds it for a
+   * retry, so the composer can hand the text and files back. Never rejects.
    */
-  send: (text: string, options?: SendOptions) => Promise<void>;
+  send: (text: string, options?: SendOptions) => Promise<boolean>;
   cancel: (jobId: string) => Promise<void>;
   /** Free chat starts again; the old one stays on the conversation list. */
   startFresh: () => Promise<void>;
@@ -661,10 +666,36 @@ export function createConversation(
       return undefined;
     }
 
+    // Checked here as well as in the core: a phone that streams 300 MB at a
+    // core that has already answered 413 sees a dropped connection, not the 413.
+    for (const file of files) {
+      const limit = maxAttachmentBytes(file.type);
+
+      if (!(ATTACHMENT_MEDIA_TYPES as readonly string[]).includes(file.type)) {
+        fail(`${file.name} is a kind of file that cannot be attached`);
+        return undefined;
+      }
+
+      if (file.size > limit) {
+        fail(
+          `${file.name} is ${String(Math.ceil(file.size / 1048576))} MB. ${file.type.startsWith("video/") ? "A video" : "A file"} can be at most ${String(limit / 1048576)} MB`,
+        );
+        return undefined;
+      }
+    }
+
     const ids: string[] = [];
 
     for (const file of files) {
-      const response = await transport.upload(file);
+      let response;
+
+      try {
+        response = await transport.upload(file);
+      } catch {
+        fail(`${file.name} did not upload: the connection to Noctis dropped. Nothing was sent`);
+        return undefined;
+      }
+
       const parsed = AttachmentRecordSchema.safeParse(response.body);
 
       if (response.status !== 200 || !parsed.success) {
@@ -721,6 +752,66 @@ export function createConversation(
     return response.body;
   }
 
+  async function sendOnce(text: string, options?: SendOptions): Promise<boolean> {
+    sends += 1;
+    const attachmentIds = await uploadAll(options?.files ?? []);
+
+    if (attachmentIds === undefined) {
+      return false;
+    }
+
+    const sendThreadId = options?.threadId ?? openThreadId;
+    const body = await command("conversation.send", {
+      identityId,
+      text,
+      ...(sendThreadId !== undefined
+        ? { threadId: sendThreadId }
+        : objectiveId === undefined
+          ? {}
+          : { objectiveId }),
+      ...(options?.model === undefined ? {} : { model: options.model }),
+      ...(options?.rootGrantId === undefined ? {} : { rootGrantId: options.rootGrantId }),
+      ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
+    });
+
+    if (body === undefined) {
+      // Task 2.6: the core wrote nothing, so the same prompt is still
+      // sendable. Offered rather than retried automatically — "run this on a
+      // different machine" is a decision about where the owner's files are,
+      // and it is not one to make on their behalf.
+      if (lastRefusal?.reason === "node_offline") {
+        set({
+          offlineRetry: { text, options: options ?? {} },
+          error: "That machine is offline. The same prompt can run elsewhere.",
+        });
+        // Held for "run elsewhere", so the composer keeps nothing.
+        return true;
+      }
+
+      return false;
+    }
+
+    set({ offlineRetry: undefined });
+
+    const turn = TurnSchema.safeParse(body);
+
+    if (!turn.success) {
+      fail("The core returned a turn that does not match its contract");
+      return true;
+    }
+
+    if (state.thread?.id === turn.data.threadId) {
+      // Known thread: the job id is what lets the first delta through.
+      upsertTurn(turn.data);
+      await loadMessages(turn.data.threadId);
+      return true;
+    }
+
+    // First prompt on this thread: the core created it inside the send.
+    await loadThread();
+    return true;
+  }
+
   const store: ConversationStore = {
     getState: () => state,
     subscribe: (listener) => {
@@ -747,62 +838,11 @@ export function createConversation(
       subscription?.close();
       subscription = undefined;
     },
-    send: async (text, options) => {
-      sends += 1;
-      const attachmentIds = await uploadAll(options?.files ?? []);
-
-      if (attachmentIds === undefined) {
-        return;
-      }
-
-      const sendThreadId = options?.threadId ?? openThreadId;
-      const body = await command("conversation.send", {
-        identityId,
-        text,
-        ...(sendThreadId !== undefined
-          ? { threadId: sendThreadId }
-          : objectiveId === undefined
-            ? {}
-            : { objectiveId }),
-        ...(options?.model === undefined ? {} : { model: options.model }),
-        ...(options?.rootGrantId === undefined ? {} : { rootGrantId: options.rootGrantId }),
-        ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
-      });
-
-      if (body === undefined) {
-        // Task 2.6: the core wrote nothing, so the same prompt is still
-        // sendable. Offered rather than retried automatically — "run this on a
-        // different machine" is a decision about where the owner's files are,
-        // and it is not one to make on their behalf.
-        if (lastRefusal?.reason === "node_offline") {
-          set({
-            offlineRetry: { text, options: options ?? {} },
-            error: "That machine is offline. The same prompt can run elsewhere.",
-          });
-        }
-
-        return;
-      }
-
-      set({ offlineRetry: undefined });
-
-      const turn = TurnSchema.safeParse(body);
-
-      if (!turn.success) {
-        fail("The core returned a turn that does not match its contract");
-        return;
-      }
-
-      if (state.thread?.id === turn.data.threadId) {
-        // Known thread: the job id is what lets the first delta through.
-        upsertTurn(turn.data);
-        await loadMessages(turn.data.threadId);
-        return;
-      }
-
-      // First prompt on this thread: the core created it inside the send.
-      await loadThread();
-    },
+    send: (text, options) =>
+      sendOnce(text, options).catch((failure: unknown) => {
+        fail(`Could not reach Noctis${failure instanceof Error ? `: ${failure.message}` : ""}`);
+        return false;
+      }),
     retryElsewhere: async () => {
       const pending = state.offlineRetry;
 
@@ -939,7 +979,7 @@ export function useConversation(
 
   return {
     ...snapshot,
-    send: store?.send ?? noTransport,
+    send: store?.send ?? (() => Promise.resolve(false)),
     retryElsewhere: store?.retryElsewhere ?? noTransport,
     cancel: store?.cancel ?? noTransport,
     startFresh: store?.startFresh ?? noTransport,

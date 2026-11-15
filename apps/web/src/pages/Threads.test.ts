@@ -63,7 +63,7 @@ function conversationWith(turns: Turn[]): ConversationState {
     children: [],
     outputUrl: (id: string) => `/outputs/${id}`,
     error: undefined,
-    send: () => Promise.resolve(),
+    send: () => Promise.resolve(true),
     cancel: () => Promise.resolve(),
     startFresh: () => Promise.resolve(),
     startFreshIfIdle: () => Promise.resolve(),

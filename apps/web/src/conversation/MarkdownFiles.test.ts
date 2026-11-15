@@ -234,7 +234,7 @@ describe("Markdown file providers", () => {
     children: [],
     outputUrl: undefined,
     error: undefined,
-    send: () => Promise.resolve(),
+    send: () => Promise.resolve(true),
     cancel: () => Promise.resolve(),
     startFresh: () => Promise.resolve(),
     startFreshIfIdle: () => Promise.resolve(),

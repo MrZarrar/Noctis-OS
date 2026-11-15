@@ -951,3 +951,32 @@ describe("createConversation", () => {
 
 const CHILD_ID = "0199a000-0000-7000-8000-0000000000f2";
 const childThread = { ...thread, id: CHILD_ID, parentThreadId: THREAD_ID, parentTurnId: TURN_ID };
+
+describe("a send that carries files", () => {
+  const photo = (bytes: number, type = "image/jpeg"): File => {
+    const file = new File(["x"], "photo.jpg", { type });
+    Object.defineProperty(file, "size", { value: bytes });
+    return file;
+  };
+
+  it("says so and reports failure when the upload's connection drops", async () => {
+    const scripted = core();
+    scripted.transport.upload = () => Promise.reject(new TypeError("Load failed"));
+    const store = createConversation(scripted.transport, "vesper", undefined);
+
+    await expect(store.send("look", { files: [photo(1024)] })).resolves.toBe(false);
+    expect(store.getState().error).toContain("photo.jpg");
+    expect(scripted.calls.some((call) => call.path.includes("conversation.send"))).toBe(false);
+  });
+
+  it("refuses a file over its cap before uploading a byte", async () => {
+    const scripted = core();
+    const upload = vi.fn();
+    scripted.transport.upload = upload;
+    const store = createConversation(scripted.transport, "vesper", undefined);
+
+    await expect(store.send("look", { files: [photo(11 * 1024 * 1024)] })).resolves.toBe(false);
+    expect(store.getState().error).toContain("10 MB");
+    expect(upload).not.toHaveBeenCalled();
+  });
+});

@@ -1099,7 +1099,7 @@ export function Threads({
                 }
                 onSend={(text, options) => {
                   follow.current = true;
-                  void conversation.send(text, options);
+                  return conversation.send(text, options);
                 }}
               />
             </div>

@@ -38,7 +38,7 @@ export interface PresenceProps {
   conversation: ConversationState;
   /** Whether a composer has the focus; the app's core reads the same signal. */
   listening: boolean;
-  onSend: (text: string, options: SendOptions) => void;
+  onSend: (text: string, options: SendOptions) => void | Promise<boolean>;
   onReview?: () => void;
   /** The whole thread, in Threads; Presence shows only the exchange in progress. */
   onOpenThread?: () => void;
@@ -369,7 +369,7 @@ export function Presence({
                     answerable
                     onAnswer={(text) => {
                       // On the model that asked, not the identity's default.
-                      onSend(text, { model: asking.model });
+                      void onSend(text, { model: asking.model });
                     }}
                   />
                 </div>
@@ -444,7 +444,7 @@ export function Presence({
             {...(presenceRun === undefined ? {} : { current: presenceRun })}
             onSend={(text, options) => {
               setSent(true);
-              onSend(text, options);
+              return onSend(text, options);
             }}
             {...(onSwitchIdentity === undefined ? {} : { onSwitchIdentity })}
             asleep={asleep}

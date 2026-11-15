@@ -476,9 +476,7 @@ function Workbench({
             conversation={conversation}
             listening={listening}
             // Stays on Presence, where the core shows the turn (owner, 2026-10-09).
-            onSend={(text, options) => {
-              void conversation.send(text, options);
-            }}
+            onSend={(text, options) => conversation.send(text, options)}
             onReview={() => show("Threads")}
             onOpenThread={() => show("Threads")}
             onSwitchIdentity={switchIdentity}

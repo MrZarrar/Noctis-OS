@@ -61,7 +61,11 @@ export interface PromptFormProps {
   stopping?: boolean;
   /** Under the identity switch: the clock, and the usage of the agent the picker is set to. */
   status?: (providerId: string | undefined) => ReactNode;
-  onSend: (text: string, options: SendOptions) => void;
+  /**
+   * A promise of false means the prompt went nowhere (an upload failed, the
+   * core refused it), and the box takes the text and files back.
+   */
+  onSend: (text: string, options: SendOptions) => void | Promise<boolean>;
   /**
    * Offered, the Vesper/Jester switch shows above the box, and typing exactly
    * `JESTER` or `VESPER` switches instead of sending (master plan §6).
@@ -401,6 +405,8 @@ export function PromptForm({
   const [chosen, setChosen] = useState<string>();
   const [chosenEfforts, setChosenEfforts] = useState<Record<string, ModelRef["effort"]>>({});
   const [files, setFiles] = useState<readonly File[]>([]);
+  // How many files the send in flight carries: a phone video takes minutes.
+  const [uploading, setUploading] = useState(0);
   const [preview, setPreview] = useState<File>();
   const previewLayer = useBackLayer("attachment", preview !== undefined, () => {
     setPreview(undefined);
@@ -453,7 +459,7 @@ export function PromptForm({
   const submit = (): void => {
     const trimmed = text.trim();
 
-    if (disabled || stopping || trimmed === "") {
+    if (disabled || stopping || uploading > 0 || trimmed === "") {
       return;
     }
 
@@ -469,13 +475,28 @@ export function PromptForm({
     sentUnstarted.current = threadId === undefined;
     // What the picker shows is what is sent, the default included, so the
     // thread keeps it for the next message.
-    onSend(text, {
+    const outcome = onSend(text, {
       ...(selected === undefined ? {} : { model: withEffort(selected, effort) }),
       ...(files.length === 0 ? {} : { files }),
       ...(rootGrantId === "" || lockedTo !== undefined ? {} : { rootGrantId }),
     });
     setText("");
     setFiles([]);
+
+    if (outcome === undefined) {
+      return;
+    }
+
+    setUploading(files.length);
+    void outcome.then((sent) => {
+      setUploading(0);
+
+      if (!sent) {
+        // Handed back, unless something else was typed or attached meanwhile.
+        setText((now) => (now === "" ? text : now));
+        setFiles((now) => (now.length === 0 ? files : now));
+      }
+    });
   };
 
   return (
@@ -739,7 +760,7 @@ export function PromptForm({
             disabled={disabled || stopping}
             title="Replace this conversation with a summary, so later messages use less"
             onClick={() => {
-              onSend(
+              void onSend(
                 "/compact",
                 selected === undefined ? {} : { model: withEffort(selected, effort) },
               );
@@ -751,10 +772,10 @@ export function PromptForm({
         )}
         <button
           type="submit"
-          disabled={disabled || stopping || text.trim() === ""}
+          disabled={disabled || stopping || uploading > 0 || text.trim() === ""}
           style={{
             ...sendStyle[identityId],
-            opacity: disabled || stopping || text.trim() === "" ? 0.55 : 1,
+            opacity: disabled || stopping || uploading > 0 || text.trim() === "" ? 0.55 : 1,
             cursor: disabled ? "default" : "pointer",
           }}
         >
@@ -800,6 +821,12 @@ export function PromptForm({
             {effortLabel === "xhigh" ? "Extra high" : effortLabel}
           </span>
         </label>
+      )}
+      {uploading > 0 && (
+        <p role="status" style={{ margin: 0, fontSize: 13, color: typography.color.muted }}>
+          Uploading {uploading === 1 ? "1 file" : `${String(uploading)} files`}. Keep this page
+          open.
+        </p>
       )}
       {files.length > 0 && (
         // Named and removable before the send, because an attachment the owner
