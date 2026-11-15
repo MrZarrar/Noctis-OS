@@ -184,6 +184,20 @@ describe("attachments", () => {
     expect(refused.status).toBe(413);
   });
 
+  it("takes a video past the 10 MB cap", async () => {
+    const core = await startTestCore();
+    const stored = await upload(
+      core,
+      Buffer.alloc(MAX_ATTACHMENT_BYTES + 1, 0x41),
+      "clip.mp4",
+      "video/mp4",
+    );
+
+    expect(stored.status).toBe(200);
+    expect(stored.body.mediaType).toBe("video/mp4");
+    expect(stored.body.sizeBytes).toBe(MAX_ATTACHMENT_BYTES + 1);
+  });
+
   it("refuses an upload with no credential at all", async () => {
     const core = await startTestCore();
     const refused = await upload(core, PNG, "shot.png", "image/png", {});

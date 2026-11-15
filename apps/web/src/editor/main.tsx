@@ -35,10 +35,8 @@ function EditorApp(): JSX.Element {
       try {
         const next = await openEditorSession(config.csrf);
         if (closed) return;
-        const url = new URL(location.href);
-        url.searchParams.set("screen", "Threads");
-        url.searchParams.set("thread", next.threadId);
-        history.replaceState(null, "", url);
+        // Open on Presence, which starts a fresh chat; the bridge routes every send into
+        // the Editor, so no thread is pinned here.
         currentPath = next.projectPath;
         setEditorSession(next);
         setSession(next);

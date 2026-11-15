@@ -122,7 +122,7 @@ import {
   SurfaceDisplaySchema,
   UpsertSurfaceIntentCommandSchema,
   FileRelativePathSchema,
-  MAX_ATTACHMENT_BYTES,
+  maxAttachmentBytes,
   ScreenViewPayloadSchema,
   UuidSchema,
 } from "@noctis/contracts";
@@ -2633,7 +2633,10 @@ export async function handleRequest(
     }
 
     if (req.method === "POST" && url.pathname === NODE_OUTPUT_PATH) {
-      const raw = await readBody(req, MAX_ATTACHMENT_BYTES);
+      const raw = await readBody(
+        req,
+        maxAttachmentBytes((req.headers["content-type"] ?? "").split(";")[0]?.trim() ?? ""),
+      );
       const result =
         raw === "too_large"
           ? {
@@ -2880,7 +2883,10 @@ export async function handleRequest(
     // and a second place for a filename to be smuggled through, for a form
     // Noctis never renders.
     if (req.method === "POST" && url.pathname === ATTACHMENT_UPLOAD_PATH) {
-      const raw = await readBody(req, MAX_ATTACHMENT_BYTES);
+      const raw = await readBody(
+        req,
+        maxAttachmentBytes((req.headers["content-type"] ?? "").split(";")[0]?.trim() ?? ""),
+      );
 
       if (raw === "too_large") {
         send(

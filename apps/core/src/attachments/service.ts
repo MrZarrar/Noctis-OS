@@ -5,7 +5,7 @@ import {
   AttachmentFilenameSchema,
   AttachmentMediaTypeSchema,
   AttachmentRecordSchema,
-  MAX_ATTACHMENT_BYTES,
+  maxAttachmentBytes,
 } from "@noctis/contracts";
 import type { Result } from "@noctis/domain";
 import { conflict, ok } from "@noctis/domain";
@@ -149,7 +149,7 @@ export function uploadAttachment(
     });
   }
 
-  if (upload.bytes.length === 0 || upload.bytes.length > MAX_ATTACHMENT_BYTES) {
+  if (upload.bytes.length === 0 || upload.bytes.length > maxAttachmentBytes(mediaType.data)) {
     return conflict({ kind: "unavailable", entity: "attachment", reason: "invalid_size" });
   }
 

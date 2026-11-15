@@ -350,7 +350,8 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
   };
 
   const requests = new WeakMap<Duplex, { req: IncomingMessage; res: ServerResponse }>();
-  const server: Server = createServer((req, res) => {
+  // The 5-minute default would cut a 250 MB video upload from a phone's uplink.
+  const server: Server = createServer({ requestTimeout: 30 * 60_000 }, (req, res) => {
     const socket = req.socket;
     requests.set(socket, { req, res });
     res.once("close", () => {

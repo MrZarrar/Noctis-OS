@@ -47,18 +47,34 @@ export const ATTACHMENT_MEDIA_TYPES = [
   "text/csv",
   "text/markdown",
   "text/plain",
+  // Phone and desktop footage for the editor. Staged as a file path like any
+  // other attachment; the runtime opens it with ffmpeg, never as model input.
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
 ] as const;
 
 /**
  * 10 MB, and it is a cap on each file rather than on a prompt's worth of them.
+ * Video has its own larger cap, `MAX_VIDEO_ATTACHMENT_BYTES`; read the limit
+ * for a type through `maxAttachmentBytes`.
  *
  * ponytail: the bytes live in a SQLite BLOB column beside the row, so this
  * number is also how fast `core.db` can grow. That is the right trade at one
  * owner's volume — no second storage location to configure, back up, or leave
  * orphaned when a row is deleted — and the upgrade path is a content-addressed
  * file store beside the database keyed by the checksum already recorded here.
+ * Video makes both costs real: its bytes still go into the BLOB and are held in
+ * memory whole during upload and download, up to 250 MB. The upgrade path is
+ * the file store above plus a streamed upload instead of `readBody`.
  */
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+export const MAX_VIDEO_ATTACHMENT_BYTES = 250 * 1024 * 1024;
+
+export function maxAttachmentBytes(mediaType: string): number {
+  return mediaType.startsWith("video/") ? MAX_VIDEO_ATTACHMENT_BYTES : MAX_ATTACHMENT_BYTES;
+}
 
 export const AttachmentMediaTypeSchema = z.enum(ATTACHMENT_MEDIA_TYPES);
 
@@ -87,7 +103,7 @@ export const AttachmentRecordSchema = z
     id: UuidSchema,
     filename: AttachmentFilenameSchema,
     mediaType: AttachmentMediaTypeSchema,
-    sizeBytes: z.int().positive().max(MAX_ATTACHMENT_BYTES),
+    sizeBytes: z.int().positive().max(MAX_VIDEO_ATTACHMENT_BYTES),
     /** sha256 of the bytes, hex. The node verifies its download against it. */
     checksum: z.string().regex(/^[0-9a-f]{64}$/),
     /** The `external_reference` this upload created. */
