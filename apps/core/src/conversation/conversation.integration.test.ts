@@ -1396,6 +1396,44 @@ describe("conversation service", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  it("a stopped first turn still keeps its session, so the next message continues it", async () => {
+    const core = await startTestCore();
+    const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));
+    const node = await connectFake(core, directory);
+
+    await setDefault(core);
+    const first = await send(core, "turn-a");
+    await waitFor(() => node.jobs().length === 1, "the first job");
+    const firstJob = lastTurnJob(node).assignment.jobId;
+
+    const stopped = await command(core, "conversation.cancel", {
+      idempotencyKey: "stop-a",
+      jobId: firstJob,
+    });
+    expect(stopped.status).toBe(200);
+
+    // The node still reports how the stopped turn ended, with its session.
+    node.frame({
+      kind: "result",
+      jobId: firstJob,
+      outcome: "succeeded",
+      evidence: { model: MODEL, sessionRef: "sess-stop", itemCount: 1, stoppedReason: "cancelled" },
+    });
+
+    await waitFor(() => {
+      const row = core.core.kernel.db
+        .prepare("SELECT session_ref FROM identity_sessions WHERE thread_id = ?")
+        .get(first.body.threadId as string) as Body | undefined;
+      return row?.session_ref === "sess-stop";
+    }, "the stopped turn's session to be kept");
+
+    await send(core, "turn-b");
+    await waitFor(() => node.jobs().length === 2, "the second job");
+    expect(lastTurnJob(node).payload.sessionRef).toBe("sess-stop");
+
+    rmSync(directory, { recursive: true, force: true });
+  });
+
   it("GET /turns is every thread's turns, newest first: what Missions reads", async () => {
     const core = await startTestCore();
     const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));

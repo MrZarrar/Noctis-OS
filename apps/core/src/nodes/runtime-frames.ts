@@ -8,6 +8,8 @@ export interface RuntimeFrameHandlers {
   onDelegate(nodeId: string, jobId: string, delegation: RuntimeDelegation): void;
   /** Whether a steer reached the running turn. */
   onSteered(nodeId: string, jobId: string, steerId: string, delivered: boolean): void;
+  /** A result the job record refused because the job was already cancelled. */
+  onLateResult(nodeId: string, jobId: string, evidence: unknown): void;
 }
 
 export interface RuntimeFrameHub extends RuntimeFrameHandlers {
@@ -50,6 +52,9 @@ export function createRuntimeFrameHub(onError?: (error: unknown) => void): Runti
     },
     onSteered(nodeId, jobId, steerId, delivered) {
       each((handlers) => handlers.onSteered?.(nodeId, jobId, steerId, delivered));
+    },
+    onLateResult(nodeId, jobId, evidence) {
+      each((handlers) => handlers.onLateResult?.(nodeId, jobId, evidence));
     },
     subscribe(handlers) {
       subscribers.add(handlers);

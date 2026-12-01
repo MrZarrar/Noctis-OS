@@ -1774,6 +1774,59 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     }
   }
 
+  /**
+   * One session per thread x provider x node: the next turn on this thread
+   * resumes it instead of replaying the thread into a fresh process.
+   */
+  function keepSession(db: NoctisDatabase, turn: Turn, sessionRef: string, at: string): void {
+    if (turn.nodeId === undefined) {
+      return;
+    }
+
+    db.prepare(
+      `INSERT INTO identity_sessions
+         (id, thread_id, provider_id, node_id, session_ref, root_grant_id,
+        created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (thread_id, provider_id, node_id) DO UPDATE SET
+         session_ref = excluded.session_ref,
+         root_grant_id = excluded.root_grant_id,
+         fork_pending = 0,
+         updated_at = excluded.updated_at`,
+    ).run(
+      kernel.ids.nextId(),
+      turn.threadId,
+      turn.model.providerId,
+      turn.nodeId,
+      sessionRef,
+      turn.rootGrantId ?? null,
+      at,
+      at,
+    );
+  }
+
+  /**
+   * Stop cancels the job before the node reports back, so completeTurn runs
+   * with no session. The runtime still returns one with the stopped turn:
+   * keep it, or a first turn that was stopped is forgotten.
+   */
+  function onLateResult(nodeId: string, jobId: string, evidence: unknown): void {
+    const turn = getTurnByJobId(kernel.db, jobId);
+    const parsed = RuntimeTurnEvidenceSchema.safeParse(evidence);
+
+    if (
+      turn === undefined ||
+      turn.status !== "cancelled" ||
+      turn.nodeId !== nodeId ||
+      !parsed.success ||
+      parsed.data.sessionRef === undefined
+    ) {
+      return;
+    }
+
+    keepSession(kernel.db, turn, parsed.data.sessionRef, nowIso());
+  }
+
   function completeTurn(jobId: string, final: Final): void {
     const turn = getTurnByJobId(kernel.db, jobId);
 
@@ -1788,29 +1841,8 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
       // Whichever of result, cancel, or expiry lands first is the completion.
       { scope: "conversation.complete", key: `complete:${jobId}`, resultId: turn.id },
       (tx) => {
-        if (final.sessionRef !== undefined && turn.nodeId !== undefined) {
-          // One session per thread x provider x node: the next turn on this
-          // thread resumes it instead of replaying the thread into a fresh process.
-          tx.prepare(
-            `INSERT INTO identity_sessions
-               (id, thread_id, provider_id, node_id, session_ref, root_grant_id,
-              created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (thread_id, provider_id, node_id) DO UPDATE SET
-               session_ref = excluded.session_ref,
-               root_grant_id = excluded.root_grant_id,
-               fork_pending = 0,
-               updated_at = excluded.updated_at`,
-          ).run(
-            kernel.ids.nextId(),
-            turn.threadId,
-            turn.model.providerId,
-            turn.nodeId,
-            final.sessionRef,
-            turn.rootGrantId ?? null,
-            at,
-            at,
-          );
+        if (final.sessionRef !== undefined) {
+          keepSession(tx, turn, final.sessionRef, at);
         }
 
         tx.prepare(
@@ -1976,6 +2008,7 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     onAsk,
     onDelegate,
     onSteered,
+    onLateResult,
   });
   const unsubscribeEvents = kernel.broker.subscribe(onEvents);
 

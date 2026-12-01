@@ -330,6 +330,13 @@ export function attachNodeSocket(deps: NodeSocketDeps): SocketRealm {
           jobId,
           conflict: recorded.conflict.kind,
         });
+
+        // A stopped turn is cancelled before its node reports back, and the
+        // node's result is refused. Its session is still the thread's.
+        if (outcome === "succeeded") {
+          deps.runtime.onLateResult(nodeId, jobId, evidence);
+        }
+
         return;
       }
 
