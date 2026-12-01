@@ -13,6 +13,10 @@ export interface ChromeProps {
   onExplore: (exploring: boolean) => void;
   onLeave?: () => void;
   onReturnToAtrium?: () => void;
+  /** Shown in the atrium: the way into the French study, which has no painted door. */
+  onFrench?: () => void;
+  /** False in rooms with their own controls instead of a palace search. */
+  searchable?: boolean;
 }
 
 export function Chrome({
@@ -25,6 +29,8 @@ export function Chrome({
   onExplore,
   onLeave,
   onReturnToAtrium,
+  onFrench,
+  searchable = true,
 }: ChromeProps): JSX.Element {
   const reduced = useReducedMotion() ?? false;
 
@@ -59,55 +65,72 @@ export function Chrome({
         >
           <h1>Thought Palace</h1>
           <hr aria-hidden />
-          <div className="palace-search">
-            <Search size={17} aria-hidden />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => onQuery(event.target.value)}
-              placeholder={scope === "room" ? `Search ${roomName.toLowerCase()}` : "Search"}
-              aria-label={scope === "room" ? `Search ${roomName}` : "Search the whole palace"}
+          {searchable && (
+            <>
+              <div className="palace-search">
+                <Search size={17} aria-hidden />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(event) => onQuery(event.target.value)}
+                  placeholder={scope === "room" ? `Search ${roomName.toLowerCase()}` : "Search"}
+                  aria-label={scope === "room" ? `Search ${roomName}` : "Search the whole palace"}
+                  style={{ pointerEvents: "auto" }}
+                />
+              </div>
+              <div className="palace-search-scope" role="radiogroup" aria-label="Where to search">
+                {(
+                  [
+                    ["palace", "All of the palace"],
+                    ["room", roomName],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={scope === value}
+                    onClick={() => onScope(value)}
+                    style={{ pointerEvents: "auto" }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {!searchable && <p className="palace-room-name">{roomName}</p>}
+          {onFrench !== undefined && (
+            <button
+              type="button"
+              className="palace-french-door"
+              onClick={onFrench}
               style={{ pointerEvents: "auto" }}
-            />
-          </div>
-          <div className="palace-search-scope" role="radiogroup" aria-label="Where to search">
-            {(
-              [
-                ["palace", "All of the palace"],
-                ["room", roomName],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={scope === value}
-                onClick={() => onScope(value)}
-                style={{ pointerEvents: "auto" }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+            >
+              French study
+            </button>
+          )}
         </motion.div>
       </div>
 
-      <div className="palace-explore-anchor" data-exploring={exploring}>
-        <button
-          type="button"
-          className="palace-explore"
-          onClick={() => onExplore(!exploring)}
-          aria-pressed={exploring}
-          style={{ pointerEvents: "auto" }}
-        >
-          <ChevronUp
-            size={17}
-            aria-hidden
-            style={{ transform: exploring ? "rotate(180deg)" : "none" }}
-          />
-          {exploring ? "Return to the desk" : "Explore the palace"}
-        </button>
-      </div>
+      {searchable && (
+        <div className="palace-explore-anchor" data-exploring={exploring}>
+          <button
+            type="button"
+            className="palace-explore"
+            onClick={() => onExplore(!exploring)}
+            aria-pressed={exploring}
+            style={{ pointerEvents: "auto" }}
+          >
+            <ChevronUp
+              size={17}
+              aria-hidden
+              style={{ transform: exploring ? "rotate(180deg)" : "none" }}
+            />
+            {exploring ? "Return to the desk" : "Explore the palace"}
+          </button>
+        </div>
+      )}
     </>
   );
 }

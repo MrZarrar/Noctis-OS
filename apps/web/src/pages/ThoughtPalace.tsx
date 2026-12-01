@@ -6,6 +6,7 @@ import { Chrome } from "../palace/scene/Chrome.js";
 import type { SearchScope } from "../palace/scene/Chrome.js";
 import { Collection } from "../palace/scene/Collection.js";
 import { Desk } from "../palace/scene/Desk.js";
+import { FrenchStudy } from "../palace/scene/FrenchStudy.js";
 import type { SaveState } from "../palace/scene/Desk.js";
 import { PalaceScene } from "../palace/scene/PalaceScene.js";
 import type { RoomId } from "../palace/scene/rooms.js";
@@ -46,15 +47,16 @@ export function ThoughtPalace({
   const [scope, setScope] = useState<SearchScope>("palace");
   const contents = palace.draft.command.contents;
 
-  const searching = palace.query.trim() !== "";
+  const french = room === "french";
+  const searching = !french && palace.query.trim() !== "";
   const scoped = room !== "atrium" && (!searching || scope === "room");
   const { setRoom: setDataRoom, setThisRoom } = palace;
   useEffect(() => {
-    if (room !== "atrium") setDataRoom(room);
+    if (room === "library" || room === "gallery") setDataRoom(room);
     setThisRoom(scoped);
   }, [room, scoped, setDataRoom, setThisRoom]);
 
-  const showCollection = room !== "atrium" || searching;
+  const showCollection = (room !== "atrium" && !french) || searching;
   const openId =
     palace.draft.command.expectedHash === undefined ? undefined : palace.draft.command.entryId;
 
@@ -63,15 +65,24 @@ export function ThoughtPalace({
       aria-label="Thought Palace"
       style={{ position: "relative", flex: 1, minHeight: 0, overflow: "hidden" }}
     >
-      <PalaceScene room={room} onRoomChange={setRoom} exploring={exploring}>
+      <PalaceScene room={room} onRoomChange={setRoom} exploring={french ? false : exploring}>
         <Chrome
           roomName={ROOMS[room].name}
           query={palace.query}
           onQuery={palace.setQuery}
           scope={scope}
           onScope={setScope}
-          exploring={exploring}
+          exploring={french ? false : exploring}
           onExplore={setExploring}
+          searchable={!french}
+          {...(room === "atrium"
+            ? {
+                onFrench: () => {
+                  setExploring(false);
+                  setRoom("french");
+                },
+              }
+            : {})}
           {...(onLeave === undefined ? {} : { onLeave })}
           {...(room === "atrium"
             ? {}
@@ -104,26 +115,30 @@ export function ThoughtPalace({
           />
         )}
 
-        <Desk
-          value={contents.body}
-          onChange={(body) => {
-            palace.update({ body });
-          }}
-          onSave={() => {
-            void palace.save();
-          }}
-          state={saveState(palace)}
-          dimmed={exploring}
-          disabled={palace.loadingEntry}
-          allowEmptyBody={contents.kind === "book" && Boolean(contents.title?.trim())}
-          {...(openId === undefined ? {} : { entryId: openId })}
-          openRequest={openRequest}
-          placeholder={
-            openId === undefined ? "What is on your mind?" : (contents.title ?? "Your writing")
-          }
-          actions={<DeskActions palace={palace} />}
-          details={<DeskDetails palace={palace} />}
-        />
+        {french && <FrenchStudy api={palace.api} dimmed={false} />}
+
+        {!french && (
+          <Desk
+            value={contents.body}
+            onChange={(body) => {
+              palace.update({ body });
+            }}
+            onSave={() => {
+              void palace.save();
+            }}
+            state={saveState(palace)}
+            dimmed={exploring}
+            disabled={palace.loadingEntry}
+            allowEmptyBody={contents.kind === "book" && Boolean(contents.title?.trim())}
+            {...(openId === undefined ? {} : { entryId: openId })}
+            openRequest={openRequest}
+            placeholder={
+              openId === undefined ? "What is on your mind?" : (contents.title ?? "Your writing")
+            }
+            actions={<DeskActions palace={palace} />}
+            details={<DeskDetails palace={palace} />}
+          />
+        )}
       </PalaceScene>
     </section>
   );

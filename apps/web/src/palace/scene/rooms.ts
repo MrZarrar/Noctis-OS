@@ -1,7 +1,7 @@
 import { OVERSCAN } from "./camera.js";
 import type { CameraStop } from "./camera.js";
 
-export type RoomId = "atrium" | "library" | "gallery";
+export type RoomId = "atrium" | "library" | "gallery" | "french";
 
 /**
  * A door, shelf or exhibit the owner can actually click.
@@ -74,6 +74,15 @@ export const ROOMS: Readonly<Record<RoomId, Room>> = {
     name: "The gallery",
     desk: { focus: { x: 0.5, y: 0.5 }, zoom: 1 / OVERSCAN },
     wide: { focus: { x: 0.5, y: 0.36 }, zoom: 1.26 },
+    hotspots: [],
+  },
+  // Réplique's room. It borrows the library's shelves until it has its own plate.
+  french: {
+    id: "french",
+    plate: "/palace/library.png",
+    name: "The French study",
+    desk: { focus: { x: 0.5, y: 0.5 }, zoom: 1 / OVERSCAN },
+    wide: { focus: { x: 0.5, y: 0.34 }, zoom: 1.28 },
     hotspots: [],
   },
 };

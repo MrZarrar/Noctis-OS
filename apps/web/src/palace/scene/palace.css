@@ -480,3 +480,261 @@
     transition: none !important;
   }
 }
+
+/* The French study: Réplique's room. */
+.palace-french-door {
+  border: 1px solid #b297694d;
+  border-radius: 999px;
+  background: #f5e9d5e8;
+  color: #4a3a22;
+  font:
+    italic 400 14px/1 Georgia,
+    "Times New Roman",
+    serif;
+  padding: 9px 18px;
+  cursor: pointer;
+  box-shadow: 0 2px 10px #513b171f;
+  transition:
+    background 160ms,
+    transform 160ms;
+}
+.palace-french-door:hover,
+.palace-french-door:focus-visible {
+  background: #fff9eb;
+  transform: translateY(-1px);
+}
+
+.palace-room-name {
+  margin: 0;
+  font:
+    italic 400 clamp(15px, 1.3cqw, 21px) / 1.2 Georgia,
+    serif;
+}
+
+.palace-scene[data-room="french"] .palace-heading h1,
+.palace-scene[data-room="french"] .palace-room-name {
+  color: #fff1d5;
+  text-shadow: 0 2px 16px #302011;
+}
+
+.palace-french {
+  position: absolute;
+  top: 27%;
+  bottom: 5%;
+  left: 7%;
+  right: 7%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr);
+  gap: 18px;
+  font-family: Georgia, "Times New Roman", serif;
+  color: #f6ead3;
+}
+
+.palace-french-main,
+.palace-french-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 20px 22px;
+  border-radius: 14px;
+  background: rgba(38, 27, 14, 0.58);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 18px 60px rgba(20, 12, 4, 0.42);
+}
+
+.palace-french-side {
+  overflow-y: auto;
+}
+
+.palace-french h2 {
+  margin: 0;
+  font:
+    400 19px/1.2 Georgia,
+    serif;
+  color: #f3e3c2;
+}
+
+.palace-french-dump {
+  display: grid;
+  gap: 8px;
+}
+
+.palace-french-dump > label {
+  font:
+    italic 400 17px/1.2 Georgia,
+    serif;
+  color: #f3e3c2;
+}
+
+.palace-french textarea,
+.palace-french input,
+.palace-french select {
+  font:
+    400 15px/1.45 Georgia,
+    serif;
+  color: #2f2416;
+  background: #fbf3e2;
+  border: 1px solid #a5895d66;
+  border-radius: 8px;
+  padding: 9px 11px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.palace-french textarea {
+  resize: vertical;
+  min-height: 5.5em;
+}
+
+.palace-french textarea:focus-visible,
+.palace-french input:focus-visible,
+.palace-french select:focus-visible,
+.palace-french button:focus-visible {
+  outline: 2px solid #e8c784;
+  outline-offset: 2px;
+}
+
+.palace-french-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.palace-french-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #c9b590;
+}
+
+.palace-french-result {
+  margin: 0;
+  font-size: 13px;
+  color: #ead8b0;
+}
+
+.palace-french-primary {
+  flex: none;
+  border: 1px solid #31472e;
+  border-radius: 999px;
+  background: #3d5a39;
+  color: #f8f1e0;
+  font:
+    400 14px/1 Georgia,
+    serif;
+  padding: 10px 18px;
+  cursor: pointer;
+  transition: background 160ms;
+}
+
+.palace-french-primary:hover:not(:disabled) {
+  background: #48693f;
+}
+
+.palace-french-primary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.palace-french-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-top: 6px;
+  border-top: 1px solid #f3e3c21f;
+}
+
+.palace-french-list-head h2 span {
+  margin-left: 6px;
+  font-size: 14px;
+  color: #c3ad88;
+}
+
+.palace-french-list-head input {
+  max-width: 15rem;
+  padding: 6px 10px;
+  font-size: 14px;
+}
+
+.palace-french-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 4px 0 0;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  align-content: start;
+}
+
+.palace-french-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 9px 4px;
+  border-bottom: 1px solid #f3e3c214;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.palace-french-list li span:first-child {
+  color: #fff4dc;
+}
+
+.palace-french-list li span:last-child {
+  color: #cdb994;
+}
+
+.palace-french-list .palace-french-empty {
+  display: block;
+  color: #c9b590;
+  font-size: 14px;
+  border: 0;
+}
+
+.palace-french-status {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f3e3c212;
+}
+
+.palace-french-status p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #ead8b0;
+}
+
+.palace-french-side form {
+  display: grid;
+  gap: 12px;
+}
+
+.palace-french-side label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  color: #e6d3ab;
+}
+
+.palace-french-side .palace-french-primary {
+  justify-self: start;
+}
+
+@container (max-width: 820px) {
+  .palace-french {
+    top: 22%;
+    left: 3%;
+    right: 3%;
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .palace-french-main {
+    min-height: 26rem;
+  }
+}
