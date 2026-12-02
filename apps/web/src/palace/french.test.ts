@@ -28,20 +28,21 @@ const entry = (body: string, extra: Partial<PalaceEntry> = {}): PalaceEntry => (
 
 describe("Réplique entries in the French study", () => {
   it("round-trips settings and ignores values Réplique would reject", () => {
-    const contents = settingsContents({ tutor: "codex:gpt-6-luna", lookup: "google", deck: " " });
+    const uses = { context: true, notes: false, check: true, cards: true };
+    const contents = settingsContents({ tutor: "codex:gpt-6-luna", deck: " ", uses });
     expect(PalaceContentsSchema.safeParse(contents).success).toBe(true);
     expect(contents.archived).toBe(true);
     expect(readSettings(entry(contents.body))).toEqual({
       tutor: "codex:gpt-6-luna",
-      lookup: "google",
       deck: "",
+      uses,
     });
-    expect(readSettings(entry('{"tutor":"gpt-9","lookup":"x"}'))).toEqual({
+    expect(readSettings(entry('{"tutor":"gpt-9","lookup":"tutor"}'))).toEqual({
       tutor: "",
-      lookup: "google",
       deck: "",
+      uses: { context: true, notes: true, check: true, cards: true },
     });
-    expect(readSettings(entry("not json")).lookup).toBe("google");
+    expect(readSettings(entry("not json")).uses.cards).toBe(true);
   });
 
   it("makes valid Palace contents for the book and a phrase note", () => {

@@ -19,15 +19,21 @@ export const TUTOR_CHOICES = [
   { value: "claude:claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
 ] as const;
 
-export const LOOKUP_CHOICES = [
-  { value: "google", label: "Google Translate" },
-  { value: "tutor", label: "The model" },
+/** What the model is used for. Google Translate handles everything else first. */
+export const MODEL_USES = [
+  { value: "context", label: "Explain subtitles in context" },
+  { value: "notes", label: "Lines in my notes Google can't handle" },
+  { value: "check", label: "Check Google's meanings before cards are made" },
+  { value: "cards", label: "Write usage notes, prompts and variants on cards" },
 ] as const;
+
+export type ModelUse = (typeof MODEL_USES)[number]["value"];
+export type ModelUses = Record<ModelUse, boolean>;
 
 export interface RepliqueSettings {
   tutor: string;
-  lookup: string;
   deck: string;
+  uses: ModelUses;
 }
 
 export interface RepliqueStatus {
@@ -60,11 +66,17 @@ const count = (value: unknown): number | undefined =>
 export function readSettings(entry: PalaceEntry | undefined): RepliqueSettings {
   const body = jsonBody(entry);
   const tutor = text(body.tutor);
-  const lookup = text(body.lookup);
+  const saved =
+    body.uses !== null && typeof body.uses === "object" && !Array.isArray(body.uses)
+      ? (body.uses as Record<string, unknown>)
+      : {};
+  const uses = Object.fromEntries(
+    MODEL_USES.map(({ value }) => [value, saved[value] !== false]),
+  ) as ModelUses;
   return {
     tutor: TUTOR_CHOICES.some((choice) => choice.value === tutor) ? tutor : "",
-    lookup: LOOKUP_CHOICES.some((choice) => choice.value === lookup) ? lookup : "google",
     deck: text(body.deck),
+    uses,
   };
 }
 
@@ -84,7 +96,7 @@ export function readStatus(entry: PalaceEntry | undefined): RepliqueStatus | und
 }
 
 export function settingsContents(settings: RepliqueSettings): PalaceContents {
-  const body: Record<string, string> = { lookup: settings.lookup };
+  const body: Record<string, unknown> = { uses: settings.uses };
   if (settings.tutor !== "") body.tutor = settings.tutor;
   if (settings.deck.trim() !== "") body.deck = settings.deck.trim();
   return {

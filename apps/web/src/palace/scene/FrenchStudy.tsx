@@ -12,7 +12,7 @@ import {
   FRENCH_BOOK_ID,
   frenchBookContents,
   isPublishedExpression,
-  LOOKUP_CHOICES,
+  MODEL_USES,
   phraseNoteContents,
   readSettings,
   readStatus,
@@ -254,21 +254,24 @@ export function FrenchStudy({ api, dimmed }: { api: PalaceApi; dimmed: boolean }
               ))}
             </select>
           </label>
-          <label>
-            Subtitle lookups
-            <select
-              value={settings.lookup}
-              onChange={(event) => {
-                setSettings({ ...settings, lookup: event.target.value });
-              }}
-            >
-              {LOOKUP_CHOICES.map((choice) => (
-                <option key={choice.value} value={choice.value}>
-                  {choice.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <fieldset className="palace-french-uses" disabled={settings.tutor === "off"}>
+            <legend>Use the model to</legend>
+            {MODEL_USES.map((use) => (
+              <label key={use.value} className="palace-french-check">
+                <input
+                  type="checkbox"
+                  checked={settings.uses[use.value]}
+                  onChange={(event) => {
+                    setSettings({
+                      ...settings,
+                      uses: { ...settings.uses, [use.value]: event.target.checked },
+                    });
+                  }}
+                />
+                {use.label}
+              </label>
+            ))}
+          </fieldset>
           <label>
             Anki deck
             <input
@@ -281,7 +284,8 @@ export function FrenchStudy({ api, dimmed }: { api: PalaceApi; dimmed: boolean }
             />
           </label>
           <p className="palace-french-hint">
-            Codex and Claude models run on your subscriptions through the PC Réplique runs on.
+            Google Translate answers first. Codex and Claude models run on your subscriptions
+            through the PC Réplique runs on.
           </p>
           <button
             type="submit"
