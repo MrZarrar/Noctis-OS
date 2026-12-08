@@ -14,14 +14,18 @@ Build in the repo, then paste one command into PowerShell on the home PC. Do not
 because it stops the core that turn is talking to.
 
 ```powershell
-npx tsc -b packages/contracts packages/domain apps/core apps/node-agent
-npx vite build   # run inside apps/web
+cd C:\Users\mmush\Documents\Jarvis\Noctis-OS; npx tsc -b packages/contracts packages/domain apps/core apps/node-agent; if ($?) { cd apps\web; npx vite build; cd ..\.. }
 ```
+
+The live core reads its own copies of the shared packages (its `node_modules\@noctis\*` are junctions into the
+copy), so their `dist` folders are copied too.
 
 ```powershell
 $repo = 'C:\Users\mmush\Documents\Jarvis\Noctis-OS'
 $live = 'C:\Users\mmush\Documents\Noctis-cutover\20261125-101012\source'
 Stop-ScheduledTask -TaskName 'Noctis core'
+robocopy "$repo\packages\contracts\dist" "$live\packages\contracts\dist" /MIR
+robocopy "$repo\packages\domain\dist" "$live\packages\domain\dist" /MIR
 robocopy "$repo\apps\core\dist" "$live\apps\core\dist" /MIR
 robocopy "$repo\apps\core\migrations" "$live\apps\core\migrations" /MIR
 robocopy "$repo\apps\web\dist" "$live\apps\web\dist" /MIR
