@@ -812,6 +812,11 @@ export function createHermesRuntime(options: HermesRuntimeOptions): Runtime {
 
       // Asked every turn, not just at hello: LM Studio may have stopped since.
       // Hermes is then unavailable, never quietly carried by something else.
+      // Hermes has no tool-less mode here, so it must not be handed text the core does not trust.
+      if (input.payload.toolless === true) {
+        throw new AdapterRefused("toolless_turn_unsupported_by_hermes");
+      }
+
       // When the node drives LM Studio it starts it and loads the model instead.
       const local = options.host === undefined ? await options.localProbe() : undefined;
 

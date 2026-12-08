@@ -1938,4 +1938,9 @@ describe("the Codex App Server runtime", () => {
   it("reports itself as the codex provider", () => {
     expect(runtime(HAPPY).runtime.providerId).toBe("codex");
   });
+
+  it("refuses a toolless turn, since it cannot run without its tools", async () => {
+    const { runtime: adapter } = runtime(HAPPY);
+    await expect(adapter.turn(input({ toolless: true }), recorder().sink)).rejects.toThrow(/toolless/);
+  });
 });

@@ -1754,6 +1754,33 @@ describe("the Claude Agent SDK runtime", () => {
       await runtime.close?.();
     });
 
+    it("never lets a toolless turn share a process, a session or a stored session ref with a tool turn", async () => {
+      const { query, calls } = conversational();
+      const runtime = createClaudeRuntime({ query });
+
+      const first = await runtime.turn(input(), recorder().sink);
+
+      // Same thread, same session named by the core, but toolless: a fresh process, no resume.
+      const second = await runtime.turn(
+        input({ toolless: true, prompt: "untrusted", sessionRef: first.sessionRef }),
+        recorder().sink,
+      );
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.options?.resume).toBeUndefined();
+      expect(calls[1]?.options?.forkSession).toBeUndefined();
+      expect(calls[1]?.options?.tools).toEqual([]);
+      // Its session is not handed back, so the core cannot store it for a later turn.
+      expect(second.sessionRef).toBeUndefined();
+
+      // And the reverse: a tool turn does not take over the toolless process.
+      await runtime.turn(input({ prompt: "back", sessionRef: first.sessionRef }), recorder().sink);
+      expect(calls).toHaveLength(3);
+      expect(calls[2]?.options?.tools).toBeUndefined();
+      expect(calls[2]?.options?.resume).toBe(SESSION);
+
+      await runtime.close?.();
+    });
+
     it("keeps threads apart, and close() ends every live process", async () => {
       const { query, calls } = conversational();
       const runtime = createClaudeRuntime({ query });

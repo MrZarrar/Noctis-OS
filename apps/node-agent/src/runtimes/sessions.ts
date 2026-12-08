@@ -6,6 +6,8 @@ import type { ResolvedRoots } from "./Runtime.js";
 export interface LiveProcess {
   /** What the process was opened with. A turn that needs anything else reopens it. */
   readonly key: string;
+  /** Opened with no tools, for text the core does not trust. Never shared with a tool turn. */
+  readonly toolless?: boolean;
   /** The session the runtime reported, once it has. */
   sessionRef: string | undefined;
   readonly alive: boolean;
@@ -23,13 +25,14 @@ export function processKey(payload: RuntimeTurnPayload, roots: ResolvedRoots): s
     roots.cwd,
     roots.writable,
     roots.readable,
+    payload.toolless === true,
   ]);
 }
 
 export interface ProcessPool<P extends LiveProcess> {
   run<T>(
     threadId: string,
-    want: { key: string; sessionRef: string | undefined },
+    want: { key: string; sessionRef: string | undefined; toolless?: boolean },
     open: () => P,
     turn: (process: P) => Promise<T>,
   ): Promise<T>;
@@ -58,7 +61,7 @@ export function createProcessPool<P extends LiveProcess>(idleMs = RUNTIME_IDLE_M
 
   async function runNow<T>(
     threadId: string,
-    want: { key: string; sessionRef: string | undefined },
+    want: { key: string; sessionRef: string | undefined; toolless?: boolean },
     open: () => P,
     turn: (process: P) => Promise<T>,
   ): Promise<T> {
@@ -80,6 +83,12 @@ export function createProcessPool<P extends LiveProcess>(idleMs = RUNTIME_IDLE_M
       if (closed) throw new Error("runtime process pool is closed");
       current = open();
       live.set(threadId, current);
+    }
+
+    // Whatever the key says, a toolless turn never runs on a process with tools, nor the reverse.
+    if ((current.toolless === true) !== (want.toolless === true)) {
+      await retire(threadId);
+      throw new Error("a toolless turn and a tool turn cannot share a runtime process");
     }
 
     try {

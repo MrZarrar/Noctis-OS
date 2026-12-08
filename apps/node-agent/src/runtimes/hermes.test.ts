@@ -856,4 +856,9 @@ describe("the Hermes runtime (ACP)", () => {
       authMode: "local",
     });
   });
+
+  it("refuses a toolless turn, since it cannot run without its tools", async () => {
+    const { runtime: adapter } = runtime();
+    await expect(adapter.turn(input({ toolless: true }), recorder().sink)).rejects.toThrow(/toolless/);
+  });
 });

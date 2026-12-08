@@ -88,3 +88,24 @@ it("waits for exit on closeAll and prevents a queued replacement from spawning",
   expect(opened).toBe(false);
   await pool.closeAll();
 });
+
+it("keys a toolless turn apart from a tool turn", () => {
+  const payload = {
+    model: { providerId: "claude", model: "sonnet" },
+  } as RuntimeTurnPayload;
+  const roots = { cwd: "C:\work", writable: [], readable: [], localOnly: false };
+  expect(processKey({ ...payload, toolless: true }, roots)).not.toBe(processKey(payload, roots));
+});
+
+it("refuses to run a turn on a process opened the other way about tools", async () => {
+  const pool = createProcessPool();
+  const opened = { key: "k", sessionRef: undefined, alive: true, close: () => undefined };
+  const run = pool.run(
+    "thread",
+    { key: "k", sessionRef: undefined, toolless: true },
+    () => opened,
+    () => Promise.resolve("ran"),
+  );
+  await expect(run).rejects.toThrow(/toolless/);
+  await pool.closeAll();
+});

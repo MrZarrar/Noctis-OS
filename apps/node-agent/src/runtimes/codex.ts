@@ -1325,6 +1325,12 @@ export function createCodexRuntime(options: CodexRuntimeOptions): Runtime {
     readLimits,
     turn(input: RuntimeTurnInput, sink: RuntimeSink): Promise<RuntimeTurnEvidence> {
       const { payload, roots, signal } = input;
+
+      // Codex has no tool-less mode here, so it must not be handed text the core does not trust.
+      if (payload.toolless === true) {
+        return Promise.reject(new AdapterRefused("toolless_turn_unsupported_by_codex"));
+      }
+
       const command = options.command ?? resolveCodexCommand({ env: input.env });
 
       if (command === undefined) {

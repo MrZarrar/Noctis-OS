@@ -731,6 +731,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
 
     const proc: ClaudeProcess = {
       key,
+      toolless: payload.toolless === true,
       sessionRef: undefined,
       current: undefined,
       failure: undefined,
@@ -982,10 +983,11 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         proc.current === undefined
           ? Promise.resolve({ behavior: "deny", message: NO_TURN })
           : proc.current.canUseTool(toolName, toolInput, ctx),
-      ...(payload.sessionRef === undefined ? {} : { resume: payload.sessionRef }),
+      // A toolless turn starts clean: text injected into an earlier one must not carry forward.
+      ...(payload.sessionRef === undefined || toolless ? {} : { resume: payload.sessionRef }),
       // A session started outside Noctis may still be open in VS Code: carry
       // its context into a copy rather than append to the file it is writing.
-      ...(payload.sessionRef !== undefined && payload.forkSession === true
+      ...(!toolless && payload.sessionRef !== undefined && payload.forkSession === true
         ? { forkSession: true }
         : {}),
     };
@@ -1047,7 +1049,10 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
     function evidence(stoppedReason: RuntimeTurnEvidence["stoppedReason"]): RuntimeTurnEvidence {
       return {
         model: payload.model,
-        ...(proc.sessionRef === undefined ? {} : { sessionRef: clip(proc.sessionRef, 512) }),
+        // Never handed back for a toolless turn: the core would keep it for the next turn.
+        ...(proc.sessionRef === undefined || payload.toolless === true
+          ? {}
+          : { sessionRef: clip(proc.sessionRef, 512) }),
         itemCount,
         ...(finalText === undefined ? {} : { finalText: clip(finalText, 20_000) }),
         ...(usage === undefined ? {} : { usage }),
@@ -1590,7 +1595,10 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
 
       return pool.run(
         payload.threadId,
-        { key, sessionRef: payload.sessionRef },
+        // No session named for a toolless turn, so the pool always opens a fresh process.
+        payload.toolless === true
+          ? { key, sessionRef: undefined, toolless: true }
+          : { key, sessionRef: payload.sessionRef },
         () => open(input, key),
         (proc) => answer(proc, input, sink),
       );
