@@ -19,6 +19,7 @@ import { mintMcpToken } from "./tokens.js";
 
 const HOUR = 3_600_000;
 const THREAD = "0199a000-0000-7000-8000-0000000000e1";
+const NODE = "0199a000-0000-7000-8000-0000000000c1";
 const FOREIGN = "0199a000-0000-7000-8000-0000000000e2";
 const APPROVAL = "0199a000-0000-7000-8000-0000000000a1";
 const FOREIGN_APPROVAL = "0199a000-0000-7000-8000-0000000000a2";
@@ -45,7 +46,7 @@ async function setup(options: { dotEnabled?: boolean } = {}) {
         path: "C:\\work",
         mode: "write",
         localOnly: false,
-        nodeId: "n1",
+        nodeId: NODE,
         hostId: "home",
         connected: true,
       },
@@ -101,6 +102,7 @@ function approvalIn(
   id: string,
   thread: string,
   outcome = "require_confirmation",
+  operationClass = "external_write",
 ): void {
   const db = t.kernel.db;
   db.exec("PRAGMA foreign_keys = OFF");
@@ -112,9 +114,9 @@ function approvalIn(
   db.prepare(
     `INSERT INTO approvals (id, actor_id, operation_class, capability, target_json, consequence_summary,
         reversibility, idempotency_key, outcome, policy_id, reason_codes_json, requested_at, decided_at, node_job_id)
-     VALUES (?, 'vesper', 'external_write', 'runtime.tool_call', '{"type":"command","id":"x"}', 'run a thing',
+     VALUES (?, 'vesper', ?, 'runtime.tool_call', '{"type":"command","id":"x"}', 'run a thing',
         'reversible', ?, ?, 'policy', '[]', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z', ?)`,
-  ).run(id, `key-${id}`, outcome, job);
+  ).run(id, operationClass, `key-${id}`, outcome, job);
 }
 
 describe("the Dot scope", () => {
@@ -249,6 +251,88 @@ describe("the Dot scope", () => {
     expect(
       t.kernel.db.prepare(`SELECT confirmed_by FROM approvals WHERE id = ?`).get(APPROVAL),
     ).toEqual({ confirmed_by: "dot" });
+  });
+
+  it("scopes steer and approvals to the calling client, not just to any Dot thread", async () => {
+    const t = await setup();
+    const client = await t.connect("dot");
+    t.kernel.db
+      .prepare(
+        `INSERT INTO mcp_dot_threads (thread_id, client_id, created_at) VALUES (?, 'other-client', 'x')`,
+      )
+      .run(THREAD);
+    approvalIn(t, APPROVAL, THREAD);
+
+    const steered = await client.callTool({
+      name: "steer_session",
+      arguments: { threadId: THREAD, message: "hi" },
+    });
+    const answered = await client.callTool({
+      name: "answer_approval",
+      arguments: { approvalId: APPROVAL, decision: "approve" },
+    });
+    expect(steered.isError).toBe(true);
+    expect(answered.isError).toBe(true);
+    expect(t.calls).toEqual([]);
+  });
+
+  it("leaves approvals for settings, deletion, spending and posting to the owner in Noctis", async () => {
+    const t = await setup();
+    const client = await t.connect("dot");
+    t.kernel.db
+      .prepare(
+        `INSERT INTO mcp_dot_threads (thread_id, client_id, created_at) VALUES (?, 'client-1', 'x')`,
+      )
+      .run(THREAD);
+    const classes = [
+      "destructive",
+      "spend",
+      "message_send",
+      "publish",
+      "production_deploy",
+      "credential_security",
+    ];
+
+    for (const [i, operationClass] of classes.entries()) {
+      const id = `0199a000-0000-7000-8000-00000000b${String(i).padStart(3, "0")}`;
+      approvalIn(t, id, THREAD, "require_confirmation", operationClass);
+      const result = await client.callTool({
+        name: "answer_approval",
+        arguments: { approvalId: id, decision: "approve" },
+      });
+      expect(result.isError, operationClass).toBe(true);
+      expect(text(result), operationClass).toContain("in Noctis");
+      expect(
+        t.kernel.db.prepare(`SELECT confirmed_at FROM approvals WHERE id = ?`).get(id),
+        operationClass,
+      ).toEqual({ confirmed_at: null });
+    }
+  });
+
+  it("checks a proposed task's folder and PC against the shared folders", async () => {
+    const t = await setup();
+    const client = await t.connect("dot");
+    const base = {
+      name: "n",
+      prompt: "p",
+      model: { providerId: "claude", model: "sonnet" },
+      trigger: { kind: "repeat", rule: { kind: "interval", hours: 1 } },
+    };
+    for (const args of [
+      { ...base, nodeId: NODE, rootGrantId: "nope" },
+      { ...base, nodeId: "0199a000-0000-7000-8000-0000000000c2", rootGrantId: "w" },
+    ]) {
+      const result = await client.callTool({ name: "propose_task", arguments: args });
+      expect(result.isError).toBe(true);
+      expect(text(result)).toContain("list_folders");
+    }
+
+    // A real pair passes the check and reaches the task service, which makes tasks paused.
+    const through = await client.callTool({
+      name: "propose_task",
+      arguments: { ...base, nodeId: NODE, rootGrantId: "w" },
+    });
+    expect(text(through)).not.toContain("list_folders");
   });
 
   it("saves an inbox note and returns notes read-only", async () => {

@@ -11,8 +11,8 @@ export const AGENT_TOKEN_TTL_MS = 2 * 3_600_000;
 /**
  * The token a Claude or Codex turn carries for Noctis's agent-scope MCP endpoint.
  * One is minted for every dispatch and goes out only in the frame to the node; the
- * database keeps its digest. The thread is its subject, so settling the thread's
- * turn revokes it. Toolless turns read text they do not trust and get nothing, and
+ * database keeps its digest. The job is its subject, so settling that job's turn
+ * revokes it and no other turn on the thread. Toolless turns read text they do not trust and get nothing, and
  * other agents have no way to use one.
  */
 export function createMemoryTokens(db: NoctisDatabase): {
@@ -41,7 +41,7 @@ export function createMemoryTokens(db: NoctisDatabase): {
 
       return {
         ...payload,
-        memoryToken: mintMcpToken(db, "agent", AGENT_TOKEN_TTL_MS, turn.threadId, now),
+        memoryToken: mintMcpToken(db, "agent", AGENT_TOKEN_TTL_MS, job.id, now),
       };
     },
   };

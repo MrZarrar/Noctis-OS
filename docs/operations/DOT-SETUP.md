@@ -93,8 +93,10 @@ Then give the core the address, as user environment variables for the "Noctis co
 [Environment]::SetEnvironmentVariable('NOCTIS_PUBLIC_URL', 'https://zarrarpc.tail9594ed.ts.net', 'User')
 ```
 
-Add the same origin to `NOCTIS_ALLOWED_ORIGINS`, because the Approve page posts from it. Then switch on
-**Let ChatGPT's Dot connect to Noctis** in Settings. To take the address down again, run `tailscale funnel reset`.
+Also give the core your private tailnet address, the one you open Noctis on, as `NOCTIS_TAILNET_URL` (for example
+`https://noctis.tail9594ed.ts.net`). Your sign-in cookie belongs to that address, so the Approve step happens there
+and never on the public one. It must already be in `NOCTIS_ALLOWED_ORIGINS`, which it is if the web app works there.
+Then switch on **Let ChatGPT's Dot connect to Noctis** in Settings. To take the address down again, run `tailscale funnel reset`.
 
 ## 5. Add the connector in ChatGPT
 
@@ -102,9 +104,11 @@ In ChatGPT, open Settings, then Connectors, and add a custom connector.
 
 1. The URL is `https://zarrarpc.tail9594ed.ts.net/mcp` (the address from step 4, plus `/mcp`).
 2. Choose OAuth. ChatGPT registers itself and opens a Noctis page.
-3. Sign in to Noctis in that browser if the page asks. The session cookie is not sent when ChatGPT opens the
-   page, so press Continue after signing in.
-4. Read the page and press Approve.
+3. The page on the public address has one button, Continue to Noctis. It opens the same request on your tailnet
+   address, so use a browser on your tailnet (your PC or your phone with Tailscale on).
+4. Sign in to Noctis there if the page asks. The session cookie is not sent when you arrive from another site,
+   so press Continue after signing in.
+5. Read the page and press Approve. Noctis then sends the browser back to ChatGPT.
 
 Add the OneDrive connector as well, pointed at the `MindVault` folder. Dot then reads the vault and the memory
 brief even when Noctis is off.

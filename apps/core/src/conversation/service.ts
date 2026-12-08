@@ -1902,7 +1902,7 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
 
     closePendingAsks(kernel, pendingAsks, jobId);
     // Whatever way the turn ended, the token it was given for the vault tools ends with it.
-    revokeMcpTokens(kernel.db, "agent", turn.threadId, kernel.clock.now());
+    revokeMcpTokens(kernel.db, "agent", jobId, kernel.clock.now());
     closeDelegations(jobId);
     threadByJob.delete(jobId);
   }

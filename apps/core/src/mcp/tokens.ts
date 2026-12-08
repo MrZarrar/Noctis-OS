@@ -93,7 +93,24 @@ export function revokeMcpTokens(
   return Number(result.changes);
 }
 
-/** Revokes the agent tokens of every thread with a turn still running on a node. */
+/** Revokes the agent tokens of every job of a thread (an agent token's subject is its job). */
+export function revokeThreadAgentTokens(
+  db: NoctisDatabase,
+  threadId: string,
+  now: number = Date.now(),
+): number {
+  const result = db
+    .prepare(
+      `UPDATE mcp_tokens SET revoked_at = ?
+        WHERE scope = 'agent' AND revoked_at IS NULL
+          AND subject IN (SELECT node_job_id FROM identity_turns WHERE thread_id = ?)`,
+    )
+    .run(new Date(now).toISOString(), threadId);
+
+  return Number(result.changes);
+}
+
+/** Revokes the agent tokens of every job still running on a node. */
 export function revokeNodeAgentTokens(
   db: NoctisDatabase,
   nodeId: string,
@@ -103,7 +120,7 @@ export function revokeNodeAgentTokens(
     .prepare(
       `UPDATE mcp_tokens SET revoked_at = ?
         WHERE scope = 'agent' AND revoked_at IS NULL
-          AND subject IN (SELECT thread_id FROM identity_turns
+          AND subject IN (SELECT node_job_id FROM identity_turns
                            WHERE node_id = ? AND status IN ('queued', 'running'))`,
     )
     .run(new Date(now).toISOString(), nodeId);

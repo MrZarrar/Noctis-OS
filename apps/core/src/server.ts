@@ -422,6 +422,7 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
   const oauth = createOAuth({
     kernel,
     publicUrl: () => publicUrl,
+    tailnetUrl: () => publicUrlFrom(env.NOCTIS_TAILNET_URL),
     dotEnabled,
     ...(env.NOCTIS_DOT_REDIRECT_HOSTS === undefined
       ? {}

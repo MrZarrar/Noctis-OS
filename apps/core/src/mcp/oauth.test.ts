@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createSession, SESSION_COOKIE } from "../api/session.js";
 import { searchSetup } from "../vault/search-fixture.js";
-import { createOAuth } from "./oauth.js";
+import { createOAuth, revokeDotAccess } from "./oauth.js";
 import { verifyMcpToken } from "./tokens.js";
 
 const REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -16,13 +16,16 @@ afterEach(() => {
   servers = [];
 });
 
-async function setup(options: { enabled?: boolean; configured?: boolean } = {}) {
+async function setup(
+  options: { enabled?: boolean; configured?: boolean; tailnet?: "self" | string } = {},
+) {
   const fixture = searchSetup([]);
   let base = "";
   const oauth = createOAuth({
     kernel: fixture.kernel,
     publicUrl: () => (options.configured === false ? undefined : base),
     dotEnabled: () => options.enabled ?? true,
+    tailnetUrl: () => (options.tailnet === "self" ? base : options.tailnet),
     redirectHosts: ["chatgpt.com"],
   });
   const server = createServer((req, res) => {
@@ -292,5 +295,97 @@ describe("the Dot connector OAuth", () => {
     });
     expect(revoked.status).toBe(200);
     expect(verifyMcpToken(t.kernel.db, tokens.access_token, t.kernel.clock.now())).toBeUndefined();
+  });
+
+  it("prunes idle clients older than an hour before it counts the cap", async () => {
+    const t = await setup();
+    for (let i = 0; i < 20; i += 1) expect((await t.register()).status).toBe(201);
+    expect((await t.register()).status).toBe(400);
+
+    const old = new Date(t.kernel.clock.now() - 2 * 3_600_000).toISOString();
+    t.kernel.db.prepare(`UPDATE mcp_oauth_clients SET created_at = ?`).run(old);
+    const keep = (t.kernel.db.prepare(`SELECT client_id FROM mcp_oauth_clients`).get() as {
+      client_id: string;
+    }).client_id;
+    t.kernel.db
+      .prepare(`INSERT INTO mcp_oauth_refresh (token_hash, client_id, expires_at) VALUES ('h', ?, ?)`)
+      .run(keep, new Date(t.kernel.clock.now() + 3_600_000).toISOString());
+
+    expect((await t.register()).status).toBe(201);
+    const left = t.kernel.db.prepare(`SELECT client_id FROM mcp_oauth_clients`).all();
+    expect(left).toHaveLength(2);
+    expect(left).toContainEqual({ client_id: keep });
+  });
+
+  it("sends the owner from the public address to the tailnet address to approve", async () => {
+    const t = await setup({ tailnet: "https://noctis.tailnet.example" });
+    const client = (await (await t.register()).json()) as { client_id: string };
+    const url = t.authorizeUrl(client.client_id, t.pkce().challenge);
+    const html = await (await fetch(url, { headers: { cookie: t.session() } })).text();
+    const path = url.slice(t.base.length);
+
+    expect(html).not.toContain('name="request"');
+    expect(html).toContain(`href="https://noctis.tailnet.example${path.replaceAll("&", "&amp;")}"`);
+    expect(t.kernel.db.prepare(`SELECT COUNT(*) AS n FROM mcp_oauth_requests`).get()).toEqual({
+      n: 0,
+    });
+  });
+
+  it("shows the Approve page on the tailnet address itself", async () => {
+    const t = await setup({ tailnet: "self" });
+    const flow = await t.approved();
+    expect(flow.done.status).toBe(302);
+  });
+
+  it("disconnecting voids unused codes and pending approvals", async () => {
+    const t = await setup();
+    const flow = await t.approved();
+    await t.requestFrom(flow.cookie);
+    const { exchange } = grant(t, flow);
+
+    revokeDotAccess(t.kernel.db, t.kernel.clock.now());
+
+    expect(t.kernel.db.prepare(`SELECT COUNT(*) AS n FROM mcp_oauth_requests`).get()).toEqual({
+      n: 0,
+    });
+    expect((await exchange()).status).toBe(400);
+  });
+
+  it("needs redirect_uri at the token exchange, and lasts a day per access token", async () => {
+    const t = await setup();
+    const flow = await t.approved();
+    const code = grant(t, flow).code;
+    const exchange = (extra: Record<string, string>) =>
+      t.token({
+        grant_type: "authorization_code",
+        client_id: flow.client.client_id,
+        code,
+        code_verifier: flow.verifier,
+        ...extra,
+      });
+
+    expect((await exchange({})).status).toBe(400);
+    const issued = await exchange({ redirect_uri: REDIRECT });
+    expect(((await issued.json()) as { expires_in: number }).expires_in).toBe(86_400);
+  });
+
+  it("revokes everything a client holds when a used refresh token comes back", async () => {
+    const t = await setup();
+    const flow = await t.approved();
+    const first = (await (await grant(t, flow).exchange()).json()) as { refresh_token: string };
+    const refresh = (refreshToken: string) =>
+      t.token({
+        grant_type: "refresh_token",
+        client_id: flow.client.client_id,
+        refresh_token: refreshToken,
+      });
+    const next = (await (await refresh(first.refresh_token)).json()) as {
+      access_token: string;
+      refresh_token: string;
+    };
+
+    expect((await refresh(first.refresh_token)).status).toBe(400);
+    expect(verifyMcpToken(t.kernel.db, next.access_token, t.kernel.clock.now())).toBeUndefined();
+    expect((await refresh(next.refresh_token)).status).toBe(400);
   });
 });

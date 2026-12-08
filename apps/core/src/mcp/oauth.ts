@@ -38,6 +38,11 @@ export interface OAuthDeps {
   kernel: Kernel;
   /** The address ChatGPT reaches the core at, or nothing when it is not set up. */
   publicUrl(): string | undefined;
+  /**
+   * The private tailnet address the owner's session lives on. The owner's cookie is bound to
+   * it, so the Approve step has to happen there, not on the public address.
+   */
+  tailnetUrl?(): string | undefined;
   /** The `dotConnector` setting, read when a request arrives. */
   dotEnabled(): boolean;
   /** Hosts a client may register redirect addresses on. */
@@ -47,10 +52,11 @@ export interface OAuthDeps {
 export const DEFAULT_REDIRECT_HOSTS: readonly string[] = ["chatgpt.com", "chat.openai.com"];
 export const APPROVE_PATH = "/oauth/approve";
 
-const DOT_TOKEN_TTL_MS = 30 * 86_400_000;
+const DOT_TOKEN_TTL_MS = 86_400_000;
 const REFRESH_TTL_MS = 90 * 86_400_000;
 const STEP_TTL_MS = 10 * 60_000;
 const MAX_CLIENTS = 20;
+const IDLE_CLIENT_MS = 3_600_000;
 const MAX_FORM_BYTES = 8 * 1024;
 
 const digest = (value: string): string => createHash("sha256").update(value, "utf8").digest("hex");
@@ -129,6 +135,20 @@ class Provider implements OAuthServerProvider {
     registerClient: (
       client: Omit<OAuthClientInformationFull, "client_id" | "client_id_issued_at">,
     ): OAuthClientInformationFull => {
+      // Registration is open to anyone, so clients that never got a token do not hold the cap.
+      const cutoff = iso(this.now() - IDLE_CLIENT_MS);
+      const live = iso(this.now());
+      this.db
+        .prepare(
+          `DELETE FROM mcp_oauth_clients
+            WHERE created_at < ?
+              AND client_id NOT IN (SELECT client_id FROM mcp_oauth_refresh
+                                     WHERE revoked_at IS NULL AND used_at IS NULL AND expires_at > ?)
+              AND client_id NOT IN (SELECT subject FROM mcp_tokens
+                                     WHERE scope = 'dot' AND revoked_at IS NULL AND expires_at > ?)`,
+        )
+        .run(cutoff, live, live);
+
       const count = (
         this.db.prepare(`SELECT COUNT(*) AS n FROM mcp_oauth_clients`).get() as { n: number }
       ).n;
@@ -167,6 +187,22 @@ class Provider implements OAuthServerProvider {
   ): Promise<void> {
     const session = verifySession(this.sessionDeps, res.req.headers.cookie);
     const headers = { ...PAGE_HEADERS };
+    const tailnet = this.deps.tailnetUrl?.();
+
+    if (tailnet !== undefined && new URL(tailnet).host !== res.req.headers.host) {
+      // The owner's cookie belongs to the tailnet address, so approval happens there. The
+      // link is a plain navigation: that page asks for Continue, which carries the cookie.
+      res
+        .status(200)
+        .set(headers)
+        .send(
+          page(
+            "Approve on your Noctis address",
+            `<h1>Approve this on your own Noctis address</h1><p>${escapeHtml(client.client_name ?? "An app")} wants to connect to Noctis. You approve that on your private Noctis address, from a browser on your tailnet where you are signed in to Noctis.</p><p><a class="button primary" href="${escapeHtml(`${tailnet}${res.req.originalUrl}`)}">Continue to Noctis</a></p>`,
+          ),
+        );
+      return Promise.resolve();
+    }
 
     if (session === undefined) {
       // The session cookie is SameSite=Strict, so it is not sent when ChatGPT sends the
@@ -330,7 +366,7 @@ class Provider implements OAuthServerProvider {
   ): Promise<OAuthTokens> {
     const row = this.liveCode(client, authorizationCode);
 
-    if (redirectUri !== undefined && redirectUri !== row.redirect_uri) {
+    if (redirectUri !== row.redirect_uri) {
       throw new InvalidGrantError("redirect_uri does not match the authorization request");
     }
 
@@ -341,6 +377,14 @@ class Provider implements OAuthServerProvider {
     if (Number(used.changes) !== 1) throw new InvalidGrantError("Invalid authorization code");
 
     return Promise.resolve(this.issue(client.client_id));
+  }
+
+  private revokeClient(clientId: string): void {
+    const at = iso(this.now());
+    this.db
+      .prepare(`UPDATE mcp_oauth_refresh SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL`)
+      .run(at, clientId);
+    revokeMcpTokens(this.db, "dot", clientId, this.now());
   }
 
   exchangeRefreshToken(
@@ -356,10 +400,16 @@ class Provider implements OAuthServerProvider {
       | { client_id: string; expires_at: string; used_at: string | null; revoked_at: string | null }
       | undefined;
 
+    // A refresh token comes back only from a copy that was not rotated, so the pair is
+    // compromised: nothing this client holds is left standing.
+    if (row !== undefined && row.client_id === client.client_id && row.used_at !== null) {
+      this.revokeClient(client.client_id);
+      throw new InvalidGrantError("Refresh token already used");
+    }
+
     if (
       row === undefined ||
       row.client_id !== client.client_id ||
-      row.used_at !== null ||
       row.revoked_at !== null ||
       Date.parse(row.expires_at) <= this.now()
     ) {
@@ -369,7 +419,10 @@ class Provider implements OAuthServerProvider {
     const used = this.db
       .prepare(`UPDATE mcp_oauth_refresh SET used_at = ? WHERE token_hash = ? AND used_at IS NULL`)
       .run(iso(this.now()), hash);
-    if (Number(used.changes) !== 1) throw new InvalidGrantError("Invalid refresh token");
+    if (Number(used.changes) !== 1) {
+      this.revokeClient(client.client_id);
+      throw new InvalidGrantError("Invalid refresh token");
+    }
 
     return Promise.resolve(this.issue(client.client_id));
   }
@@ -400,9 +453,12 @@ class Provider implements OAuthServerProvider {
   }
 }
 
-/** Disconnects Dot: every token and refresh token it holds stops working. */
+/** Disconnects Dot: every token, refresh token, unused code and pending approval stops working. */
 export function revokeDotAccess(db: NoctisDatabase, now: number): { tokens: number } {
   db.prepare(`UPDATE mcp_oauth_refresh SET revoked_at = ? WHERE revoked_at IS NULL`).run(iso(now));
+  // An approval or code from before the disconnect must not turn into a token after it.
+  db.prepare(`UPDATE mcp_oauth_codes SET used_at = ? WHERE used_at IS NULL`).run(iso(now));
+  db.prepare(`DELETE FROM mcp_oauth_requests`).run();
 
   return { tokens: revokeMcpTokens(db, "dot", undefined, now) };
 }

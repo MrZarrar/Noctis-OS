@@ -21,7 +21,7 @@ import {
 } from "../identities/service.js";
 import type { CommandContext, Kernel } from "../kernel.js";
 import { runCommand } from "../kernel.js";
-import { revokeMcpTokens } from "../mcp/tokens.js";
+import { revokeThreadAgentTokens } from "../mcp/tokens.js";
 
 /**
  * 0.12: one runtime thread per Objective plus one free-chat thread per identity.
@@ -170,7 +170,7 @@ export function archiveThread(
 
   // A thread put away has no turn that should still be reading the Vault.
   if (archived.ok && command.archived) {
-    revokeMcpTokens(kernel.db, "agent", command.threadId, kernel.clock.now());
+    revokeThreadAgentTokens(kernel.db, command.threadId, kernel.clock.now());
   }
 
   return archived;

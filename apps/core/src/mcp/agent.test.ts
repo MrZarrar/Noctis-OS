@@ -8,7 +8,7 @@ const turn = { threadId: "thread-1", model: { providerId: "claude", model: "m" }
 const job = { id: "job-1", capability: "runtime.turn" };
 
 describe("the memory token a Claude or Codex turn carries", () => {
-  it("is scoped to the thread and lapses after the window", () => {
+  it("is scoped to the job and lapses after the window", () => {
     const { kernel } = searchSetup([]);
     const now = kernel.clock.now();
     const tokens = createMemoryTokens(kernel.db);
@@ -18,7 +18,7 @@ describe("the memory token a Claude or Codex turn carries", () => {
       };
       expect(verifyMcpToken(kernel.db, out.memoryToken, now)).toEqual({
         scope: "agent",
-        subject: "thread-1",
+        subject: "job-1",
       });
       expect(
         verifyMcpToken(kernel.db, out.memoryToken, now + AGENT_TOKEN_TTL_MS + 1),
@@ -39,13 +39,24 @@ describe("the memory token a Claude or Codex turn carries", () => {
     ).toBeUndefined();
   });
 
-  it("dies with the thread's other agent tokens when they are revoked", () => {
+  it("is the job's own: revoking one job leaves a concurrent job's token alone", () => {
+    const { kernel } = searchSetup([]);
+    const now = kernel.clock.now();
+    const tokens = createMemoryTokens(kernel.db);
+    const a = tokens.prepare(now, { ...job, id: "job-a" }, turn) as { memoryToken: string };
+    const b = tokens.prepare(now, { ...job, id: "job-b" }, turn) as { memoryToken: string };
+    expect(revokeMcpTokens(kernel.db, "agent", "job-a", now)).toBe(1);
+    expect(verifyMcpToken(kernel.db, a.memoryToken, now)).toBeUndefined();
+    expect(verifyMcpToken(kernel.db, b.memoryToken, now)).toBeDefined();
+  });
+
+  it("dies with the job's other agent tokens when they are revoked", () => {
     const { kernel } = searchSetup([]);
     const now = kernel.clock.now();
     const tokens = createMemoryTokens(kernel.db);
     const a = tokens.prepare(now, job, turn) as { memoryToken: string };
     const b = tokens.prepare(now, job, turn) as { memoryToken: string };
-    expect(revokeMcpTokens(kernel.db, "agent", "thread-1", now)).toBe(2);
+    expect(revokeMcpTokens(kernel.db, "agent", "job-1", now)).toBe(2);
     expect(verifyMcpToken(kernel.db, a.memoryToken, now)).toBeUndefined();
     expect(verifyMcpToken(kernel.db, b.memoryToken, now)).toBeUndefined();
   });

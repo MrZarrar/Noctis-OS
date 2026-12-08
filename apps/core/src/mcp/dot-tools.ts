@@ -59,12 +59,22 @@ const failure = (message: string) => ({ ...text(message), isError: true as const
 const clip = (value: string, max = CLIP): string =>
   value.length > max ? `${value.slice(0, max)}...` : value;
 
-export function startedByDot(db: Kernel["db"], threadId: string): boolean {
+export function startedByDot(db: Kernel["db"], threadId: string, clientId?: string): boolean {
   return (
-    db.prepare(`SELECT 1 AS yes FROM mcp_dot_threads WHERE thread_id = ?`).get(threadId) !==
-    undefined
+    db
+      .prepare(
+        `SELECT 1 AS yes FROM mcp_dot_threads WHERE thread_id = ? AND (? IS NULL OR client_id = ?)`,
+      )
+      .get(threadId, clientId ?? null, clientId ?? null) !== undefined
   );
 }
+
+/** The only classes Dot may answer: edits and reads the owner's session rules already cover. */
+const ANSWERABLE_CLASSES: readonly string[] = [
+  "read_inspect",
+  "local_reversible_edit",
+  "external_write",
+];
 
 /** The thread an approval was raised in, through the turn that held its job. */
 function approvalThread(db: Kernel["db"], approvalId: string): string | undefined {
@@ -319,7 +329,7 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
       annotations: FREE,
     },
     ({ threadId, message }) => {
-      if (!startedByDot(db, threadId))
+      if (!startedByDot(db, threadId, clientId))
         return failure("That session was not started by this connector.");
 
       const sent = deps.conversations.sendMessage(identity(), {
@@ -339,7 +349,7 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     "propose_task",
     {
       description:
-        "Create a scheduled task that runs an agent on a timer. The owner must confirm aloud before you call this.",
+        "Create a scheduled task that runs an agent on a timer. It is created paused: the owner enables it in Noctis. The owner must confirm aloud before you call this.",
       inputSchema: {
         name: z.string().trim().min(1).max(200),
         prompt: z.string().min(1).max(20_000),
@@ -354,6 +364,9 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     },
     (args) => {
       if (args.trigger === null) return failure("A task needs a trigger.");
+      if (!folders().some((f) => f.grantId === args.rootGrantId && f.nodeId === args.nodeId)) {
+        return failure("No shared folder with that id on that PC. Use list_folders.");
+      }
 
       const made = createTask(kernel, identity(), {
         idempotencyKey: randomUUID(),
@@ -405,8 +418,13 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
       const approval = getApproval(db, approvalId);
       const thread = approvalThread(db, approvalId);
 
-      if (approval === undefined || thread === undefined || !startedByDot(db, thread)) {
+      if (approval === undefined || thread === undefined || !startedByDot(db, thread, clientId)) {
         return failure("That approval did not come from a session this connector started.");
+      }
+      if (!ANSWERABLE_CLASSES.includes(approval.operationClass)) {
+        return failure(
+          `That approval is for ${approval.operationClass.replaceAll("_", " ")}, which touches settings, deletion, spending or posting as the owner. The owner must answer that one in Noctis.`,
+        );
       }
       if (approval.outcome === "require_typed_confirmation") {
         return failure("That approval needs the owner to type a confirmation in Noctis.");
