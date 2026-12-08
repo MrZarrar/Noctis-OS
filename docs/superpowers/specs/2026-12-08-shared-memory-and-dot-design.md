@@ -132,5 +132,9 @@ tasks. It adds an interface to Noctis and replaces nothing.
 
 - Which tasks to hand Dot.
 - Files, folders and browser settings on Dot's computer (task files to work around its single
-  auto-compacting thread).
+  auto-compacting thread). Owner's idea (2026-12-08): Dot saves some files to ChatGPT Space
+  instead, so they sync to his ChatGPT apps and he can open them directly. Proposed split: Space
+  for what the owner reads (plans, task lists, call notes), Dot's computer for working files,
+  the vault for durable facts, the connector for anything Noctis must act on. Space pages cannot
+  be edited on mobile, and Noctis cannot read Space.
 - In-process embeddings.
