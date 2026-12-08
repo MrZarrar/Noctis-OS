@@ -16,7 +16,7 @@ import { createLogger } from "../logging.js";
 import { indexVault } from "./indexer.js";
 import type { VaultRoot } from "./root.js";
 import { resolveVaultRoot } from "./root.js";
-import { refreshSearchRow } from "./search.js";
+import { neighboursOf, refreshSearchRow, searchVault } from "./search.js";
 
 const context: CommandContext = {
   correlationId: "01941f29-7c00-7000-8000-0000000000ff",
@@ -121,5 +121,139 @@ describe("the full-text index", () => {
     put.run(item.path, item.content_hash, "new", JSON.stringify(["rate limit"]), "2026-12-08");
     refreshSearchRow(db, item, "The five-hour allowance resets.");
     expect(matchIds(db, "rate")).toEqual([id]);
+  });
+});
+
+
+const entityId = (db: NoctisDatabase, path: string): string =>
+  (
+    db
+      .prepare(
+        `SELECT e.id FROM vault_entities e JOIN vault_items i ON i.id = e.item_id WHERE i.path = ?`,
+      )
+      .get(path) as { id: string }
+  ).id;
+
+function enrich(db: NoctisDatabase, path: string, summary: string, phrasings: string[]): void {
+  const item = db
+    .prepare(`SELECT id, path, content_hash FROM vault_items WHERE path = ?`)
+    .get(path) as { id: string; path: string; content_hash: string };
+  const body = (
+    db.prepare(`SELECT body FROM vault_fts WHERE item_id = ?`).get(item.id) as { body: string }
+  ).body;
+  db.prepare(
+    `INSERT INTO vault_enrichments (path, content_hash, summary, phrasings_json, created_at) VALUES (?, ?, ?, ?, ?)`,
+  ).run(path, item.content_hash, summary, JSON.stringify(phrasings), "2026-12-08");
+  refreshSearchRow(db, item, body);
+}
+
+describe("searchVault", () => {
+  it("finds a note by a word in its body", () => {
+    const { kernel } = searchSetup([NOTE]);
+    const hits = searchVault(kernel.db, "allowances");
+    expect(hits.map((hit) => hit.path)).toEqual([NOTE.path]);
+    expect(hits[0]).toMatchObject({ title: "Claude usage" });
+    expect(hits[0]?.snippet).toContain("allowance");
+  });
+
+  it("finds a note by an enrichment phrasing", () => {
+    const { kernel } = searchSetup([NOTE]);
+    expect(searchVault(kernel.db, "rate limit")).toEqual([]);
+    enrich(kernel.db, NOTE.path, "How the usage window resets.", ["rate limit", "quota"]);
+    const hits = searchVault(kernel.db, "rate limit");
+    expect(hits.map((hit) => hit.path)).toEqual([NOTE.path]);
+    expect(hits[0]?.summary).toBe("How the usage window resets.");
+  });
+
+  it("escapes FTS syntax", () => {
+    const { kernel } = searchSetup([NOTE]);
+    for (const query of ['claude "usage" -limit*', "AND OR NOT", "a:b (c", '"', "*", ""]) {
+      expect(() => searchVault(kernel.db, query)).not.toThrow();
+    }
+    expect(searchVault(kernel.db, 'claude "usage" -limit*').map((hit) => hit.path)).toEqual([
+      NOTE.path,
+    ]);
+  });
+
+  it("hides sensitive notes unless asked", () => {
+    const { kernel } = searchSetup([
+      NOTE,
+      {
+        path: "reference/private.md",
+        contents: "---\nsensitive: true\n---\n# Private\n\nsecret zebra\n",
+      },
+    ]);
+    expect(searchVault(kernel.db, "zebra")).toEqual([]);
+    expect(
+      searchVault(kernel.db, "zebra", { includeSensitive: true }).map((hit) => hit.path),
+    ).toEqual(["reference/private.md"]);
+  });
+
+  it("ranks notes linked to nearEntityIds higher", () => {
+    const { kernel } = searchSetup([
+      { path: "reference/aaa-plain.md", contents: "# Plain\n\nTravel budget spreadsheet.\n" },
+      { path: "reference/zzz-linked.md", contents: "# Linked\n\nTravel budget spreadsheet.\n" },
+      { path: "projects/trip.md", contents: "# Trip\n\nSee [[zzz-linked]] for money.\n" },
+    ]);
+    const plain = searchVault(kernel.db, "budget").map((hit) => hit.path);
+    expect(plain[0]).toBe("reference/aaa-plain.md");
+
+    const near = searchVault(kernel.db, "budget", {
+      nearEntityIds: [entityId(kernel.db, "projects/trip.md")],
+    }).map((hit) => hit.path);
+    expect(near[0]).toBe("reference/zzz-linked.md");
+  });
+});
+
+describe("neighboursOf", () => {
+  const files: TestVaultFile[] = [
+    {
+      path: "people/alex.md",
+      contents: "# Alex\n\nAlex works with [[Acme Travel]] every week.\n\nNothing else.\n",
+    },
+    {
+      path: "reference/acme-travel.md",
+      contents: "# Acme Travel\n\nFounded in Lisbon. [[Alex]] is the contact there.\n",
+    },
+    {
+      path: "projects/secret.md",
+      contents: "---\nsensitive: true\n---\n# Secret\n\nAbout [[Alex]] privately.\n",
+    },
+  ];
+
+  it("lists links both ways with the linking sentence", () => {
+    const { kernel, root } = searchSetup(files);
+    const found = neighboursOf(kernel.db, "people/alex.md", { root });
+    expect(found).toContainEqual(
+      expect.objectContaining({
+        name: "Acme Travel",
+        path: "reference/acme-travel.md",
+        direction: "out",
+        type: "link",
+        quote: "Alex works with [[Acme Travel]] every week.",
+      }),
+    );
+    expect(found).toContainEqual(
+      expect.objectContaining({
+        name: "Acme Travel",
+        direction: "in",
+        quote: "[[Alex]] is the contact there.",
+      }),
+    );
+  });
+
+  it("leaves out sensitive neighbours and sensitive notes", () => {
+    const { kernel, root } = searchSetup(files);
+    const found = neighboursOf(kernel.db, "people/alex.md", { root });
+    expect(found.some((n) => n.name === "Secret")).toBe(false);
+    expect(neighboursOf(kernel.db, "projects/secret.md", { root })).toEqual([]);
+    expect(
+      neighboursOf(kernel.db, "projects/secret.md", { root, includeSensitive: true }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("returns nothing for a path that is not indexed", () => {
+    const { kernel } = searchSetup(files);
+    expect(neighboursOf(kernel.db, "nope.md")).toEqual([]);
   });
 });
