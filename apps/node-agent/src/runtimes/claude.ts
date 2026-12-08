@@ -128,6 +128,8 @@ export interface ClaudeRuntimeOptions {
   fetch?: typeof fetch;
   /** Tests move the clock the limits reads are spaced by. */
   now?: () => number;
+  /** Has Claude Code renew its own sign-in; tests hand in a stub instead of a model call. */
+  refreshSignIn?: (env: NodeJS.ProcessEnv) => Promise<void>;
 }
 
 /** On Windows the CLI offers PowerShell where it would offer Bash; both take `command`. */
@@ -348,8 +350,42 @@ class ClaudeAskedForQuiet extends Error {
 }
 
 const ClaudeCredentialsSchema = z.object({
-  claudeAiOauth: z.object({ accessToken: z.string().min(1) }),
+  claudeAiOauth: z.object({ accessToken: z.string().min(1), expiresAt: z.number().optional() }),
 });
+
+const CLAUDE_REFRESH_TIMEOUT_MS = 60_000;
+
+/**
+ * Claude Code renews its OAuth token only when it makes an API call, and
+ * `claude auth status` just reads the file. So the cheapest renewal is one
+ * single-turn haiku call through the same bundled CLI the node already runs.
+ */
+async function refreshClaudeSignIn(env: NodeJS.ProcessEnv): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CLAUDE_REFRESH_TIMEOUT_MS);
+
+  try {
+    const call = sdkQuery({
+      prompt: "ok",
+      options: {
+        env,
+        model: "haiku",
+        maxTurns: 1,
+        tools: [],
+        settingSources: [],
+        persistSession: false,
+        abortController: controller,
+      },
+    });
+
+    // Drained: the call itself is what renews the token.
+    while (!(await call.next()).done) {
+      /* next message */
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const ClaudeUsageWindowSchema = z
   .object({ utilization: z.number().min(0), resets_at: z.string().nullish() })
@@ -375,35 +411,59 @@ function claudeWindow(window: z.infer<typeof ClaudeUsageWindowSchema>): UsageWin
 
 /**
  * The limits Claude reports for the account Claude Code is signed in with.
- * The token is only read: Claude Code refreshes it itself, and two writers to
- * its credentials file would sign one of them out.
+ * The token is only read: Claude Code refreshes it itself (`refresh` makes it
+ * do so), and two writers to its credentials file would sign one of them out.
  */
 async function readClaudeLimits(
   env: NodeJS.ProcessEnv,
   request: typeof fetch,
+  now: number,
+  refresh: () => Promise<void>,
 ): Promise<UsageLimits> {
   const configDir =
     env.CLAUDE_CONFIG_DIR ?? join(env.USERPROFILE ?? env.HOME ?? homedir(), ".claude");
-  let token: string;
+  const readCredentials = async () => {
+    try {
+      return ClaudeCredentialsSchema.parse(
+        JSON.parse(await readFile(join(configDir, ".credentials.json"), "utf8")),
+      ).claudeAiOauth;
+    } catch {
+      throw new AdapterRefused("Claude Code is not signed in on this PC");
+    }
+  };
+  const ask = (token: string) =>
+    request(CLAUDE_USAGE_URL, {
+      headers: { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" },
+      signal: AbortSignal.timeout(CLAUDE_USAGE_TIMEOUT_MS),
+    });
+  let credentials = await readCredentials();
 
-  try {
-    token = ClaudeCredentialsSchema.parse(
-      JSON.parse(await readFile(join(configDir, ".credentials.json"), "utf8")),
-    ).claudeAiOauth.accessToken;
-  } catch {
-    throw new AdapterRefused("Claude Code is not signed in on this PC");
+  if (credentials.expiresAt !== undefined && credentials.expiresAt <= now) {
+    await refresh();
+    credentials = await readCredentials();
   }
 
-  const response = await request(CLAUDE_USAGE_URL, {
-    headers: { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" },
-    signal: AbortSignal.timeout(CLAUDE_USAGE_TIMEOUT_MS),
-  });
+  let response = await ask(credentials.accessToken);
+
+  if (response.status === 401 || response.status === 403) {
+    await refresh();
+
+    const renewed = await readCredentials();
+
+    // Retried only when Claude Code actually wrote a new token.
+    if (renewed.accessToken !== credentials.accessToken) {
+      response = await ask(renewed.accessToken);
+    }
+  }
 
   if (response.status === 429) {
     const seconds = Number(response.headers.get("retry-after"));
 
+    // The endpoint can say an hour and answer a minute later, so the wait never passes one interval.
     throw new ClaudeAskedForQuiet(
-      Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : CLAUDE_USAGE_EVERY_MS,
+      Number.isFinite(seconds) && seconds > 0
+        ? Math.min(seconds * 1000, CLAUDE_USAGE_EVERY_MS)
+        : CLAUDE_USAGE_EVERY_MS,
     );
   }
 
@@ -1417,6 +1477,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
   let lastLimits: UsageLimits | undefined;
   let lastLimitsAt = 0;
   let quietUntil = 0;
+  let lastRefreshAt = -Infinity;
 
   return {
     providerId: "claude",
@@ -1463,7 +1524,19 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         }
 
         lastLimits = {
-          ...(await readClaudeLimits(env, options.fetch ?? fetch)),
+          ...(await readClaudeLimits(env, options.fetch ?? fetch, now, async () => {
+            if (now - lastRefreshAt < CLAUDE_USAGE_EVERY_MS) {
+              return;
+            }
+
+            lastRefreshAt = now;
+
+            try {
+              await (options.refreshSignIn ?? refreshClaudeSignIn)(env);
+            } catch {
+              // Still lapsed: the read below says so.
+            }
+          })),
           checkedAt: new Date(now).toISOString(),
         };
         lastLimitsAt = now;

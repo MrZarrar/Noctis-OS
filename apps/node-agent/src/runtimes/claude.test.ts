@@ -665,6 +665,7 @@ describe("the Claude Agent SDK runtime", () => {
       JSON.stringify({ claudeAiOauth: { accessToken: "expired" } }),
     );
     const runtime = createClaudeRuntime({
+      refreshSignIn: () => Promise.resolve(),
       fetch: () => Promise.resolve(new Response("{}", { status: 401 })),
     });
 
@@ -709,10 +710,132 @@ describe("the Claude Agent SDK runtime", () => {
     expect(await read()).toEqual(first);
     expect(asked).toBe(2);
 
-    // Claude asked for ten minutes' quiet; nine later it is still not asked.
-    clock += 9 * 60_000;
+    // Claude's ten minutes are held to five: three after the 429 it is still not asked.
+    clock += 3 * 60_000;
     expect(await read()).toEqual(first);
     expect(asked).toBe(2);
+  });
+
+  it("asks again five minutes after a 429 however long Retry-After says", async () => {
+    const home = mkdtempSync(join(tmpdir(), "noctis-claude-home-"));
+    writeFileSync(
+      join(home, ".credentials.json"),
+      JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat-test" } }),
+    );
+    let clock = Date.parse("2026-10-19T15:00:00.000Z");
+    const answers = [
+      new Response("{}", { status: 429, headers: { "Retry-After": "3600" } }),
+      Response.json({ five_hour: { utilization: 7, resets_at: null }, seven_day: null }),
+    ];
+    const runtime = createClaudeRuntime({
+      now: () => clock,
+      fetch: () => Promise.resolve(answers.shift() ?? Response.json({})),
+    });
+    const read = () => runtime.readLimits?.("C:\\work", { CLAUDE_CONFIG_DIR: home });
+
+    await expect(read()).rejects.toThrow(/next read in 5 min/);
+
+    clock += 6 * 60_000;
+    expect(await read()).toMatchObject({ fiveHour: { usedPercent: 7 } });
+  });
+
+  it("has Claude Code refresh an expired token, then reads it again from the file", async () => {
+    const home = mkdtempSync(join(tmpdir(), "noctis-claude-home-"));
+    const file = join(home, ".credentials.json");
+    const clock = Date.parse("2026-10-19T15:00:00.000Z");
+    writeFileSync(
+      file,
+      JSON.stringify({ claudeAiOauth: { accessToken: "old", expiresAt: clock - 1000 } }),
+    );
+    const refreshed: NodeJS.ProcessEnv[] = [];
+    const bearers: string[] = [];
+    const runtime = createClaudeRuntime({
+      now: () => clock,
+      refreshSignIn: (env) => {
+        refreshed.push(env);
+        writeFileSync(
+          file,
+          JSON.stringify({ claudeAiOauth: { accessToken: "new", expiresAt: clock + 3_600_000 } }),
+        );
+
+        return Promise.resolve();
+      },
+      fetch: (_url, init) => {
+        bearers.push((init?.headers as Record<string, string>).Authorization ?? "");
+
+        return Promise.resolve(
+          Response.json({ five_hour: { utilization: 3, resets_at: null }, seven_day: null }),
+        );
+      },
+    });
+    const env = { CLAUDE_CONFIG_DIR: home };
+
+    expect(await runtime.readLimits?.("C:\\work", env)).toMatchObject({
+      fiveHour: { usedPercent: 3 },
+    });
+    expect(refreshed).toEqual([env]);
+    expect(bearers).toEqual(["Bearer new"]);
+  });
+
+  it("refreshes once and retries when Claude refuses a token that looked current", async () => {
+    const home = mkdtempSync(join(tmpdir(), "noctis-claude-home-"));
+    const file = join(home, ".credentials.json");
+    writeFileSync(file, JSON.stringify({ claudeAiOauth: { accessToken: "old" } }));
+    const bearers: string[] = [];
+    let refreshes = 0;
+    const runtime = createClaudeRuntime({
+      refreshSignIn: () => {
+        refreshes += 1;
+        writeFileSync(file, JSON.stringify({ claudeAiOauth: { accessToken: "new" } }));
+
+        return Promise.resolve();
+      },
+      fetch: (_url, init) => {
+        const bearer = (init?.headers as Record<string, string>).Authorization ?? "";
+        bearers.push(bearer);
+
+        return Promise.resolve(
+          bearer === "Bearer new"
+            ? Response.json({ five_hour: { utilization: 4, resets_at: null }, seven_day: null })
+            : new Response("{}", { status: 401 }),
+        );
+      },
+    });
+
+    expect(await runtime.readLimits?.("C:\\work", { CLAUDE_CONFIG_DIR: home })).toMatchObject({
+      fiveHour: { usedPercent: 4 },
+    });
+    expect(bearers).toEqual(["Bearer old", "Bearer new"]);
+    expect(refreshes).toBe(1);
+  });
+
+  it("runs the refresh at most every five minutes and keeps the lapsed message", async () => {
+    const home = mkdtempSync(join(tmpdir(), "noctis-claude-home-"));
+    writeFileSync(
+      join(home, ".credentials.json"),
+      JSON.stringify({ claudeAiOauth: { accessToken: "old" } }),
+    );
+    let clock = Date.parse("2026-10-19T15:00:00.000Z");
+    let refreshes = 0;
+    const runtime = createClaudeRuntime({
+      now: () => clock,
+      refreshSignIn: () => {
+        refreshes += 1;
+
+        return Promise.reject(new Error("claude is not installed"));
+      },
+      fetch: () => Promise.resolve(new Response("{}", { status: 401 })),
+    });
+    const read = () => runtime.readLimits?.("C:\\work", { CLAUDE_CONFIG_DIR: home });
+
+    await expect(read()).rejects.toThrow(/open Claude Code/);
+    clock += 60_000;
+    await expect(read()).rejects.toThrow(/open Claude Code/);
+    expect(refreshes).toBe(1);
+
+    clock += 5 * 60_000;
+    await expect(read()).rejects.toThrow(/open Claude Code/);
+    expect(refreshes).toBe(2);
   });
 
   it("refuses rather than guesses when Claude limits the reads before any reading", async () => {
