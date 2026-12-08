@@ -29,6 +29,7 @@ import type { EventDraft } from "../db/events.js";
 import type { CommandContext, Kernel } from "../kernel.js";
 import { runCommand } from "../kernel.js";
 import { deriveCredential, hashPairingCode, newPairingCode } from "./credentials.js";
+import { revokeNodeAgentTokens } from "../mcp/tokens.js";
 import type { RouteCandidate } from "./router.js";
 
 /** A pairing code is useless after this; the operator issues another. */
@@ -795,6 +796,9 @@ export function revokeNode(
       tx.prepare(
         "UPDATE node_capabilities SET revoked_at = ? WHERE node_id = ? AND revoked_at IS NULL",
       ).run(nowIso, command.nodeId);
+
+      // The vault tokens of turns running there go with it.
+      revokeNodeAgentTokens(tx, command.nodeId, kernel.clock.now());
 
       const updated = getNode(tx, command.nodeId);
 

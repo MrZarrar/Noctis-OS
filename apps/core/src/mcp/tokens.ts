@@ -93,19 +93,20 @@ export function revokeMcpTokens(
   return Number(result.changes);
 }
 
-/** Pushes a live token's expiry out to `now + ttlMs`. False when it is unknown, lapsed or revoked. */
-export function extendMcpToken(
+/** Revokes the agent tokens of every thread with a turn still running on a node. */
+export function revokeNodeAgentTokens(
   db: NoctisDatabase,
-  token: string,
-  ttlMs: number,
+  nodeId: string,
   now: number = Date.now(),
-): boolean {
-  if (verifyMcpToken(db, token, now) === undefined) return false;
+): number {
+  const result = db
+    .prepare(
+      `UPDATE mcp_tokens SET revoked_at = ?
+        WHERE scope = 'agent' AND revoked_at IS NULL
+          AND subject IN (SELECT thread_id FROM identity_turns
+                           WHERE node_id = ? AND status IN ('queued', 'running'))`,
+    )
+    .run(new Date(now).toISOString(), nodeId);
 
-  db.prepare(`UPDATE mcp_tokens SET expires_at = ? WHERE token_hash = ?`).run(
-    new Date(now + ttlMs).toISOString(),
-    digest(token),
-  );
-
-  return true;
+  return Number(result.changes);
 }

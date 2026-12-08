@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { searchSetup } from "../vault/search-fixture.js";
-import { mintMcpToken, revokeMcpTokens, verifyMcpToken } from "./tokens.js";
+import { mintMcpToken, revokeMcpTokens, revokeNodeAgentTokens, verifyMcpToken } from "./tokens.js";
 
 const HOUR = 3_600_000;
 
@@ -45,5 +45,26 @@ describe("mcp tokens", () => {
     expect(revokeMcpTokens(kernel.db, "dot", undefined, now)).toBe(1);
     expect(verifyMcpToken(kernel.db, dot, now)).toBeUndefined();
     expect(verifyMcpToken(kernel.db, agent, now)?.scope).toBe("agent");
+  });
+
+  it("revokes the agent tokens of threads with a turn running on a node", () => {
+    const { kernel } = searchSetup([]);
+    const now = kernel.clock.now();
+    kernel.db.exec("PRAGMA foreign_keys = OFF");
+    const turn = kernel.db.prepare(
+      `INSERT INTO identity_turns (id, thread_id, user_message_id, node_id, provider_id, model_json, status, items_json, started_at)
+       VALUES (?, ?, ?, ?, 'claude', '{}', ?, '[]', ?)`,
+    );
+    turn.run("t1", "thread-a", "m1", "node-1", "running", "2026-12-08");
+    turn.run("t2", "thread-b", "m2", "node-2", "running", "2026-12-08");
+    turn.run("t3", "thread-c", "m3", "node-1", "completed", "2026-12-08");
+    const a = mintMcpToken(kernel.db, "agent", HOUR, "thread-a", now);
+    const b = mintMcpToken(kernel.db, "agent", HOUR, "thread-b", now);
+    const c = mintMcpToken(kernel.db, "agent", HOUR, "thread-c", now);
+
+    expect(revokeNodeAgentTokens(kernel.db, "node-1", now)).toBe(1);
+    expect(verifyMcpToken(kernel.db, a, now)).toBeUndefined();
+    expect(verifyMcpToken(kernel.db, b, now)).toBeDefined();
+    expect(verifyMcpToken(kernel.db, c, now)).toBeDefined();
   });
 });

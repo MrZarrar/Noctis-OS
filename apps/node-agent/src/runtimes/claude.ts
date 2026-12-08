@@ -9,8 +9,10 @@ import type {
   CanUseTool,
   HookJSONOutput,
   ListSessionsOptions,
+  McpServerConfig,
   Options,
   PermissionResult,
+  Query,
   SDKMessage,
   SDKSessionInfo,
   SDKUserMessage,
@@ -104,7 +106,7 @@ import { createProcessPool, processKey } from "./sessions.js";
 export type ClaudeQuery = (params: {
   prompt: AsyncIterable<SDKUserMessage>;
   options?: Options;
-}) => AsyncIterable<SDKMessage>;
+}) => AsyncIterable<SDKMessage> & { setMcpServers?: Query["setMcpServers"] };
 
 export type ClaudeListSessions = (
   options: ListSessionsOptions,
@@ -703,6 +705,11 @@ interface ClaudeProcess extends LiveProcess {
     targets?: RuntimeTargets,
     steer?: { uuid: ReturnType<typeof randomUUID>; priority: "next" },
   ): void;
+  /**
+   * Hands a reused process the token its next turn was given for the vault tools. The core
+   * revokes a turn's token when the turn settles, so the one the process opened with is dead.
+   */
+  useMemory(memory: { url: string; token: string } | undefined): Promise<void>;
   current: ClaudeTurn | undefined;
   failure: Error | undefined;
   /** Sub-agent labels by the tool call that started them, kept across turns. */
@@ -727,6 +734,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
     const controller = new AbortController();
     const inbox = createInbox();
     let alive = true;
+    let memoryToken = input.memory?.token;
     let child: KillableChild | undefined;
     let closing: Promise<void> | undefined;
 
@@ -734,6 +742,13 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
       key,
       toolless: payload.toolless === true,
       sessionRef: undefined,
+      async useMemory(lent) {
+        if (toolless || lent === undefined || lent.token === memoryToken) return;
+
+        memoryToken = lent.token;
+        mcpServers[MEMORY_SERVER] = memoryServer(lent);
+        await messages.setMcpServers?.(mcpServers);
+      },
       current: undefined,
       failure: undefined,
       agents: new Map(),
@@ -905,6 +920,20 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
       readable: roots.readable,
       timeZone: payload.ownerTimeZone,
     });
+    const memoryServer = (lent: { url: string; token: string }) => ({
+      type: "http" as const,
+      url: lent.url,
+      headers: { Authorization: `Bearer ${lent.token}` },
+    });
+    const mcpServers: Record<string, McpServerConfig> = toolless
+      ? {}
+      : {
+          noctis,
+          ...(memory === undefined ? {} : { [MEMORY_SERVER]: memoryServer(memory) }),
+          ...Object.fromEntries(
+            screen.map(([name, server]) => [name, { type: "stdio" as const, ...server }]),
+          ),
+        };
     const sdkOptions: Options = {
       cwd: roots.cwd,
       additionalDirectories: [...roots.writable.filter((r) => r !== roots.cwd), ...roots.readable],
@@ -957,23 +986,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         child = spawned;
         return spawned;
       },
-      mcpServers: toolless
-        ? {}
-        : {
-            noctis,
-            ...(memory === undefined
-              ? {}
-              : {
-                  [MEMORY_SERVER]: {
-                    type: "http" as const,
-                    url: memory.url,
-                    headers: { Authorization: `Bearer ${memory.token}` },
-                  },
-                }),
-            ...Object.fromEntries(
-              screen.map(([name, server]) => [name, { type: "stdio" as const, ...server }]),
-            ),
-          },
+      mcpServers,
       hooks: {
         PreToolUse: [
           {
@@ -1617,7 +1630,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
           ? { key, sessionRef: undefined, toolless: true }
           : { key, sessionRef: payload.sessionRef },
         () => open(input, key),
-        (proc) => answer(proc, input, sink),
+        (proc) => proc.useMemory(input.memory).then(() => answer(proc, input, sink)),
       );
     },
     close: () => pool.closeAll(),

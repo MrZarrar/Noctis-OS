@@ -1359,7 +1359,9 @@ export function createCodexRuntime(options: CodexRuntimeOptions): Runtime {
         return Promise.reject(new AdapterRefused("job was cancelled"));
       }
 
-      const key = processKey(payload, roots);
+      // A spawned server's bearer token is fixed in its environment, and the core revokes it
+      // when the turn settles, so a turn with a new token needs a new process (resumed by session).
+      const key = processKey(payload, roots) + (input.memory?.token ?? "");
 
       return pool.run(
         payload.threadId,

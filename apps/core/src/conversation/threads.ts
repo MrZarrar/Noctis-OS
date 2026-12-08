@@ -21,6 +21,7 @@ import {
 } from "../identities/service.js";
 import type { CommandContext, Kernel } from "../kernel.js";
 import { runCommand } from "../kernel.js";
+import { revokeMcpTokens } from "../mcp/tokens.js";
 
 /**
  * 0.12: one runtime thread per Objective plus one free-chat thread per identity.
@@ -94,7 +95,7 @@ export function listConversations(
         LIMIT ?`,
     )
     .all(identityId, archived ? 1 : 0, MAX_CONVERSATIONS) as Array<
-    ThreadRow & { last_at: string | null; last_body: string | null; task_json:string|null }
+    ThreadRow & { last_at: string | null; last_body: string | null; task_json: string | null }
   >;
 
   return rows.map((row) =>
@@ -102,7 +103,9 @@ export function listConversations(
       ...toThread(row),
       lastActiveAt: row.last_at ?? row.created_at,
       ...(row.last_body === null ? {} : { preview: row.last_body.slice(0, 200) }),
-      ...(row.task_json===null?{}:JSON.parse(row.task_json) as {taskId:string;taskName:string}),
+      ...(row.task_json === null
+        ? {}
+        : (JSON.parse(row.task_json) as { taskId: string; taskName: string })),
     }),
   );
 }
@@ -157,13 +160,20 @@ export function archiveThread(
   _context: CommandContext,
   command: ArchiveConversationThreadCommand,
 ): Result<ConversationThread> {
-  return updateNamedThread(
+  const archived = updateNamedThread(
     kernel,
     "conversation.archive_thread",
     command.idempotencyKey,
     command.threadId,
     { archivedAt: command.archived ? new Date(kernel.clock.now()).toISOString() : null },
   );
+
+  // A thread put away has no turn that should still be reading the Vault.
+  if (archived.ok && command.archived) {
+    revokeMcpTokens(kernel.db, "agent", command.threadId, kernel.clock.now());
+  }
+
+  return archived;
 }
 
 /**

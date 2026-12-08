@@ -112,19 +112,33 @@ function recorder(decision: RuntimeAnswer["decision"] = "allow", reason?: string
 }
 
 /** A scripted `query`: records what it was called with and plays the script back as SDK messages. */
-function scripted(script: Script): { query: ClaudeQuery; calls: Params[] } {
+function scripted(script: Script): {
+  query: ClaudeQuery;
+  calls: Params[];
+  rotations: Array<Record<string, unknown>>;
+} {
   const calls: Params[] = [];
+  const rotations: Array<Record<string, unknown>> = [];
 
   return {
     calls,
+    rotations,
     query: (params) => {
       calls.push(params);
 
-      return (async function* () {
-        for await (const message of script(params)) {
-          yield message as SDKMessage;
-        }
-      })();
+      return Object.assign(
+        (async function* () {
+          for await (const message of script(params)) {
+            yield message as SDKMessage;
+          }
+        })(),
+        {
+          setMcpServers: (servers: Record<string, unknown>) => {
+            rotations.push(servers);
+            return Promise.resolve({ added: [], removed: [], errors: {} });
+          },
+        },
+      );
     },
   };
 }
@@ -1803,6 +1817,33 @@ describe("the Claude Agent SDK runtime", () => {
       expect(calls[2]?.options?.tools).toBeUndefined();
       expect(calls[2]?.options?.resume).toBe(SESSION);
 
+      await runtime.close?.();
+    });
+
+    it("gives a reused process the next turn's token, and leaves it alone when the token is the same", async () => {
+      const { query, calls, rotations } = conversational();
+      const runtime = createClaudeRuntime({ query });
+      const memory = (token: string) => ({ url: "https://core.example/mcp", token });
+
+      const first = await runtime.turn({ ...input(), memory: memory("tok-1") }, recorder().sink);
+      const second = await runtime.turn(
+        { ...input({ prompt: "again", sessionRef: first.sessionRef }), memory: memory("tok-2") },
+        recorder().sink,
+      );
+      await runtime.turn(
+        {
+          ...input({ prompt: "and again", sessionRef: second.sessionRef }),
+          memory: memory("tok-2"),
+        },
+        recorder().sink,
+      );
+
+      expect(calls).toHaveLength(1);
+      expect(rotations).toHaveLength(1);
+      expect(rotations[0]).toMatchObject({
+        noctis_memory: { type: "http", headers: { Authorization: "Bearer tok-2" } },
+        noctis: expect.anything() as unknown,
+      });
       await runtime.close?.();
     });
 

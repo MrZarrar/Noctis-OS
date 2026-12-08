@@ -1856,6 +1856,24 @@ describe("the Codex App Server runtime", () => {
 
     const idle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+    it("opens a new process when the next turn's vault token differs, because a spawned server cannot be re-keyed", async () => {
+      const { runtime: codex, spawned } = runtime(REPLY);
+      const memory = (token: string) => ({ url: "https://core.example/mcp", token });
+
+      const first = await codex.turn({ ...input(), memory: memory("tok-1") }, recorder().sink);
+      const second = await codex.turn(
+        { ...input({ prompt: "again", sessionRef: first.sessionRef }), memory: memory("tok-2") },
+        recorder().sink,
+      );
+      await codex.turn(
+        { ...input({ prompt: "more", sessionRef: second.sessionRef }), memory: memory("tok-2") },
+        recorder().sink,
+      );
+
+      expect(spawned).toHaveLength(2);
+      expect(spawned.map((s) => s.env.NOCTIS_MEMORY_TOKEN)).toEqual(["tok-1", "tok-2"]);
+    });
+
     it("THE GATE: the second message in a thread reuses the process: one spawn, one thread, two turns", async () => {
       const { runtime: codex, spawned } = runtime(REPLY);
 

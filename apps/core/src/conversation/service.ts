@@ -40,6 +40,7 @@ import type { Mutation } from "../db/transactions.js";
 import type { LiveBroker } from "../events/live.js";
 import type { CommandContext, Kernel } from "../kernel.js";
 import { runCommand } from "../kernel.js";
+import { revokeMcpTokens } from "../mcp/tokens.js";
 import type { Dispatcher } from "../nodes/dispatch.js";
 import type { NodeJobRecord } from "../nodes/jobs.js";
 import { cancelJob, enqueueJobInTransaction, getJob } from "../nodes/jobs.js";
@@ -1900,6 +1901,8 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     }
 
     closePendingAsks(kernel, pendingAsks, jobId);
+    // Whatever way the turn ended, the token it was given for the vault tools ends with it.
+    revokeMcpTokens(kernel.db, "agent", turn.threadId, kernel.clock.now());
     closeDelegations(jobId);
     threadByJob.delete(jobId);
   }

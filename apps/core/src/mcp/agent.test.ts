@@ -8,7 +8,7 @@ const turn = { threadId: "thread-1", model: { providerId: "claude", model: "m" }
 const job = { id: "job-1", capability: "runtime.turn" };
 
 describe("the memory token a Claude or Codex turn carries", () => {
-  it("is scoped to the thread", () => {
+  it("is scoped to the thread and lapses after the window", () => {
     const { kernel } = searchSetup([]);
     const now = kernel.clock.now();
     const tokens = createMemoryTokens(kernel.db);
@@ -20,36 +20,34 @@ describe("the memory token a Claude or Codex turn carries", () => {
         scope: "agent",
         subject: "thread-1",
       });
+      expect(
+        verifyMcpToken(kernel.db, out.memoryToken, now + AGENT_TOKEN_TTL_MS + 1),
+      ).toBeUndefined();
     }
   });
 
-  it("is the same token for the next turn, so a warm process keeps working, and its window slides", () => {
+  it("is new for every dispatch, never reused or extended", () => {
     const { kernel } = searchSetup([]);
     const now = kernel.clock.now();
     const tokens = createMemoryTokens(kernel.db);
     const first = tokens.prepare(now, job, turn) as { memoryToken: string };
-    const later = now + AGENT_TOKEN_TTL_MS - 1000;
-    const second = tokens.prepare(later, job, turn) as { memoryToken: string };
-    expect(second.memoryToken).toBe(first.memoryToken);
+    const second = tokens.prepare(now + 1000, job, turn) as { memoryToken: string };
+    expect(second.memoryToken).not.toBe(first.memoryToken);
+    // The first keeps its original expiry.
     expect(
-      verifyMcpToken(kernel.db, first.memoryToken, later + AGENT_TOKEN_TTL_MS - 1000),
-    ).toBeDefined();
-    expect(kernel.db.prepare(`SELECT COUNT(*) AS n FROM mcp_tokens`).get()).toEqual({ n: 1 });
+      verifyMcpToken(kernel.db, first.memoryToken, now + AGENT_TOKEN_TTL_MS + 1),
+    ).toBeUndefined();
   });
 
-  it("is replaced once it has lapsed or been revoked", () => {
+  it("dies with the thread's other agent tokens when they are revoked", () => {
     const { kernel } = searchSetup([]);
     const now = kernel.clock.now();
     const tokens = createMemoryTokens(kernel.db);
-    const first = tokens.prepare(now, job, turn) as { memoryToken: string };
-    expect(revokeMcpTokens(kernel.db, "agent", "thread-1", now)).toBe(1);
-    const second = tokens.prepare(now, job, turn) as { memoryToken: string };
-    expect(second.memoryToken).not.toBe(first.memoryToken);
-    expect(verifyMcpToken(kernel.db, second.memoryToken, now)).toBeDefined();
-    const third = tokens.prepare(now + 2 * AGENT_TOKEN_TTL_MS, job, turn) as {
-      memoryToken: string;
-    };
-    expect(third.memoryToken).not.toBe(second.memoryToken);
+    const a = tokens.prepare(now, job, turn) as { memoryToken: string };
+    const b = tokens.prepare(now, job, turn) as { memoryToken: string };
+    expect(revokeMcpTokens(kernel.db, "agent", "thread-1", now)).toBe(2);
+    expect(verifyMcpToken(kernel.db, a.memoryToken, now)).toBeUndefined();
+    expect(verifyMcpToken(kernel.db, b.memoryToken, now)).toBeUndefined();
   });
 
   it("is left off toolless turns, other agents and other jobs", () => {

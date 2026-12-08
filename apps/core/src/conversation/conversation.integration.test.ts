@@ -15,6 +15,7 @@ import { WebSocket } from "ws";
 import type { CoreConfig } from "../config/server.js";
 import { createLogger } from "../logging.js";
 import { listSurfaceIntents, changeSurfaceLifecycle } from "../objectives/surface-intents.js";
+import { verifyMcpToken } from "../mcp/tokens.js";
 import { listReminders } from "../productivity/service.js";
 import type { RunningCore } from "../server.js";
 import { startCore } from "../server.js";
@@ -1451,6 +1452,37 @@ describe("conversation service", () => {
     await send(core, "turn-b");
     await waitFor(() => node.jobs().length === 2, "the second job");
     expect(lastTurnJob(node).payload.sessionRef).toBe("sess-stop");
+
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("revokes the thread's memory token when its turn settles, and mints a new one for the next", async () => {
+    const core = await startTestCore();
+    const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));
+    const node = await connectFake(core, directory);
+    const db = core.core.kernel.db;
+    const now = (): number => core.core.kernel.clock.now();
+
+    await setDefault(core);
+    await send(core, "turn-a");
+    await waitFor(() => node.jobs().length === 1, "the first job");
+    const first = lastTurnJob(node);
+    const token = first.payload.memoryToken as string;
+    expect(verifyMcpToken(db, token, now())?.scope).toBe("agent");
+
+    node.frame({
+      kind: "result",
+      jobId: first.assignment.jobId,
+      outcome: "succeeded",
+      evidence: { model: MODEL, sessionRef: "sess-1", itemCount: 1, stoppedReason: "completed" },
+    });
+    await waitFor(() => verifyMcpToken(db, token, now()) === undefined, "the token to be revoked");
+
+    await send(core, "turn-b");
+    await waitFor(() => node.jobs().length === 2, "the second job");
+    const next = lastTurnJob(node).payload.memoryToken as string;
+    expect(next).not.toBe(token);
+    expect(verifyMcpToken(db, next, now())).toBeDefined();
 
     rmSync(directory, { recursive: true, force: true });
   });
