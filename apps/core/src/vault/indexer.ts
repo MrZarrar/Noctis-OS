@@ -23,6 +23,7 @@ import type { CommandContext, Kernel } from "../kernel.js";
 import { runCommand } from "../kernel.js";
 import type { VaultRoot } from "./root.js";
 import { isInsideRoot } from "./root.js";
+import { refreshSearchRow, removeSearchRow } from "./search.js";
 
 /** Directories that are never notes. `.obsidian` holds Obsidian's own config. */
 const SKIP_DIRECTORIES = new Set([".obsidian", ".git", ".trash", "node_modules"]);
@@ -328,6 +329,11 @@ export function indexVault(
       };
 
       const seen = new Set<string>();
+      const searchable = new Set(
+        (tx.prepare(`SELECT item_id FROM vault_fts`).all() as Array<{ item_id: string }>).map(
+          (row) => row.item_id,
+        ),
+      );
       const changed: Array<{ file: ScannedFile; itemId: string; entityId: string }> = [];
 
       for (const file of files) {
@@ -361,6 +367,11 @@ export function indexVault(
             tags,
           );
 
+          refreshSearchRow(
+            tx,
+            { id: itemId, path: file.path, content_hash: file.hash },
+            file.note.body,
+          );
           result.added += 1;
           changed.push({ file, itemId, entityId: entityForNote(tx, kernel, file, itemId, now) });
           continue;
@@ -372,6 +383,14 @@ export function indexVault(
           tx.prepare(
             `UPDATE vault_items SET sensitive = ?, tags = ? WHERE id = ? AND (sensitive <> ? OR tags <> ?)`,
           ).run(sensitive, tags, existing.id, sensitive, tags);
+          // Rows indexed before migration 0026 get their full-text row here.
+          if (!searchable.has(existing.id)) {
+            refreshSearchRow(
+              tx,
+              { id: existing.id, path: file.path, content_hash: file.hash },
+              file.note.body,
+            );
+          }
           result.unchanged += 1;
           continue;
         }
@@ -396,6 +415,11 @@ export function indexVault(
         tx.prepare(`DELETE FROM vault_edges WHERE source_item_id = ?`).run(existing.id);
         tx.prepare(`DELETE FROM vault_mentions WHERE item_id = ?`).run(existing.id);
 
+        refreshSearchRow(
+          tx,
+          { id: existing.id, path: file.path, content_hash: file.hash },
+          file.note.body,
+        );
         result.updated += 1;
         changed.push({
           file,
@@ -411,6 +435,8 @@ export function indexVault(
         path: string;
       }>) {
         if (!seen.has(row.path)) {
+          removeSearchRow(tx, row.id);
+          tx.prepare(`DELETE FROM vault_enrichments WHERE path = ?`).run(row.path);
           tx.prepare(`DELETE FROM vault_items WHERE id = ?`).run(row.id);
           result.removed += 1;
         }
