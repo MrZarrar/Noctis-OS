@@ -366,6 +366,21 @@ describe("the Claude Agent SDK runtime", () => {
     expect(Object.keys(options?.env ?? {})).not.toContain("ANTHROPIC_API_KEY");
   });
 
+  it("runs a toolless turn with no built-in tools, no MCP servers and none of the owner's setup", async () => {
+    const { query, calls } = scripted(list(init(), result()));
+
+    await createClaudeRuntime({ query }).turn(input({ toolless: true }), recorder().sink);
+
+    const options = calls[0]?.options;
+    expect(options?.tools).toEqual([]);
+    expect(options?.mcpServers).toEqual({});
+    expect(options?.strictMcpConfig).toBe(true);
+    expect(options?.allowedTools).toEqual([]);
+    expect(options?.settingSources).toEqual([]);
+    expect(options?.agents).toEqual({});
+    expect(options?.skills).toEqual([]);
+  });
+
   it("tells Vesper who it is through the preset's append, and sends nothing with cards off", async () => {
     const on = scripted(list(init(), result()));
     const off = scripted(list(init(), result()));

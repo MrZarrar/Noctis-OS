@@ -1275,6 +1275,27 @@ describe("conversation service", () => {
     });
   });
 
+  it("a toolless message reaches the node as a toolless turn, and an ordinary one does not", async () => {
+    const core = await startTestCore();
+    const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));
+    const node = await connectFake(core, directory);
+    await setDefault(core);
+
+    await send(core, "turn-plain");
+    await waitFor(() => node.jobs().length === 1, "the ordinary turn");
+    expect(lastTurnJob(node).payload.toolless).toBeUndefined();
+
+    const created = await command(core, "conversation.create_thread", {
+      idempotencyKey: "toolless-thread",
+      identityId: "vesper",
+      title: "Upkeep",
+    });
+    const threadId = created.body.id as string;
+    await send(core, "turn-toolless", { toolless: true, threadId });
+    await waitFor(() => node.jobs().length === 2, "the toolless turn");
+    expect(lastTurnJob(node).payload.toolless).toBe(true);
+  });
+
   it("an ask under an active Objective is allowed automatically; a free-chat ask waits for the human", async () => {
     const core = await startTestCore();
     const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));

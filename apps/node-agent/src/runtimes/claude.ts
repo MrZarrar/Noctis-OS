@@ -884,6 +884,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
     }
 
     // The owner's browser and desktop, where this PC has them.
+    const toolless = payload.toolless === true;
     const screen = Object.entries({
       [BROWSER_SERVER]: browserServer(input.env, payload.threadId),
       [DESKTOP_SERVER]: desktopServer(input.env),
@@ -911,11 +912,14 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         : { effort: payload.model.effort as NonNullable<Options["effort"]> }),
       // Without these the CLI's own permission system asks about every click; the
       // PreToolUse gate still runs first and stops a step that commits the owner.
-      allowedTools: screen.map(([name]) => `mcp__${name}`),
+      allowedTools: toolless ? [] : screen.map(([name]) => `mcp__${name}`),
       disallowedTools: DISALLOWED_TOOLS,
-      settingSources: ["user", "project", "local"],
-      skills: "all",
-      agents: CHEAPER_AGENTS,
+      // A toolless turn reads text it does not trust: nothing of the owner's setup loads, so
+      // no hook, plugin, skill or MCP server of theirs is reachable from it.
+      ...(toolless ? { tools: [], strictMcpConfig: true } : {}),
+      settingSources: toolless ? [] : ["user", "project", "local"],
+      skills: toolless ? [] : "all",
+      agents: toolless ? {} : CHEAPER_AGENTS,
       settings: {
         enabledPlugins: Object.fromEntries(
           UNUSED_PLUGINS.map((name) => [`${name}@claude-plugins-official`, false]),
@@ -944,12 +948,14 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         child = spawned;
         return spawned;
       },
-      mcpServers: {
-        noctis,
-        ...Object.fromEntries(
-          screen.map(([name, server]) => [name, { type: "stdio" as const, ...server }]),
-        ),
-      },
+      mcpServers: toolless
+        ? {}
+        : {
+            noctis,
+            ...Object.fromEntries(
+              screen.map(([name, server]) => [name, { type: "stdio" as const, ...server }]),
+            ),
+          },
       hooks: {
         PreToolUse: [
           {

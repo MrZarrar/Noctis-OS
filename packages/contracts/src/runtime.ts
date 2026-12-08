@@ -167,6 +167,11 @@ export const RuntimeTurnPayloadSchema = z
     objectiveActive: z.boolean(),
     /** Core-derived reservation marker; API and model input never set it. */
     scheduledTaskId: UuidSchema.optional(),
+    /**
+     * A turn that reads text it does not trust (notes, captures) and must not be able
+     * to act on it: no built-in tools, no MCP servers, none of the owner's own setup.
+     */
+    toolless: z.literal(true).optional(),
     targets: RuntimeTargetsSchema.optional(),
     /** The core's owner clock zone; workers may run in a different zone. */
     ownerTimeZone: z

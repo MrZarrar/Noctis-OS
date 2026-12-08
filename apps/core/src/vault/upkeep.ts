@@ -74,6 +74,8 @@ export function startUpkeepTurn<T>(
     threadId,
     text: input.prompt,
     model: UPKEEP_MODEL,
+    // The prompt carries the owner's notes, which may hold text from anywhere.
+    toolless: true,
   });
   if (!turn.ok) return turn;
 

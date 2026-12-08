@@ -212,6 +212,8 @@ export const SendConversationMessageCommandSchema = z
      * not a thing a phone on a train should be asked to do.
      */
     attachmentIds: z.array(UuidSchema).max(8).optional(),
+    /** Only ever removes power: the turn runs with no tools. Used for upkeep over untrusted text. */
+    toolless: z.literal(true).optional(),
   })
   .strict();
 

@@ -357,6 +357,8 @@ interface TurnRequest {
   nodeId?: string;
   /** Already in the thread: a steer the running turn could not take. */
   userMessageId?: string;
+  /** No tools: the turn reads text it does not trust. */
+  toolless?: true;
 }
 
 /** The owner's message on its way to a running turn, until the node says whether it landed. */
@@ -742,6 +744,7 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
         objectiveActive,
         ...(scheduledRun === undefined ? {} : { scheduledTaskId: scheduledRun.task_id }),
         ...(attachments.length === 0 ? {} : { attachments }),
+        ...(request.toolless === true ? { toolless: true as const } : {}),
         targets: runtimeTargets(tx, (id) => dispatcher.isConnected(id), selected.nodeId, now),
       };
       const enqueued = enqueueJobInTransaction(tx, kernel, context, {
@@ -1153,6 +1156,7 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
             ...(rootGrantId === undefined ? {} : { rootGrantId }),
             ...(thread.nodeId === undefined ? {} : { nodeId: thread.nodeId }),
             attachmentIds: command.attachmentIds ?? [],
+            ...(command.toolless === true ? { toolless: true as const } : {}),
           },
           turnId,
           now,
