@@ -332,7 +332,7 @@ describe("headless kernel loop", () => {
     // Vault passcode; 0015 the live bridge's sessions; 0016 Surface owners;
     // 0017 Vault tags; 0018 manual Surface override order; 0019 productivity;
     // 0020 and 0021 health; 0022 places.
-    expect(diagnostics.body.schemaVersion).toBe(24);
+    expect(diagnostics.body.schemaVersion).toBe(26);
   });
 
   it("allows a local reversible edit only while its Objective is active", async () => {
@@ -908,6 +908,28 @@ describe("the Vault graph read", () => {
     expect(note.body.text).toContain("Prefers async updates.");
 
     expect((await read(core, `/vault/notes/${idOf("Future Retrospective")}`)).status).toBe(404);
+  });
+
+  it("serves the memory brief's sections, and 404s while there is none", async () => {
+    const vault = mkdtempSync(join(tmpdir(), "noctis-brief-vault-"));
+    createTestVault(vault);
+    vaults.push(vault);
+    const core = await startTestCore({}, { NOCTIS_VAULT_ROOT: vault });
+
+    expect((await read(core, "/vault/brief")).status).toBe(404);
+
+    writeFileSync(
+      join(vault, "agent/memory-brief.md"),
+      "---\ngenerated_at: 2026-12-08T12:00:00.000Z\n---\n\n## Core\n- Builds Noctis.\n\n## Living\n- Memory work.\n",
+    );
+    const brief = await read(core, "/vault/brief");
+
+    expect(brief.status).toBe(200);
+    expect(brief.body).toEqual({
+      core: "- Builds Noctis.",
+      living: "- Memory work.",
+      generatedAt: "2026-12-08T12:00:00.000Z",
+    });
   });
 
   it("leaves the agents' own brain out of the owner's sphere", async () => {

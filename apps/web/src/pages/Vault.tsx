@@ -12,6 +12,14 @@ import type { CoreTransport } from "../transport/CoreTransport.js";
 
 import type { VaultEdit } from "./VaultEdits.js";
 import { VaultEditSchema, VaultEdits } from "./VaultEdits.js";
+import type { Brief } from "./MemoryBrief.js";
+import {
+  BriefSchema,
+  COPIED_KEY,
+  MemoryBrief,
+  coreChangedSinceCopy,
+  coreFingerprint,
+} from "./MemoryBrief.js";
 import { VaultLock } from "./VaultLock.js";
 
 /**
@@ -123,6 +131,14 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
   const [truncated, setTruncated] = useState<{ shown: number; total: number }>();
   const [revision, setRevision] = useState(0);
   const [note, setNote] = useState<NoteState>();
+  const [brief, setBrief] = useState<Brief>();
+  const [copiedCore, setCopiedCore] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem(COPIED_KEY);
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
     setFocus(focusId);
@@ -150,6 +166,10 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
         const parsedStatus = StatusSchema.safeParse(statusResponse.body);
         const parsedGraph = GraphSchema.safeParse(graphResponse.body);
         const parsedEdits = EditsSchema.safeParse(editsResponse.body);
+        // Extra as well: no brief yet is a 404, and the page works without one.
+        const briefResponse = await transport.request("GET", "/vault/brief").catch(() => undefined);
+        const parsedBrief = BriefSchema.safeParse(briefResponse?.body);
+        if (!cancelled) setBrief(parsedBrief.success ? parsedBrief.data : undefined);
 
         if (!parsedStatus.success || !parsedGraph.success) {
           setError("The core returned a Vault shape that does not match its contract");
@@ -420,6 +440,23 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
               : () => {
                   setFocus(node.id);
                 };
+          }}
+        />
+      )}
+
+      {brief !== undefined && (
+        <MemoryBrief
+          brief={brief}
+          changed={coreChangedSinceCopy(brief.core, copiedCore)}
+          onCopy={async () => {
+            await navigator.clipboard.writeText(brief.core);
+            const fingerprint = coreFingerprint(brief.core);
+            try {
+              window.localStorage.setItem(COPIED_KEY, fingerprint);
+            } catch {
+              // Private browsing: the copy worked, only the "changed since" marker is lost.
+            }
+            setCopiedCore(fingerprint);
           }}
         />
       )}

@@ -21,7 +21,8 @@ import { createEventBroker } from "../events/broker.js";
 import { createLogger } from "../logging.js";
 import type { CommandContext, Kernel } from "../kernel.js";
 import { readGraph } from "../api/http.js";
-import { promptWithRecall, recallForPrompt } from "../conversation/recall-context.js";
+import { briefForPrompt, promptWithRecall, recallForPrompt } from "../conversation/recall-context.js";
+import { applyBrief } from "./brief.js";
 import { indexVault, listVaultItems } from "./indexer.js";
 import { readNoteFor, recallFor, recallNamedIn, recordRecall } from "./recall.js";
 import type { VaultRoot } from "./root.js";
@@ -629,6 +630,35 @@ describe("recall from what the owner typed", () => {
     ).toBeGreaterThan(0);
     // A slash command is Claude Code's, not a question for the Vault.
     expect(ask("/compact")).toEqual([]);
+  });
+
+  it("shows the memory brief once per thread, and never for a slash command or when there is none", () => {
+    const kernel = makeKernel();
+    const root = vaultRoot();
+    const threadId = "0199a000-0000-7000-8000-0000000000e2";
+    const ask = (text: string, thread?: string) =>
+      briefForPrompt(kernel.db, text, { vaultRoot: root }, thread);
+
+    // No brief file yet: nothing to inject, and no crash.
+    expect(ask("hello", threadId)).toBeUndefined();
+
+    applyBrief(
+      { root, env: { NOCTIS_VAULT_ALLOW_WRITES: "true" }, now: START },
+      "## Core\n- Builds Noctis.\n\n## Living\n- Memory work.\n",
+    );
+    const brief = ask("hello", threadId);
+    expect(brief).toContain("- Builds Noctis.");
+    expect(ask("/compact", threadId)).toBeUndefined();
+
+    kernel.db
+      .prepare(
+        `INSERT INTO node_jobs (id, capability, status, idempotency_key, payload_version, payload_json, created_at, updated_at)
+         VALUES ('jb', 'runtime.turn', 'succeeded', 'kb', 1, ?, '2026-09-06', '2026-09-06')`,
+      )
+      .run(JSON.stringify({ threadId, prompt: promptWithRecall("hello", [], brief) }));
+
+    expect(ask("and again", threadId)).toBeUndefined();
+    expect(ask("hello", "0199a000-0000-7000-8000-0000000000e3")).toContain("- Builds Noctis.");
   });
 
   it("finds nothing in small talk", () => {

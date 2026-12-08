@@ -70,6 +70,20 @@ describe("promptWithRecall", () => {
     expect(composed).toContain(paragraph);
   });
 
+  it("puts the memory brief before the recalled notes and the owner's words last", () => {
+    const composed = promptWithRecall("what is the plan", [evidence()], "## Core\n- Builds Noctis.");
+
+    expect(composed.indexOf("memory brief")).toBeGreaterThanOrEqual(0);
+    expect(composed.indexOf("- Builds Noctis.")).toBeLessThan(composed.indexOf("projects/noctis.md"));
+    expect(composed.endsWith("\n\nwhat is the plan")).toBe(true);
+  });
+
+  it("carries the brief alone when nothing was recalled, and never past the runtime limit", () => {
+    expect(promptWithRecall("hi", [], "## Core\n- Builds Noctis.")).toContain("- Builds Noctis.");
+    const long = "x".repeat(20_000);
+    expect(promptWithRecall(long, [], "## Core\n- Builds Noctis.")).toBe(long);
+  });
+
   it("collapses a quote's own line breaks so one quote stays one line", () => {
     const composed = promptWithRecall("what is the plan", [
       evidence({ quote: "first line\n\nsecond line" }),

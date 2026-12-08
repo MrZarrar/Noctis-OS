@@ -58,7 +58,7 @@ import type { PendingAsk } from "./asks.js";
 import { answerFromEvent, closePendingAsks, handleAsk } from "./asks.js";
 import { catalogue, defaultModelFor } from "./models.js";
 import { applyProposal } from "./proposals.js";
-import { promptWithRecall, recallForPrompt } from "./recall-context.js";
+import { briefForPrompt, promptWithRecall, recallForPrompt } from "./recall-context.js";
 import { createChildThread, createNamedThread, getThread, threadFor } from "./threads.js";
 
 export type TurnStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -736,7 +736,12 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
         identityId,
         model: selected.model,
         userMessageId,
-        prompt: promptWithRecall(request.text, recallForPrompt(tx, request.text, deps, thread.id)),
+        prompt: promptWithRecall(
+          request.text,
+          recallForPrompt(tx, request.text, deps, thread.id),
+          // Upkeep turns read untrusted text and write the brief itself: they never see it.
+          request.toolless === true ? undefined : briefForPrompt(tx, request.text, deps, thread.id),
+        ),
         primaryRootGrantId,
         ...(session === undefined ? {} : { sessionRef: session.sessionRef }),
         ...(session?.forkPending === true ? { forkSession: true } : {}),

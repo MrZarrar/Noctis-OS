@@ -42,6 +42,7 @@ import { createLogger } from "./logging.js";
 import type { SendPush, VapidKeys } from "./notify/push.js";
 import { ownerSetting, onSettingChange, readSetting } from "./config/settings.js";
 import { createDailyTimer } from "./notify/daily.js";
+import { briefNow, settleBrief } from "./vault/brief.js";
 import { enrichNow, settleEnrichment } from "./vault/enrich.js";
 import { promoteNow } from "./vault/promoter.js";
 import { digestLine, readDigest } from "./notify/digest.js";
@@ -254,10 +255,22 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
     root: vaultRoot,
     enabled: () => readSetting(db, env, "vaultEnrich"),
   };
+  const briefDeps = {
+    kernel,
+    conversations: conversation,
+    root: vaultRoot,
+    get env() {
+      return { ...env, NOCTIS_VAULT_ALLOW_WRITES: readSetting(db, env, "vaultWrites") ? "true" : "" };
+    },
+    enabled: () => readSetting(db, env, "vaultBrief"),
+  };
   kernel.broker.subscribe((events) => {
     for (const event of events) {
       if (event.type !== "identity.turn_completed.v1") continue;
       const { turnId } = event.payload as { turnId: string };
+      if (settleBrief(briefDeps, turnId).written) {
+        logger.log("info", "vault memory brief written", {});
+      }
       if (settleEnrichment(db, turnId) > 0) {
         enrichNow(enrichDeps, upkeepContext(), `enrich-after-${turnId}`);
       }
@@ -309,6 +322,10 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
       );
       if (enriched.ok && enriched.value.notes > 0) {
         logger.log("info", "vault enrichment run", enriched.value);
+      }
+      const brief = briefNow(briefDeps, upkeepContext(), `brief-${new Date(clock.now()).toISOString().slice(0, 10)}`);
+      if (brief.ok && brief.value.started) {
+        logger.log("info", "vault memory brief run", {});
       }
     },
   });

@@ -105,7 +105,7 @@ export class VaultConflict extends Error {
 export function writeNoteAtomically(context: VaultWriteContext, write: AtomicWrite): string {
   if (!writesEnabled(context.env)) {
     throw new VaultWriteRefused(
-      "Vault writes are disabled. Automated writes stay off by default; NOCTIS_VAULT_ALLOW_WRITES=true opens exactly three things and nothing else — the inbox grant a runtime writes through, the Agent Brain append in vault/brain.ts, and the promoter's add-only edits in vault/promote.ts.",
+      "Vault writes are disabled. Automated writes stay off by default; NOCTIS_VAULT_ALLOW_WRITES=true opens exactly four things and nothing else, the inbox grant a runtime writes through, the Agent Brain append in vault/brain.ts, the promoter's add-only edits in vault/promote.ts, and the core's memory brief in vault/brief.ts.",
     );
   }
 
@@ -153,4 +153,29 @@ export function writeNoteAtomically(context: VaultWriteContext, write: AtomicWri
   }
 
   return hashOf(write.contents);
+}
+
+/** The generated memory brief: the one file besides the Agent Brain the core writes under `agent/`. */
+export const MEMORY_BRIEF_PATH = "agent/memory-brief.md";
+
+/**
+ * Replaces the memory brief. Only `vault/brief.ts` calls this, so a runtime has no way to
+ * reach it: runtimes write through `captureToInbox` and the Agent Brain append, nothing else.
+ * The brief is the core's own output, so it is overwritten whole, still atomically and still
+ * behind the Vault write switch.
+ */
+export function writeMemoryBrief(context: VaultWriteContext, contents: string): void {
+  let current: string | undefined;
+
+  try {
+    current = hashOf(readFileSync(resolveWritePath(context.root, MEMORY_BRIEF_PATH)));
+  } catch {
+    current = undefined;
+  }
+
+  writeNoteAtomically(context, {
+    path: MEMORY_BRIEF_PATH,
+    contents,
+    ...(current === undefined ? {} : { expectedHash: current }),
+  });
 }

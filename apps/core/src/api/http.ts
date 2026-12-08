@@ -278,6 +278,7 @@ import type { PasscodeResult } from "../vault/passcode.js";
 import { writesEnabled, VaultWriteRefused } from "../vault/writes.js";
 import { applyRevision, declineRevision, getEdit, listEdits, undoEdit } from "../vault/promote.js";
 import type { VaultEdit } from "../vault/promote.js";
+import { readBrief } from "../vault/brief.js";
 import { promoteNow } from "../vault/promoter.js";
 import type { CoreConfig } from "../config/server.js";
 import type { Notifier } from "../notify/push.js";
@@ -1281,6 +1282,22 @@ function handleRead(
     return note === undefined
       ? { status: 404, body: errorBody("not_found", "note not found") }
       : { status: 200, body: note };
+  }
+
+  // The generated memory brief: Core is what the owner pastes into ChatGPT's custom instructions.
+  if (segments.length === 2 && segments[0] === "vault" && segments[1] === "brief") {
+    const brief = readBrief(deps.vaultRoot);
+
+    return brief === undefined
+      ? { status: 404, body: errorBody("not_found", "no memory brief yet") }
+      : {
+          status: 200,
+          body: {
+            core: brief.core,
+            living: brief.living,
+            ...(brief.generatedAt === undefined ? {} : { generatedAt: brief.generatedAt }),
+          },
+        };
   }
 
   if (segments.length === 2 && segments[0] === "vault" && segments[1] === "recall") {

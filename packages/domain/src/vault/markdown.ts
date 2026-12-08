@@ -285,11 +285,11 @@ export function tagsOf(note: ParsedNote): string[] {
 }
 
 /**
- * Notes a tool wrote about code, not notes the owner wrote. graphify drops
+ * Notes a tool wrote, not notes the owner wrote (Noctis tags its own `noctis/generated`). graphify drops
  * thousands of them into a Vault at once, and they drown the second brain.
  */
 export function isGeneratedNote(note: ParsedNote): boolean {
-  return tagsOf(note).some((tag) => tag.startsWith("graphify/"));
+  return tagsOf(note).some((tag) => tag.startsWith("graphify/") || tag === "noctis/generated");
 }
 
 /**

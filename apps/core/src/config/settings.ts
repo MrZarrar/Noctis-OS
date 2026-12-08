@@ -74,6 +74,14 @@ const REGISTRY: Record<SettingKey, Entry> = {
     label: "Help search find notes worded differently",
     help: "With the nightly filing, a cheap Claude model writes a summary and other phrasings for each note, kept in Noctis's database. Your notes are not edited.",
   },
+  vaultBrief: {
+    env: "NOCTIS_VAULT_BRIEF",
+    fromEnv: (raw) => raw === "true",
+    fallback: false,
+    kind: "boolean",
+    label: "Write a memory brief for every agent",
+    help: "With the nightly filing, a cheap Claude model summarises your Vault into agent/memory-brief.md, which every agent reads. Needs the Vault write switch.",
+  },
   sessionTtlHours: {
     env: "NOCTIS_SESSION_TTL_HOURS",
     fromEnv: (raw) => Number(raw),

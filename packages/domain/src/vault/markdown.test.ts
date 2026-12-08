@@ -142,6 +142,10 @@ describe("isGeneratedNote", () => {
     expect(isGeneratedNote(inline)).toBe(true);
   });
 
+  it("knows Noctis's own generated notes, such as the memory brief", () => {
+    expect(isGeneratedNote(parseNote("---\ntags: [noctis/generated]\n---\n# Brief\n"))).toBe(true);
+  });
+
   it("leaves the owner's own notes alone, even ones that mention graphify", () => {
     expect(
       isGeneratedNote(
