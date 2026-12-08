@@ -37,6 +37,7 @@ export const SETTING_VALUE_SCHEMAS = {
   promoterAt: SettingTimeSchema,
   healthRunAt: SettingTimeSchema,
   vaultWrites: z.boolean(),
+  vaultEnrich: z.boolean(),
   sessionTtlHours: z.int().min(1).max(8760),
   logLevel: z.enum(["debug", "info", "warn", "error"]),
   showAllPages: z.boolean(),

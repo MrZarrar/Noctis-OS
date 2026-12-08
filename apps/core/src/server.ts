@@ -36,12 +36,13 @@ import type { RuntimeFrameHub } from "./nodes/runtime-frames.js";
 import { createRuntimeFrameHub } from "./nodes/runtime-frames.js";
 import { attachNodeSocket } from "./nodes/ws.js";
 import { proposeSurfacesFromEvents } from "./objectives/proposed-surfaces.js";
-import type { Kernel } from "./kernel.js";
+import type { CommandContext, Kernel } from "./kernel.js";
 import type { Logger } from "./logging.js";
 import { createLogger } from "./logging.js";
 import type { SendPush, VapidKeys } from "./notify/push.js";
 import { ownerSetting, onSettingChange, readSetting } from "./config/settings.js";
 import { createDailyTimer } from "./notify/daily.js";
+import { enrichNow, settleEnrichment } from "./vault/enrich.js";
 import { promoteNow } from "./vault/promoter.js";
 import { digestLine, readDigest } from "./notify/digest.js";
 import { createNotifier } from "./notify/push.js";
@@ -240,6 +241,29 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
     });
   });
 
+  // Search enrichment: off unless the owner turns it on. A turn's reply is applied once it
+  // completes, and a batch that wrote something is followed by the next until none is left.
+  const upkeepContext = (): CommandContext => ({
+    correlationId: kernel.ids.nextId(),
+    actorType: "system",
+    actorId: "vault-upkeep",
+  });
+  const enrichDeps = {
+    kernel,
+    conversations: conversation,
+    root: vaultRoot,
+    enabled: () => readSetting(db, env, "vaultEnrich"),
+  };
+  kernel.broker.subscribe((events) => {
+    for (const event of events) {
+      if (event.type !== "identity.turn_completed.v1") continue;
+      const { turnId } = event.payload as { turnId: string };
+      if (settleEnrichment(db, turnId) > 0) {
+        enrichNow(enrichDeps, upkeepContext(), `enrich-after-${turnId}`);
+      }
+    }
+  });
+
   // The daily digest: off unless the owner sets a time on the Settings page
   // (or NOCTIS_DIGEST_AT at start-up). It goes only to the owner's own phones.
   const digestTimer = createDailyTimer({
@@ -278,6 +302,14 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
       logger.log(outcome.ok ? "info" : "warn", "vault promoter run", {
         ...(outcome.ok ? outcome.value : { conflict: outcome.conflict.kind }),
       });
+      const enriched = enrichNow(
+        enrichDeps,
+        upkeepContext(),
+        `enrich-${new Date(clock.now()).toISOString().slice(0, 10)}`,
+      );
+      if (enriched.ok && enriched.value.notes > 0) {
+        logger.log("info", "vault enrichment run", enriched.value);
+      }
     },
   });
   const stopFollowingSettings = onSettingChange((key) => {

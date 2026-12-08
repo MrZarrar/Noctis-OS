@@ -66,6 +66,14 @@ const REGISTRY: Record<SettingKey, Entry> = {
     label: "Let Noctis write to the Vault",
     help: "The Agent Brain, and what the promoter files. Never your own text without asking.",
   },
+  vaultEnrich: {
+    env: "NOCTIS_VAULT_ENRICH",
+    fromEnv: (raw) => raw === "true",
+    fallback: false,
+    kind: "boolean",
+    label: "Help search find notes worded differently",
+    help: "With the nightly filing, a cheap Claude model writes a summary and other phrasings for each note, kept in Noctis's database. Your notes are not edited.",
+  },
   sessionTtlHours: {
     env: "NOCTIS_SESSION_TTL_HOURS",
     fromEnv: (raw) => Number(raw),
