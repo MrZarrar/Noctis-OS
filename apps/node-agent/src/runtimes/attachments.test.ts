@@ -35,6 +35,18 @@ describe("stageAttachments", () => {
     expect(existsSync(staged.directory)).toBe(false);
   });
 
+  it("keeps both files when two attachments share a filename", async () => {
+    const other = new Uint8Array([9, 9]);
+    const refs = [ref("a.mp4", BYTES), ref("a.mp4", other)];
+    const queue = [BYTES, other];
+    const staged = await stageAttachments(refs, () => Promise.resolve(queue.shift() ?? BYTES));
+
+    expect(new Set(staged.files.map((file) => file.path)).size).toBe(2);
+    expect(readdirSync(staged.directory)).toHaveLength(2);
+
+    await staged.discard();
+  });
+
   it("refuses bytes that do not match the checksum the core recorded", async () => {
     // A truncated image a model then describes confidently is worse than a turn
     // that never starts, which is why this is a refusal rather than a warning.

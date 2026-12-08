@@ -84,6 +84,18 @@ export interface PromptFormProps {
 /** `SendConversationMessageCommandSchema.attachmentIds` caps the array at eight. */
 const MAX_FILES = 8;
 
+/** The core rejects empty text, so files sent alone carry this. */
+export const ATTACHMENT_ONLY_TEXT = "(attached files)";
+
+/** What a send carries as its text, or undefined when there is nothing to send. */
+export function sendableText(text: string, fileCount: number): string | undefined {
+  if (text.trim() !== "") {
+    return text;
+  }
+
+  return fileCount > 0 ? ATTACHMENT_ONLY_TEXT : undefined;
+}
+
 const ALLOWED_TYPES: readonly string[] = ATTACHMENT_MEDIA_TYPES;
 
 /**
@@ -458,8 +470,9 @@ export function PromptForm({
 
   const submit = (): void => {
     const trimmed = text.trim();
+    const body = sendableText(text, files.length);
 
-    if (disabled || stopping || uploading > 0 || trimmed === "") {
+    if (disabled || stopping || uploading > 0 || body === undefined) {
       return;
     }
 
@@ -475,7 +488,7 @@ export function PromptForm({
     sentUnstarted.current = threadId === undefined;
     // What the picker shows is what is sent, the default included, so the
     // thread keeps it for the next message.
-    const outcome = onSend(text, {
+    const outcome = onSend(body, {
       ...(selected === undefined ? {} : { model: withEffort(selected, effort) }),
       ...(files.length === 0 ? {} : { files }),
       ...(rootGrantId === "" || lockedTo !== undefined ? {} : { rootGrantId }),
@@ -498,6 +511,9 @@ export function PromptForm({
       }
     });
   };
+
+  const cannotSend =
+    disabled || stopping || uploading > 0 || sendableText(text, files.length) === undefined;
 
   return (
     <form
@@ -772,10 +788,10 @@ export function PromptForm({
         )}
         <button
           type="submit"
-          disabled={disabled || stopping || uploading > 0 || text.trim() === ""}
+          disabled={cannotSend}
           style={{
             ...sendStyle[identityId],
-            opacity: disabled || stopping || uploading > 0 || text.trim() === "" ? 0.55 : 1,
+            opacity: cannotSend ? 0.55 : 1,
             cursor: disabled ? "default" : "pointer",
           }}
         >

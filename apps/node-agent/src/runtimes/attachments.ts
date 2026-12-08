@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import type { AttachmentRef } from "@noctis/contracts";
 import { AttachmentFilenameSchema } from "@noctis/contracts";
@@ -76,7 +76,10 @@ export async function stageAttachments(
         throw new AdapterRefused(`attachment ${ref.id} did not match its checksum`);
       }
 
-      const path = join(directory, ref.filename);
+      // Two phone files can share a name (Untitled_Artwork.mp4 twice); the
+      // second would silently overwrite the first, so a repeat gets a prefix.
+      const taken = files.some((file) => basename(file.path) === ref.filename);
+      const path = join(directory, taken ? `${files.length + 1}-${ref.filename}` : ref.filename);
 
       await writeFile(path, bytes);
       files.push({ ref, path });
