@@ -167,6 +167,8 @@ export interface ConversationActions {
    */
   send: (text: string, options?: SendOptions) => Promise<boolean>;
   cancel: (jobId: string) => Promise<void>;
+  /** Auto continue for the open thread: sends "continue" when a usage limit that stopped a turn resets. */
+  setAutoContinue: (enabled: boolean) => Promise<void>;
   /** Free chat starts again; the old one stays on the conversation list. */
   startFresh: () => Promise<void>;
   /**
@@ -398,6 +400,16 @@ export function createConversation(
     }
   }
 
+  /** Just the thread's own record: a turn ending may have started or cleared a wait for a limit. */
+  async function refreshThread(): Promise<void> {
+    const response = await transport.request("GET", threadPath());
+    const thread = ConversationThreadSchema.safeParse(response.body);
+
+    if (response.status === 200 && thread.success && state.thread?.id === thread.data.id) {
+      set({ thread: thread.data });
+    }
+  }
+
   /** The thread and everything on it. A 404 is "not started", not a failure. */
   async function loadThread(): Promise<void> {
     const response = await transport.request("GET", threadPath());
@@ -555,6 +567,7 @@ export function createConversation(
       case "identity.turn_completed.v1":
         if (event.streamId === threadId) {
           void loadTurns(event.streamId);
+          void refreshThread();
         } else if (
           event.type === "identity.turn_started.v1" &&
           threadId !== undefined &&
@@ -867,6 +880,18 @@ export function createConversation(
         await loadTurns(state.thread.id);
       }
     },
+    setAutoContinue: async (enabled) => {
+      const threadId = state.thread?.id;
+      const body =
+        threadId === undefined
+          ? undefined
+          : await command("conversation.set_auto_continue", { threadId, enabled });
+      const thread = ConversationThreadSchema.safeParse(body);
+
+      if (thread.success) {
+        set({ thread: thread.data });
+      }
+    },
     startFresh: async () => {
       if ((await command("conversation.start_fresh", { identityId })) !== undefined) {
         await loadThread();
@@ -982,6 +1007,7 @@ export function useConversation(
     send: store?.send ?? (() => Promise.resolve(false)),
     retryElsewhere: store?.retryElsewhere ?? noTransport,
     cancel: store?.cancel ?? noTransport,
+    setAutoContinue: store?.setAutoContinue ?? noTransport,
     startFresh: store?.startFresh ?? noTransport,
     startFreshIfIdle: store?.startFreshIfIdle ?? noTransport,
     confirm: store?.confirm ?? noTransport,

@@ -85,6 +85,7 @@ import {
   ArchiveConversationThreadCommandSchema,
   CreateConversationThreadCommandSchema,
   RenameConversationThreadCommandSchema,
+  SetAutoContinueCommandSchema,
   StartFreshConversationCommandSchema,
   AttentionStateSchema,
   CancelConversationTurnCommandSchema,
@@ -172,6 +173,7 @@ import {
   listChildThreads,
   listConversations,
   renameThread,
+  setAutoContinue,
   startFresh,
 } from "../conversation/threads.js";
 import type { NoctisDatabase } from "../db/connection.js";
@@ -961,6 +963,11 @@ const COMMANDS: Readonly<Record<string, CommandRoute>> = {
   "conversation.rename_thread": defineCommand(
     RenameConversationThreadCommandSchema,
     renameThread,
+    (db, id) => getThread(db, id),
+  ),
+  "conversation.set_auto_continue": defineCommand(
+    SetAutoContinueCommandSchema,
+    setAutoContinue,
     (db, id) => getThread(db, id),
   ),
   "conversation.archive_thread": defineCommand(

@@ -12,6 +12,7 @@ import type {
   RuntimeDelegationResult,
   RuntimeDelta,
   RuntimeItem,
+  RuntimeTurnEvidence,
   RuntimeOutput,
   RuntimeProviderId,
   RuntimeTargets,
@@ -421,6 +422,11 @@ export interface ConversationService {
     context: CommandContext,
     command: WarmConversationCommand,
   ): Result<{ threadId: string; jobId: string; awakeUntil: string }>;
+  /**
+   * Sends "continue" on every thread whose wait for a usage limit is over.
+   * Called on the core's sweep; a thread is sent to once, its wait cleared by the turn it opens.
+   */
+  resumeAfterLimit(): void;
   /** When the thread's agent goes back to sleep, or undefined while asleep. */
   awakeUntil(threadId: string): string | undefined;
   adoptSession(
@@ -444,7 +450,12 @@ interface Final {
   stoppedReason?: string;
   failureReason?: string;
   sessionRef?: string;
+  /** The usage limit that stopped the turn, and when it resets. */
+  limitHit?: NonNullable<RuntimeTurnEvidence["limitHit"]>;
 }
+
+/** How long after a limit resets "continue" is sent, so the turn does not start on the edge of it. */
+const AUTO_CONTINUE_MARGIN_MS = 60_000;
 
 function finalFromEvidence(evidence: unknown): Final {
   const parsed = RuntimeTurnEvidenceSchema.safeParse(evidence);
@@ -453,7 +464,7 @@ function finalFromEvidence(evidence: unknown): Final {
     return { status: "failed", failureReason: "evidence_unreadable" };
   }
 
-  const { stoppedReason, sessionRef } = parsed.data;
+  const { stoppedReason, sessionRef, limitHit } = parsed.data;
   const status =
     stoppedReason === "completed"
       ? "completed"
@@ -465,6 +476,7 @@ function finalFromEvidence(evidence: unknown): Final {
     status,
     stoppedReason,
     ...(sessionRef === undefined ? {} : { sessionRef }),
+    ...(limitHit === undefined ? {} : { limitHit }),
     ...(status === "failed" ? { failureReason: `runtime_${stoppedReason}` } : {}),
   };
 }
@@ -656,6 +668,12 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     const at = new Date(now).toISOString();
     const { identityId, objectiveId } = thread;
     const routed = routeTurn(tx, thread, request, now);
+
+    // A message of the owner's, or the continue itself, ends any wait for a limit.
+    tx.prepare(
+      `UPDATE identity_threads SET auto_continue_at = NULL, auto_continue_window = NULL
+        WHERE id = ? AND auto_continue_at IS NOT NULL`,
+    ).run(thread.id);
 
     if (!routed.ok) {
       return conflict(routed.conflict);
@@ -1859,6 +1877,18 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
           `UPDATE identity_turns SET status = ?, failure_reason = ?, completed_at = ? WHERE id = ?`,
         ).run(final.status, final.failureReason ?? null, at, turn.id);
 
+        // The limit stopped this turn: wait it out, if the owner asked for that.
+        if (final.limitHit !== undefined) {
+          tx.prepare(
+            `UPDATE identity_threads SET auto_continue_at = ?, auto_continue_window = ?
+              WHERE id = ? AND auto_continue = 1`,
+          ).run(
+            new Date(Date.parse(final.limitHit.resetsAt) + AUTO_CONTINUE_MARGIN_MS).toISOString(),
+            final.limitHit.window,
+            turn.threadId,
+          );
+        }
+
         const updated = getTurn(tx, turn.id);
 
         if (updated === undefined) {
@@ -2024,8 +2054,44 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
   });
   const unsubscribeEvents = kernel.broker.subscribe(onEvents);
 
+  function resumeAfterLimit(): void {
+    const at = new Date(kernel.clock.now()).toISOString();
+    const due = kernel.db
+      .prepare(
+        `SELECT id, identity_id, auto_continue_at FROM identity_threads
+          WHERE auto_continue = 1 AND archived_at IS NULL
+            AND auto_continue_at IS NOT NULL AND auto_continue_at <= ?`,
+      )
+      .all(at) as Array<{ id: string; identity_id: string; auto_continue_at: string }>;
+
+    for (const thread of due) {
+      const sent = sendMessage(
+        {
+          correlationId: kernel.ids.nextId(),
+          actorType: "identity",
+          actorId: thread.identity_id,
+        },
+        {
+          idempotencyKey: `auto-continue:${thread.id}:${thread.auto_continue_at}`,
+          identityId: thread.identity_id as ConversationalIdentityId,
+          threadId: thread.id,
+          text: "continue",
+        },
+      );
+
+      if (!sent.ok || sent.value.status === "failed") {
+        // Nothing to send to right now (the PC is off, say): try again in a minute.
+        kernel.logger.log("warn", "auto continue could not send", { threadId: thread.id });
+        kernel.db
+          .prepare(`UPDATE identity_threads SET auto_continue_at = ? WHERE id = ?`)
+          .run(new Date(kernel.clock.now() + 60_000).toISOString(), thread.id);
+      }
+    }
+  }
+
   return {
     sendMessage,
+    resumeAfterLimit,
     warm,
     awakeUntil,
     adoptSession,

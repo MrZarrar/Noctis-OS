@@ -384,6 +384,7 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
   const sweepProductivity = (): void => {
     try {
       productivity.pass();
+      conversation.resumeAfterLimit();
       health.pass();
       dexcom.pass();
     } catch (error) {

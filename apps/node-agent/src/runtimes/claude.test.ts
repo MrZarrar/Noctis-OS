@@ -1628,6 +1628,59 @@ describe("the Claude Agent SDK runtime", () => {
     expect(evidence).not.toHaveProperty("finalText");
   });
 
+  describe("a usage limit", () => {
+    const rejected = (rateLimitType: string, resetsAt: number): unknown => ({
+      type: "rate_limit_event",
+      rate_limit_info: { status: "rejected", rateLimitType, resetsAt },
+      uuid: "0199a000-0000-7000-8000-0000000000a1",
+      session_id: SESSION,
+    });
+
+    it("reports when the limit resets if it ended the turn", async () => {
+      const { query } = scripted(
+        list(
+          init(),
+          rejected("five_hour", 1_798_000_000),
+          result({ is_error: true, result: "You've hit your limit" }),
+        ),
+      );
+
+      const evidence = await createClaudeRuntime({ query }).turn(input(), recorder().sink);
+
+      expect(evidence).toMatchObject({
+        stoppedReason: "failed",
+        limitHit: { resetsAt: new Date(1_798_000_000_000).toISOString(), window: "five_hour" },
+      });
+    });
+
+    it("calls the seven-day windows weekly", async () => {
+      const { query } = scripted(
+        list(init(), rejected("seven_day_opus", 1_798_000_000), result({ is_error: true })),
+      );
+
+      const evidence = await createClaudeRuntime({ query }).turn(input(), recorder().sink);
+
+      expect(evidence.limitHit?.window).toBe("weekly");
+    });
+
+    it("says nothing about a limit when the turn ended for another reason", async () => {
+      const { query } = scripted(
+        list(
+          init(),
+          {
+            ...(rejected("five_hour", 1_798_000_000) as object),
+            rate_limit_info: { status: "allowed_warning", resetsAt: 1_798_000_000 },
+          },
+          result({ subtype: "error_during_execution", is_error: true, errors: ["boom"] }),
+        ),
+      );
+
+      const evidence = await createClaudeRuntime({ query }).turn(input(), recorder().sink);
+
+      expect(evidence).not.toHaveProperty("limitHit");
+    });
+  });
+
   describe("steering a turn that is still running", () => {
     type Steer = (text: string) => boolean | Promise<boolean>;
     type Sent = { message: { content: unknown }; uuid?: string; priority?: string };

@@ -15,6 +15,7 @@ import type { MotionStyle } from "motion/react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
+import { AutoContinue } from "../conversation/AutoContinue.js";
 import { Markdown } from "../conversation/Markdown.js";
 import { editorRootLabel, visibleEditorMessage } from "../editor/editor-session.js";
 import { MarkdownFiles } from "../conversation/MarkdownFiles.js";
@@ -1053,6 +1054,9 @@ export function Threads({
                 <p role="alert" style={{ color: semantic.error, margin: 0 }}>
                   {stop.error}
                 </p>
+              )}
+              {thread !== undefined && (
+                <AutoContinue thread={thread} onChange={conversation.setAutoContinue} />
               )}
               <PromptForm
                 // Per identity, not per thread: the unstarted thread getting its id (first

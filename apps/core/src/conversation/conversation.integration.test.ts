@@ -2632,6 +2632,121 @@ describe("many conversations", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  describe("auto continue", () => {
+    const RESET = new Date(START + 3_600_000).toISOString();
+    const hitLimit = (node: FakeNode, jobId: string): void =>
+      node.frame({
+        kind: "result",
+        jobId,
+        outcome: "succeeded",
+        evidence: {
+          model: MODEL,
+          sessionRef: "sess-limit",
+          itemCount: 0,
+          stoppedReason: "failed",
+          limitHit: { resetsAt: RESET, window: "five_hour" },
+        },
+      });
+    const waitingUntil = (core: TestCore, threadId: string): string | null =>
+      (
+        core.core.kernel.db
+          .prepare("SELECT auto_continue_at FROM identity_threads WHERE id = ?")
+          .get(threadId) as { auto_continue_at: string | null }
+      ).auto_continue_at;
+
+    it("waits for the reset, then sends continue on the same thread", async () => {
+      const core = await startTestCore();
+      const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));
+      const node = await connectFake(core, directory);
+
+      await setDefault(core);
+      const first = await send(core, "turn-a");
+      const threadId = first.body.threadId as string;
+      await waitFor(() => node.jobs().length === 1, "the first job");
+
+      const armed = await command(core, "conversation.set_auto_continue", {
+        idempotencyKey: "arm",
+        threadId,
+        enabled: true,
+      });
+      expect(armed.body).toMatchObject({ id: threadId, autoContinue: true });
+
+      hitLimit(node, lastTurnJob(node).assignment.jobId);
+      await waitFor(() => waitingUntil(core, threadId) !== null, "the wait to be set");
+
+      // A minute after the reset, so the turn does not start while the limit is still on.
+      expect(waitingUntil(core, threadId)).toBe(new Date(START + 3_660_000).toISOString());
+      const listed = (await read(core, "/conversations?identityId=vesper")).body
+        .conversations as Body[];
+      expect(listed.find((c) => c.id === threadId)).toMatchObject({
+        autoContinue: true,
+        autoContinueAt: new Date(START + 3_660_000).toISOString(),
+        autoContinueWindow: "five_hour",
+      });
+
+      core.core.conversation.resumeAfterLimit();
+      expect(node.jobs()).toHaveLength(1);
+
+      core.core.kernel.db
+        .prepare("UPDATE identity_threads SET auto_continue_at = ? WHERE id = ?")
+        .run(new Date(START).toISOString(), threadId);
+      core.core.conversation.resumeAfterLimit();
+      await waitFor(() => node.jobs().length === 2, "the continue turn");
+
+      expect(lastTurnJob(node).payload.prompt).toContain("continue");
+      expect(waitingUntil(core, threadId)).toBeNull();
+      core.core.conversation.resumeAfterLimit();
+      expect(node.jobs()).toHaveLength(2);
+      rmSync(directory, { recursive: true, force: true });
+    });
+
+    it("does not wait when it is off, and a message of the owner's ends a wait", async () => {
+      const core = await startTestCore();
+      const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));
+      const node = await connectFake(core, directory);
+
+      await setDefault(core);
+      const first = await send(core, "turn-a");
+      const threadId = first.body.threadId as string;
+      await waitFor(() => node.jobs().length === 1, "the first job");
+      hitLimit(node, lastTurnJob(node).assignment.jobId);
+      await waitFor(
+        () =>
+          core.core.kernel.db
+            .prepare("SELECT status FROM identity_turns WHERE thread_id = ?")
+            .get(threadId) !== undefined &&
+          (
+            core.core.kernel.db
+              .prepare("SELECT status FROM identity_turns WHERE thread_id = ?")
+              .get(threadId) as { status: string }
+          ).status === "failed",
+        "the turn to fail",
+      );
+      expect(waitingUntil(core, threadId)).toBeNull();
+
+      await command(core, "conversation.set_auto_continue", {
+        idempotencyKey: "arm",
+        threadId,
+        enabled: true,
+      });
+      await send(core, "turn-b", { threadId });
+      await waitFor(() => node.jobs().length === 2, "the second job");
+      hitLimit(node, lastTurnJob(node).assignment.jobId);
+      await waitFor(() => waitingUntil(core, threadId) !== null, "the wait to be set");
+
+      await send(core, "turn-c", { threadId });
+      expect(waitingUntil(core, threadId)).toBeNull();
+
+      const off = await command(core, "conversation.set_auto_continue", {
+        idempotencyKey: "disarm",
+        threadId,
+        enabled: false,
+      });
+      expect(off.body.autoContinue).toBeUndefined();
+      rmSync(directory, { recursive: true, force: true });
+    });
+  });
+
   it("renames a conversation, archives it off the list, and restores it", async () => {
     const core = await startTestCore();
     const created = await command(core, "conversation.create_thread", {

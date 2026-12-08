@@ -364,6 +364,43 @@ const HAPPY: Scenario = {
 };
 
 describe("the Codex App Server runtime", () => {
+  describe("a usage limit", () => {
+    const hit = (info: unknown): Scenario => ({
+      async turn(server, spawned) {
+        server.notify("account/rateLimits/updated", {
+          rateLimits: {
+            limitId: "codex",
+            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_798_000_000 },
+            secondary: { usedPercent: 40, windowDurationMins: 10_080, resetsAt: 1_798_500_000 },
+          },
+        });
+        server.notify("turn/completed", {
+          threadId: spawned.threadId,
+          turn: {
+            id: TURN_ID,
+            status: "failed",
+            error: { message: "You've hit your usage limit", codexErrorInfo: info },
+          },
+        });
+      },
+    });
+
+    it("reports when the window that ran out resets", async () => {
+      const { runtime: codex } = runtime(hit("usageLimitExceeded"));
+
+      await expect(codex.turn(input(), recorder().sink)).resolves.toMatchObject({
+        stoppedReason: "failed",
+        limitHit: { resetsAt: new Date(1_798_000_000_000).toISOString(), window: "five_hour" },
+      });
+    });
+
+    it("says nothing about a limit when the turn failed for another reason", async () => {
+      const { runtime: codex } = runtime(hit("serverOverloaded"));
+
+      expect(await codex.turn(input(), recorder().sink)).not.toHaveProperty("limitHit");
+    });
+  });
+
   it("shares a lights session across MCP children for this node lifetime and preserves an explicit session", async () => {
     const first = runtime(HAPPY);
     const second = runtime(HAPPY);

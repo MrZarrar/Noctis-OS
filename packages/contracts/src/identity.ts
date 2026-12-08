@@ -36,6 +36,11 @@ export const ConversationThreadSchema = z
     adoptedSessionRef: z.string().trim().min(1).max(200).optional(),
     /** Off the conversation list until restored. Only a named thread is ever archived. */
     archivedAt: UtcTimestampSchema.optional(),
+    /** The owner's switch: send "continue" when a usage limit that stopped a turn resets. */
+    autoContinue: z.boolean().optional(),
+    /** While a limit is being waited out: when "continue" is sent, and which limit it is waiting for. */
+    autoContinueAt: UtcTimestampSchema.optional(),
+    autoContinueWindow: z.enum(["five_hour", "weekly", "other"]).optional(),
     activeObjectiveId: UuidSchema.optional(),
     revision: RevisionSchema,
     createdAt: UtcTimestampSchema,

@@ -1065,6 +1065,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
     let finalText: string | undefined;
     let usage: RuntimeTurnEvidence["usage"];
     let held: RuntimeTurnEvidence | undefined;
+    /** The last time the CLI said a limit stopped it, and when it lifts: kept to tell a failed turn why. */
+    let rejected: RuntimeTurnEvidence["limitHit"];
     /** The owner's mid-turn messages the CLI has not yet said it answered. */
     const steered = new Set<string>();
 
@@ -1087,6 +1089,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         ...(finalText === undefined ? {} : { finalText: clip(finalText, 20_000) }),
         ...(usage === undefined ? {} : { usage }),
         stoppedReason,
+        ...(stoppedReason === "failed" && rejected !== undefined ? { limitHit: rejected } : {}),
       };
     }
 
@@ -1485,8 +1488,28 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
 
               break;
             }
+            case "rate_limit_event": {
+              const { status, resetsAt, rateLimitType } = message.rate_limit_info;
+
+              if (status === "rejected" && typeof resetsAt === "number") {
+                // Seconds since the epoch; a CLI that sent milliseconds is read the same.
+                const at = new Date(resetsAt < 1e12 ? resetsAt * 1000 : resetsAt);
+
+                rejected = {
+                  resetsAt: at.toISOString(),
+                  window:
+                    rateLimitType === "five_hour"
+                      ? "five_hour"
+                      : rateLimitType?.startsWith("seven_day") === true
+                        ? "weekly"
+                        : "other",
+                };
+              }
+
+              break;
+            }
             default:
-              // Rate limits, tool progress: the CLI's bookkeeping, not evidence.
+              // Tool progress: the CLI's bookkeeping, not evidence.
               break;
           }
         },

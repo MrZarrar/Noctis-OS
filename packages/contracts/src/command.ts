@@ -172,6 +172,15 @@ export const RenameConversationThreadCommandSchema = z
   })
   .strict();
 
+/** Turns auto continue on or off for a thread. Off also ends any wait in progress. */
+export const SetAutoContinueCommandSchema = z
+  .object({
+    ...CommandBase,
+    threadId: UuidSchema,
+    enabled: z.boolean(),
+  })
+  .strict();
+
 /** Moves a conversation off the list (`archived: true`) or back onto it. Nothing is deleted. */
 export const ArchiveConversationThreadCommandSchema = z
   .object({
@@ -238,6 +247,7 @@ export type SendConversationMessageCommand = z.infer<typeof SendConversationMess
 export type AdoptRuntimeSessionCommand = z.infer<typeof AdoptRuntimeSessionCommandSchema>;
 export type CreateConversationThreadCommand = z.infer<typeof CreateConversationThreadCommandSchema>;
 export type RenameConversationThreadCommand = z.infer<typeof RenameConversationThreadCommandSchema>;
+export type SetAutoContinueCommand = z.infer<typeof SetAutoContinueCommandSchema>;
 export type ArchiveConversationThreadCommand = z.infer<
   typeof ArchiveConversationThreadCommandSchema
 >;

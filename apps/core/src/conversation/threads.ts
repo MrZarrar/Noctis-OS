@@ -5,6 +5,7 @@ import type {
   ConversationThread,
   RenameConversationThreadCommand,
   RuntimeProviderId,
+  SetAutoContinueCommand,
   StartFreshConversationCommand,
 } from "@noctis/contracts";
 import { ConversationSummarySchema, ConversationThreadSchema } from "@noctis/contracts";
@@ -152,6 +153,38 @@ export function renameThread(
     command.idempotencyKey,
     command.threadId,
     { title: command.title },
+  );
+}
+
+/** The owner's switch. Any thread may have it; turning it off also ends a wait in progress. */
+export function setAutoContinue(
+  kernel: Kernel,
+  _context: CommandContext,
+  command: SetAutoContinueCommand,
+): Result<ConversationThread> {
+  return runCommand<ConversationThread>(
+    kernel,
+    {
+      scope: "conversation.set_auto_continue",
+      key: command.idempotencyKey,
+      resultId: command.threadId,
+    },
+    (tx) => {
+      const thread = getThread(tx, command.threadId);
+
+      if (thread === undefined) {
+        return conflict({ kind: "not_found", entity: "conversation", id: command.threadId });
+      }
+
+      tx.prepare(
+        `UPDATE identity_threads
+            SET auto_continue = ?, auto_continue_at = NULL, auto_continue_window = NULL,
+                revision = revision + 1, updated_at = ?
+          WHERE id = ?`,
+      ).run(command.enabled ? 1 : 0, new Date(kernel.clock.now()).toISOString(), command.threadId);
+
+      return ok({ value: getThread(tx, command.threadId) ?? thread, events: [] });
+    },
   );
 }
 

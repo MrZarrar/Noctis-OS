@@ -160,7 +160,15 @@ type ThreadItem = z.infer<typeof ThreadItemSchema>;
 const ItemNotificationSchema = z.object({ item: ThreadItemSchema }).loose();
 const DeltaNotificationSchema = z.object({ itemId: z.string(), delta: z.string() }).loose();
 const TurnCompletedSchema = z
-  .object({ turn: z.object({ id: z.string(), status: z.string() }).loose() })
+  .object({
+    turn: z
+      .object({
+        id: z.string(),
+        status: z.string(),
+        error: z.object({ codexErrorInfo: z.unknown().nullish() }).loose().nullish(),
+      })
+      .loose(),
+  })
   .loose();
 const TokenUsageSchema = z
   .object({
@@ -239,6 +247,37 @@ const RateLimitWindowSchema = z
 const RateLimitsResponseSchema = z.object({
   rateLimits: z.object({ primary: RateLimitWindowSchema, secondary: RateLimitWindowSchema }),
 });
+
+const RateLimitsUpdatedSchema = z
+  .object({
+    rateLimits: z
+      .object({ primary: RateLimitWindowSchema, secondary: RateLimitWindowSchema })
+      .loose(),
+  })
+  .loose();
+
+/** The window that ran out and when it lifts; the later one if both did. */
+function limitHitFrom(
+  windows: Array<z.infer<typeof RateLimitWindowSchema>>,
+): RuntimeTurnEvidence["limitHit"] {
+  const spent = windows
+    .filter((w) => w != null && w.usedPercent >= 100 && typeof w.resetsAt === "number")
+    .sort((a, b) => (b?.resetsAt ?? 0) - (a?.resetsAt ?? 0))[0];
+
+  if (spent === undefined || spent === null || typeof spent.resetsAt !== "number") {
+    return undefined;
+  }
+
+  return {
+    resetsAt: new Date(spent.resetsAt * 1000).toISOString(),
+    window:
+      spent.windowDurationMins === FIVE_HOUR_MINS
+        ? "five_hour"
+        : spent.windowDurationMins === WEEK_MINS
+          ? "weekly"
+          : "other",
+  };
+}
 
 const FIVE_HOUR_MINS = 300;
 const WEEK_MINS = 7 * 24 * 60;
@@ -647,6 +686,8 @@ export function createCodexRuntime(options: CodexRuntimeOptions): Runtime {
     let proposals = 0;
     let finalText: string | undefined;
     let usage: RuntimeTurnEvidence["usage"];
+    /** The latest 5-hour and weekly windows the server reported during this turn. */
+    let windows: Array<z.infer<typeof RateLimitWindowSchema>> = [];
     let turnId: string | undefined;
     let settled = false;
     /** Generated images still on their way to the core. The turn ends after them. */
@@ -749,7 +790,12 @@ export function createCodexRuntime(options: CodexRuntimeOptions): Runtime {
 
     return new Promise<RuntimeTurnEvidence>((resolve, reject) => {
       function finish(
-        outcome: { evidence: RuntimeTurnEvidence["stoppedReason"] } | { error: Error },
+        outcome:
+          | {
+              evidence: RuntimeTurnEvidence["stoppedReason"];
+              limitHit?: RuntimeTurnEvidence["limitHit"];
+            }
+          | { error: Error },
       ): void {
         if (settled) {
           return;
@@ -782,6 +828,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions): Runtime {
             ...(finalText === undefined ? {} : { finalText }),
             ...(usage === undefined ? {} : { usage }),
             stoppedReason: outcome.evidence,
+            ...(outcome.limitHit === undefined ? {} : { limitHit: outcome.limitHit }),
           });
         });
       }
@@ -841,10 +888,24 @@ export function createCodexRuntime(options: CodexRuntimeOptions): Runtime {
               usage = { inputTokens: total.inputTokens, outputTokens: total.outputTokens };
               return;
             }
+            case "account/rateLimits/updated": {
+              const { rateLimits } = RateLimitsUpdatedSchema.parse(params);
+
+              windows = [rateLimits.primary, rateLimits.secondary];
+              return;
+            }
             case "turn/completed": {
               const { turn: completed } = TurnCompletedSchema.parse(params);
+              const limitHit =
+                completed.error?.codexErrorInfo === "usageLimitExceeded"
+                  ? limitHitFrom(windows)
+                  : undefined;
 
-              finish({ evidence: STOPPED[completed.status] ?? "failed" });
+              // ponytail: no reset time unless the server sent its windows first; read them here if it ever does not.
+              finish({
+                evidence: STOPPED[completed.status] ?? "failed",
+                ...(limitHit === undefined ? {} : { limitHit }),
+              });
               return;
             }
             default:

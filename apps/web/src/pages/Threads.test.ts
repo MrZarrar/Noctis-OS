@@ -65,6 +65,7 @@ function conversationWith(turns: Turn[]): ConversationState {
     error: undefined,
     send: () => Promise.resolve(true),
     cancel: () => Promise.resolve(),
+    setAutoContinue: () => Promise.resolve(),
     startFresh: () => Promise.resolve(),
     startFreshIfIdle: () => Promise.resolve(),
     confirm: () => Promise.resolve(),

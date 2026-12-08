@@ -8,7 +8,7 @@ import {
   SurfacePersistenceSchema,
   SurfaceRoleSchema,
 } from "./enums.js";
-import { SchemaVersionSchema, UuidSchema } from "./primitives.js";
+import { SchemaVersionSchema, UtcTimestampSchema, UuidSchema } from "./primitives.js";
 import { TriggerSchema } from "./trigger.js";
 
 /* -------------------------------------------------------------------------- */
@@ -525,6 +525,17 @@ export const RuntimeTurnEvidenceSchema = z
       .strict()
       .optional(),
     stoppedReason: z.enum(["completed", "cancelled", "failed", "declined"]),
+    /**
+     * The turn failed because the subscription's usage limit was reached, and the
+     * provider said when it resets. `weekly` is any seven-day window.
+     */
+    limitHit: z
+      .object({
+        resetsAt: UtcTimestampSchema,
+        window: z.enum(["five_hour", "weekly", "other"]),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
