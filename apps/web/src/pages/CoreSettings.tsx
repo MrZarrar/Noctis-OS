@@ -6,6 +6,7 @@ import { SectionHeading, buttonStyle, fieldStyle, glass } from "../layout/Page.j
 import { ActionButton } from "../layout/ActionButton.js";
 import { DexcomSettings } from "../health/DexcomSettings.js";
 import { AutomationSettings } from "./AutomationSettings.js";
+import { DotConnectorView } from "./DotConnector.js";
 import type { CoreTransport } from "../transport/CoreTransport.js";
 
 /**
@@ -29,6 +30,9 @@ const SettingViewSchema = z.object({
 export const ConfigurationSchema = z.object({
   settings: z.array(SettingViewSchema),
   startUp: z.array(z.object({ name: z.string(), value: z.string() })),
+  dot: z
+    .object({ addressSet: z.boolean(), clients: z.number(), activeTokens: z.number() })
+    .optional(),
 });
 
 export type SettingView = z.infer<typeof SettingViewSchema>;
@@ -421,7 +425,10 @@ export function CoreSettings({ transport }: { transport: CoreTransport | undefin
   const [error, setError] = useState<string>();
 
   const send = useCallback(
-    async (name: "settings.set" | "settings.reset", body: Record<string, unknown>) => {
+    async (
+      name: "settings.set" | "settings.reset" | "dot.revoke",
+      body: Record<string, unknown>,
+    ) => {
       if (transport === undefined) {
         return;
       }
@@ -468,6 +475,15 @@ export function CoreSettings({ transport }: { transport: CoreTransport | undefin
         onSet={onSet}
         onReset={onReset}
       />
+      {configuration.dot !== undefined && (
+        <DotConnectorView
+          enabled={
+            configuration.settings.find((setting) => setting.key === "dotConnector")?.value === true
+          }
+          status={configuration.dot}
+          onRevoke={() => send("dot.revoke", {})}
+        />
+      )}
       <CoreSettingsView
         settings={configuration.settings}
         startUp={configuration.startUp}

@@ -1,0 +1,433 @@
+import { randomUUID } from "node:crypto";
+
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ModelRef } from "@noctis/contracts";
+import { ModelRefSchema, TriggerSchema, UuidSchema } from "@noctis/contracts";
+import { z } from "zod";
+
+import {
+  getApproval,
+  listApprovals,
+  confirmAuthority,
+  declineAuthority,
+} from "../authority/service.js";
+import type { ConversationService } from "../conversation/service.js";
+import { listMessages } from "../conversation/service.js";
+import { getThread, listConversations } from "../conversation/threads.js";
+import type { Kernel } from "../kernel.js";
+import type { RuntimeRootOption } from "../nodes/registry.js";
+import { createReminder } from "../productivity/service.js";
+import { listReminders } from "../productivity/service.js";
+import { createTask, listTasks } from "../productivity/tasks.js";
+import { captureToInbox, proposeRevision } from "../vault/promote.js";
+import type { VaultRoot } from "../vault/root.js";
+import { readBrief } from "../vault/brief.js";
+
+/**
+ * What ChatGPT's Dot may do through Noctis, on top of the vault tools. A fixed list:
+ * no settings, no deletes, no spending, no posting. Free tools only read, save an inbox
+ * note, make a reminder, or start and steer sessions the owner's own rules already
+ * govern. The confirmed tools are marked destructive so ChatGPT itself puts them in
+ * front of the owner before it calls them, and their descriptions say the owner has to
+ * confirm aloud.
+ */
+
+export interface DotDeps {
+  kernel: Kernel;
+  conversations: Pick<ConversationService, "createThread" | "sendMessage">;
+  vaultRoot: VaultRoot | undefined;
+  /** The Vault write switch, read when a tool runs. */
+  vaultEnv(): Readonly<Record<string, string | undefined>>;
+  isConnected(nodeId: string): boolean;
+  /** Shared folders a session may start in. */
+  folders(): RuntimeRootOption[];
+  /** Models a connected PC offers. */
+  models(): ModelRef[];
+}
+
+/** Dot never reads Jester: its work stays on the owner's machine. */
+const IDENTITY = "vesper" as const;
+const CLIP = 4000;
+const FREE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
+const CONFIRMED = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
+const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
+
+const text = (value: unknown): { content: Array<{ type: "text"; text: string }> } => ({
+  content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }],
+});
+const failure = (message: string) => ({ ...text(message), isError: true as const });
+const clip = (value: string, max = CLIP): string =>
+  value.length > max ? `${value.slice(0, max)}...` : value;
+
+export function startedByDot(db: Kernel["db"], threadId: string): boolean {
+  return (
+    db.prepare(`SELECT 1 AS yes FROM mcp_dot_threads WHERE thread_id = ?`).get(threadId) !==
+    undefined
+  );
+}
+
+/** The thread an approval was raised in, through the turn that held its job. */
+function approvalThread(db: Kernel["db"], approvalId: string): string | undefined {
+  return (
+    db
+      .prepare(
+        `SELECT t.thread_id AS thread_id
+           FROM approvals a JOIN identity_turns t ON t.node_job_id = a.node_job_id
+          WHERE a.id = ?`,
+      )
+      .get(approvalId) as { thread_id: string } | undefined
+  )?.thread_id;
+}
+
+export function registerDotTools(server: McpServer, deps: DotDeps, clientId: string): void {
+  const { kernel } = deps;
+  const { db } = kernel;
+  const dot = { correlationId: "", actorType: "user" as const, actorId: "dot" };
+  const context = () => ({ ...dot, correlationId: kernel.ids.nextId() });
+  const identity = () => ({
+    correlationId: kernel.ids.nextId(),
+    actorType: "identity" as const,
+    actorId: IDENTITY,
+  });
+
+  const pending = () =>
+    listApprovals(db, 200).filter(
+      (a) =>
+        a.outcome !== "allow" &&
+        a.outcome !== "deny" &&
+        a.confirmedAt === undefined &&
+        a.declinedAt === undefined &&
+        a.executedAt === undefined,
+    );
+
+  server.registerTool(
+    "noctis_status",
+    {
+      description:
+        "A short picture of Noctis now: PCs online, approvals waiting, the vault and the memory brief.",
+      inputSchema: {},
+      annotations: READ,
+    },
+    () =>
+      text({
+        pcsOnline: (
+          db.prepare(`SELECT id FROM nodes WHERE status != 'revoked'`).all() as Array<{
+            id: string;
+          }>
+        ).filter((node) => deps.isConnected(node.id)).length,
+        approvalsWaiting: pending().length,
+        runningTurns: (
+          db.prepare(`SELECT COUNT(*) AS n FROM identity_turns WHERE status = 'running'`).get() as {
+            n: number;
+          }
+        ).n,
+        vaultConfigured: deps.vaultRoot !== undefined,
+        memoryBriefUpdated: readBrief(deps.vaultRoot)?.generatedAt ?? null,
+      }),
+  );
+
+  server.registerTool(
+    "list_threads",
+    {
+      description:
+        "The owner's recent conversations with Noctis, newest first, each with a preview.",
+      inputSchema: {},
+      annotations: READ,
+    },
+    () =>
+      text(
+        listConversations(db, IDENTITY)
+          .slice(0, 30)
+          .map((t) => ({
+            id: t.id,
+            title: t.title ?? null,
+            lastAt: t.lastActiveAt,
+            preview: clip(t.preview ?? "", 200),
+            startedByDot: startedByDot(db, t.id),
+          })),
+      ),
+  );
+
+  server.registerTool(
+    "read_thread",
+    {
+      description: "The latest messages of one conversation, oldest first.",
+      inputSchema: { threadId: UuidSchema, limit: z.number().int().min(1).max(60).optional() },
+      annotations: READ,
+    },
+    ({ threadId, limit }) => {
+      const thread = getThread(db, threadId);
+
+      return thread?.identityId !== IDENTITY
+        ? failure("No such thread.")
+        : text(
+            listMessages(db, threadId, limit ?? 30).map((m) => ({
+              role: m.role,
+              at: m.createdAt,
+              body: clip(m.body),
+            })),
+          );
+    },
+  );
+
+  server.registerTool(
+    "list_tasks",
+    { description: "The owner's scheduled tasks.", inputSchema: {}, annotations: READ },
+    () => text(listTasks(db, 50).map((t) => ({ ...t, prompt: clip(t.prompt, 300) }))),
+  );
+
+  server.registerTool(
+    "list_reminders",
+    { description: "The owner's reminders, newest first.", inputSchema: {}, annotations: READ },
+    () => text(listReminders(db, 50)),
+  );
+
+  server.registerTool(
+    "list_approvals",
+    {
+      description: "What is waiting for the owner's approval in Noctis, with what each would do.",
+      inputSchema: {},
+      annotations: READ,
+    },
+    () =>
+      text(
+        pending().map((a) => ({
+          id: a.id,
+          summary: a.consequenceSummary,
+          detail: a.consequenceDetail === undefined ? undefined : clip(a.consequenceDetail, 600),
+          operationClass: a.operationClass,
+          raisedByThisConnector: startedByDot(db, approvalThread(db, a.id) ?? ""),
+        })),
+      ),
+  );
+
+  server.registerTool(
+    "save_inbox_note",
+    {
+      description:
+        "Save one durable fact to the owner's vault inbox. One fact per note, [[links]] to the people and projects it concerns, literal ISO dates. Noctis files it later.",
+      inputSchema: {
+        title: z.string().trim().min(1).max(200),
+        body: z.string().trim().min(1).max(8000),
+      },
+      annotations: FREE,
+    },
+    ({ title, body }) => {
+      const saved = captureToInbox(
+        { kernel, root: deps.vaultRoot, env: deps.vaultEnv() },
+        { title, body, identityId: "dot" },
+      );
+
+      return "path" in saved ? text({ saved: saved.path }) : failure(`Not saved: ${saved.reason}.`);
+    },
+  );
+
+  server.registerTool(
+    "create_reminder",
+    {
+      description: "Create a reminder for the owner.",
+      inputSchema: {
+        text: z.string().trim().min(1).max(2000),
+        note: z.string().max(20_000).optional(),
+        trigger: TriggerSchema,
+      },
+      annotations: FREE,
+    },
+    (args) => {
+      const made = createReminder(kernel, identity(), {
+        idempotencyKey: randomUUID(),
+        identityId: IDENTITY,
+        ...args,
+      });
+
+      return made.ok ? text({ id: made.value.id }) : failure(`Not created: ${made.conflict.kind}.`);
+    },
+  );
+
+  const folders = () => deps.folders().filter((r) => r.mode === "write");
+
+  server.registerTool(
+    "start_session",
+    {
+      description:
+        "Start a Claude or Codex session in a shared folder and give it a first message. It runs under the owner's normal Noctis rules. Folder grant ids come from list_folders.",
+      inputSchema: {
+        folderGrantId: z.string().trim().min(1).max(128),
+        providerId: z.enum(["claude", "codex"]),
+        prompt: z.string().min(1).max(20_000),
+        title: z.string().trim().min(1).max(120).optional(),
+      },
+      annotations: FREE,
+    },
+    ({ folderGrantId, providerId, prompt, title }) => {
+      const folder = folders().find((f) => f.grantId === folderGrantId);
+      const model = deps.models().find((m) => m.providerId === providerId);
+
+      if (folder === undefined) return failure("No shared folder with that id. Use list_folders.");
+      if (model === undefined) return failure(`${providerId} is not available on a connected PC.`);
+
+      const thread = deps.conversations.createThread(identity(), {
+        idempotencyKey: randomUUID(),
+        identityId: IDENTITY,
+        title: `Dot: ${title ?? clip(prompt, 60)}`,
+      });
+      if (!thread.ok) return failure(`Not started: ${thread.conflict.kind}.`);
+
+      // Recorded before the first message, so approvals that session raises are Dot's to answer.
+      db.prepare(
+        `INSERT INTO mcp_dot_threads (thread_id, client_id, created_at) VALUES (?, ?, ?)`,
+      ).run(thread.value.id, clientId, new Date(kernel.clock.now()).toISOString());
+
+      const sent = deps.conversations.sendMessage(identity(), {
+        idempotencyKey: randomUUID(),
+        identityId: IDENTITY,
+        threadId: thread.value.id,
+        text: prompt,
+        model,
+        rootGrantId: folderGrantId,
+      });
+
+      return sent.ok
+        ? text({ threadId: thread.value.id, turnId: sent.value.id })
+        : failure(`Created the thread but could not send: ${sent.conflict.kind}.`);
+    },
+  );
+
+  server.registerTool(
+    "list_folders",
+    {
+      description: "The shared folders a session can start in, with the PC each is on.",
+      inputSchema: {},
+      annotations: READ,
+    },
+    () =>
+      text(
+        folders().map((f) => ({
+          folderGrantId: f.grantId,
+          path: f.path,
+          pc: f.hostId,
+          online: f.connected,
+        })),
+      ),
+  );
+
+  server.registerTool(
+    "steer_session",
+    {
+      description: "Send a message to a session this connector started.",
+      inputSchema: { threadId: UuidSchema, message: z.string().min(1).max(20_000) },
+      annotations: FREE,
+    },
+    ({ threadId, message }) => {
+      if (!startedByDot(db, threadId))
+        return failure("That session was not started by this connector.");
+
+      const sent = deps.conversations.sendMessage(identity(), {
+        idempotencyKey: randomUUID(),
+        identityId: IDENTITY,
+        threadId,
+        text: message,
+      });
+
+      return sent.ok
+        ? text({ turnId: sent.value.id })
+        : failure(`Not sent: ${sent.conflict.kind}.`);
+    },
+  );
+
+  server.registerTool(
+    "propose_task",
+    {
+      description:
+        "Create a scheduled task that runs an agent on a timer. The owner must confirm aloud before you call this.",
+      inputSchema: {
+        name: z.string().trim().min(1).max(200),
+        prompt: z.string().min(1).max(20_000),
+        model: ModelRefSchema,
+        nodeId: UuidSchema,
+        rootGrantId: z.string().trim().min(1).max(128),
+        trigger: TriggerSchema,
+        threadMode: z.enum(["new", "continue"]).optional(),
+        maxRunMinutes: z.number().int().min(1).max(1440).optional(),
+      },
+      annotations: CONFIRMED,
+    },
+    (args) => {
+      if (args.trigger === null) return failure("A task needs a trigger.");
+
+      const made = createTask(kernel, identity(), {
+        idempotencyKey: randomUUID(),
+        identityId: IDENTITY,
+        ...args,
+        trigger: args.trigger,
+        threadMode: args.threadMode ?? "new",
+        maxRunMinutes: args.maxRunMinutes ?? 30,
+      });
+
+      return made.ok ? text({ id: made.value.id }) : failure(`Not created: ${made.conflict.kind}.`);
+    },
+  );
+
+  server.registerTool(
+    "propose_vault_revision",
+    {
+      description:
+        "Propose a change to the owner's own words in an existing note. It waits in Noctis for the owner to apply. The owner must confirm aloud before you call this.",
+      inputSchema: {
+        path: z.string().trim().min(1).max(300),
+        find: z.string().min(1).max(2000),
+        replace: z.string().max(2000),
+        reason: z.string().trim().min(3).max(500),
+      },
+      annotations: CONFIRMED,
+    },
+    (args) => {
+      const edit = proposeRevision(
+        { kernel, root: deps.vaultRoot, env: deps.vaultEnv() },
+        { ...args, source: "dot" },
+      );
+
+      return edit.status === "refused"
+        ? failure(`Refused: ${edit.reason ?? "unknown"}.`)
+        : text({ edit: edit.id, status: edit.status });
+    },
+  );
+
+  server.registerTool(
+    "answer_approval",
+    {
+      description:
+        "Approve or decline an approval raised inside a session this connector started. Nothing else. The owner must confirm aloud before you call this.",
+      inputSchema: { approvalId: UuidSchema, decision: z.enum(["approve", "decline"]) },
+      annotations: CONFIRMED,
+    },
+    ({ approvalId, decision }) => {
+      const approval = getApproval(db, approvalId);
+      const thread = approvalThread(db, approvalId);
+
+      if (approval === undefined || thread === undefined || !startedByDot(db, thread)) {
+        return failure("That approval did not come from a session this connector started.");
+      }
+      if (approval.outcome === "require_typed_confirmation") {
+        return failure("That approval needs the owner to type a confirmation in Noctis.");
+      }
+      if (approval.outcome === "deny") return failure("Policy has refused that action.");
+
+      const answered =
+        decision === "approve"
+          ? confirmAuthority(kernel, context(), {
+              idempotencyKey: randomUUID(),
+              requestId: approvalId,
+            })
+          : declineAuthority(kernel, context(), {
+              idempotencyKey: randomUUID(),
+              requestId: approvalId,
+              reason: "declined in ChatGPT",
+            });
+
+      return answered.ok
+        ? text({ approvalId, decision, recordedAs: "dot, confirmed in ChatGPT" })
+        : failure(`Not answered: ${answered.conflict.kind}.`);
+    },
+  );
+}

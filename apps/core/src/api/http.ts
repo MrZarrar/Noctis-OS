@@ -1,4 +1,5 @@
 import type { HealthService } from "../health/service.js";
+import { revokeDotAccess } from "../mcp/oauth.js";
 import { handleMcpRequest, MCP_PATH } from "../mcp/server.js";
 import type { McpDeps } from "../mcp/server.js";
 import {
@@ -111,6 +112,7 @@ import {
   RecordArtifactCommandSchema,
   RegisterSourceCommandSchema,
   ReindexVaultCommandSchema,
+  RevokeDotAccessCommandSchema,
   PromoteVaultCommandSchema,
   VaultEditCommandSchema,
   ReleaseSurfaceOverrideCommandSchema,
@@ -377,6 +379,8 @@ export interface ApiDeps {
   env?: Readonly<Record<string, string | undefined>>;
   /** The MCP endpoint: agent tokens for Noctis's own turns, and the Dot connector. */
   mcp?: McpDeps;
+  /** The Dot connector's OAuth, answering 404 until it is switched on. */
+  oauth?: { handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> };
 }
 
 interface ErrorBody {
@@ -590,6 +594,23 @@ function defineCommand<S extends z.ZodType>(
  * Settings page, else the start-up allowlist. Without the start-up key there is
  * no remote desktop at all, whatever the hosts say: nothing could sign for them.
  */
+/** What the Settings page shows of the Dot connector: whether it can be reached, and who holds access. */
+function dotStatus(deps: ApiDeps): { addressSet: boolean; clients: number; activeTokens: number } {
+  const { db } = deps.kernel;
+  const count = (sql: string, ...args: string[]): number =>
+    (db.prepare(sql).get(...args) as { n: number }).n;
+
+  return {
+    addressSet: (deps.env?.NOCTIS_PUBLIC_URL ?? "").trim() !== "",
+    clients: count(`SELECT COUNT(*) AS n FROM mcp_oauth_clients`),
+    activeTokens: count(
+      `SELECT COUNT(*) AS n FROM mcp_tokens
+        WHERE scope = 'dot' AND revoked_at IS NULL AND expires_at > ?`,
+      new Date(deps.kernel.clock.now()).toISOString(),
+    ),
+  };
+}
+
 function remoteFor(deps: ApiDeps): CoreConfig["remoteDesktop"] {
   const remote = deps.config.remoteDesktop;
   const targets = ownerSetting(deps.kernel.db, "remoteDesktops");
@@ -842,6 +863,11 @@ const COMMANDS: Readonly<Record<string, CommandRoute>> = {
   ),
   "surface.compose": defineCommand(ComposeSurfacesCommandSchema, composeSurfaces, (db, id) =>
     replayComposition(db, id),
+  ),
+  "dot.revoke": defineDepsCommand(
+    RevokeDotAccessCommandSchema,
+    (deps) => ok(revokeDotAccess(deps.kernel.db, deps.kernel.clock.now())),
+    () => undefined,
   ),
   "vault.reindex": defineDepsCommand(
     ReindexVaultCommandSchema,
@@ -1245,7 +1271,11 @@ function handleRead(
 
     return {
       status: 200,
-      body: { settings: listSettings(deps.kernel.db, env), startUp: startUpSettings(env) },
+      body: {
+        settings: listSettings(deps.kernel.db, env),
+        startUp: startUpSettings(env),
+        dot: dotStatus(deps),
+      },
     };
   }
 
@@ -2749,6 +2779,10 @@ export async function handleRequest(
 
     // The MCP endpoint carries its own bearer token, which the client gate would reject
     // as a bad core token. It checks the token itself, and answers 404 when it is off.
+    if (deps.oauth !== undefined && (await deps.oauth.handle(req, res))) {
+      return;
+    }
+
     if (deps.mcp !== undefined && url.pathname === MCP_PATH) {
       await handleMcpRequest(deps.mcp, req, res);
       return;

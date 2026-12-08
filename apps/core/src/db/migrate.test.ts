@@ -171,7 +171,7 @@ describe("migrate", () => {
     db.close();
   });
 
-  it("applies every migration and creates all 64 tables", () => {
+  it("applies every migration and creates all 69 tables", () => {
     const db = openDatabase(":memory:");
 
     migrate(db, { directory: "apps/core/migrations", clock });
@@ -199,7 +199,7 @@ describe("migrate", () => {
     };
     db.close();
 
-    expect(row.c).toBe(64);
+    expect(row.c).toBe(69);
     expect(tables).toEqual(
       expect.arrayContaining([
         "identity_message_content",
@@ -261,7 +261,7 @@ describe("migrate", () => {
       ]),
     );
     expect(runtimeSessions).toEqual(expect.arrayContaining(["fork_pending", "root_grant_id"]));
-    expect(version.v).toBe(27);
+    expect(version.v).toBe(28);
     expect(tables).toEqual(
       expect.arrayContaining(["health_report", "health_runs", "place_events"]),
     );

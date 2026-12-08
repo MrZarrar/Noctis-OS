@@ -48,7 +48,12 @@ import { promoteNow } from "./vault/promoter.js";
 import { digestLine, readDigest } from "./notify/digest.js";
 import { createNotifier } from "./notify/push.js";
 import { createMemoryTokens } from "./mcp/agent.js";
+import { registerDotTools } from "./mcp/dot-tools.js";
+import type { DotDeps } from "./mcp/dot-tools.js";
+import { createOAuth } from "./mcp/oauth.js";
 import type { McpDeps } from "./mcp/server.js";
+import { catalogue } from "./conversation/models.js";
+import { listRuntimeRoots } from "./nodes/registry.js";
 import { resolveVaultRoot } from "./vault/root.js";
 import { createProductivityScheduler, type ProductivityScheduler } from "./productivity/tasks.js";
 
@@ -126,6 +131,15 @@ function webPushSender(vapid: VapidKeys): SendPush {
       throw error;
     }
   };
+}
+
+/** The configured public address without a trailing slash, or nothing if it is not a URL. */
+function publicUrlFrom(raw: string | undefined): string | undefined {
+  try {
+    return raw === undefined || raw.trim() === "" ? undefined : new URL(raw.trim()).origin;
+  } catch {
+    return undefined;
+  }
 }
 
 function currentSchemaVersion(db: NoctisDatabase): number {
@@ -382,14 +396,45 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
   const productivityTimer = setInterval(sweepProductivity, options.productivityIntervalMs ?? 1000);
   productivityTimer.unref();
 
+  // Where ChatGPT reaches the core. Set by the owner when they publish the address; without
+  // it the OAuth routes stay 404 whatever the setting says.
+  const publicUrl = publicUrlFrom(env.NOCTIS_PUBLIC_URL);
+  const dotEnabled = (): boolean => readSetting(db, env, "dotConnector");
+  const dotDeps: DotDeps = {
+    kernel,
+    conversations: conversation,
+    vaultRoot,
+    vaultEnv: () => ({
+      ...env,
+      NOCTIS_VAULT_ALLOW_WRITES: readSetting(db, env, "vaultWrites") ? "true" : "",
+    }),
+    isConnected: (nodeId) => dispatcher.isConnected(nodeId),
+    folders: () => listRuntimeRoots(db, (nodeId) => dispatcher.isConnected(nodeId), clock.now()),
+    models: () => catalogue(db, (nodeId) => dispatcher.isConnected(nodeId)),
+  };
   const mcp: McpDeps = {
     kernel,
     ...(vaultRoot === undefined ? {} : { vaultRoot }),
-    dotEnabled: () => readSetting(db, env, "dotConnector"),
+    ...(publicUrl === undefined ? {} : { publicUrl }),
+    dotEnabled,
+    registerDotTools: (server, subject) => registerDotTools(server, dotDeps, subject),
   };
+  const oauth = createOAuth({
+    kernel,
+    publicUrl: () => publicUrl,
+    dotEnabled,
+    ...(env.NOCTIS_DOT_REDIRECT_HOSTS === undefined
+      ? {}
+      : {
+          redirectHosts: env.NOCTIS_DOT_REDIRECT_HOSTS.split(",")
+            .map((host) => host.trim())
+            .filter((host) => host !== ""),
+        }),
+  });
   const deps: ApiDeps = {
     kernel,
     mcp,
+    oauth,
     config,
     schemaVersion: currentSchemaVersion(db),
     startedAt: clock.now(),

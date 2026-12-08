@@ -381,6 +381,9 @@ export const ComposeSurfacesCommandSchema = z
  */
 export const ReindexVaultCommandSchema = z.object({ ...CommandBase }).strict();
 
+/** Disconnects Dot: every token and refresh token the Dot connector issued stops working. */
+export const RevokeDotAccessCommandSchema = z.object({ ...CommandBase }).strict();
+
 export const RecallVaultCommandSchema = z
   .object({
     ...CommandBase,
