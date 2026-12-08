@@ -14,6 +14,13 @@ describe("the core's own paths", () => {
     "/passcode",
     "/passcode/unlock",
     "/visuals/content?node=n&root=r&path=a.html",
+    "/mcp",
+    "/authorize?client_id=x",
+    "/token",
+    "/register",
+    "/revoke",
+    "/oauth/approve",
+    "/.well-known/oauth-protected-resource/mcp",
   ])("claims %s for the core, not the page", (path) => {
     expect(CORE_PATH_PATTERN.test(path)).toBe(true);
     expect(API_SEGMENTS).toContain(path.split(/[/?]/)[1]);

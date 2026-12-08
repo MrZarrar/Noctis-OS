@@ -71,6 +71,11 @@ export interface RuntimeTurnInput {
   /** Already stripped of billing keys. A runtime spawns children with this and nothing else. */
   env: NodeJS.ProcessEnv;
   signal: AbortSignal;
+  /**
+   * The core's vault tools for this turn: an MCP endpoint and the bearer token the core
+   * minted for the thread. Never present on a toolless turn.
+   */
+  memory?: { url: string; token: string };
 }
 
 /** A wake: everything a turn names except anything said. */

@@ -23,6 +23,8 @@ import { dirname, join } from "node:path";
 
 export const BROWSER_SERVER = "browser";
 export const DESKTOP_SERVER = "desktop";
+/** The core's vault search, lent over HTTP. `classifyAsk` knows its tools by this name. */
+export const MEMORY_SERVER = "noctis_memory";
 
 /** Unrestricted script runners stay unavailable; page evaluations pass through classification. */
 const RAW_CODE_TOOLS = new Set(["browser_run_code_unsafe", "evaluate_script"]);

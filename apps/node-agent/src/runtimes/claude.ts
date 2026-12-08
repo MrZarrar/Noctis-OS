@@ -70,6 +70,7 @@ import {
 import {
   BROWSER_SERVER,
   DESKTOP_SERVER,
+  MEMORY_SERVER,
   browserServer,
   desktopServer,
   refusedTool,
@@ -886,6 +887,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
 
     // The owner's browser and desktop, where this PC has them.
     const toolless = payload.toolless === true;
+    // The core's vault tools, read-only. Never for a turn that reads text it does not trust.
+    const memory = toolless ? undefined : input.memory;
     const screen = Object.entries({
       [BROWSER_SERVER]: browserServer(input.env, payload.threadId),
       [DESKTOP_SERVER]: desktopServer(input.env),
@@ -913,7 +916,12 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         : { effort: payload.model.effort as NonNullable<Options["effort"]> }),
       // Without these the CLI's own permission system asks about every click; the
       // PreToolUse gate still runs first and stops a step that commits the owner.
-      allowedTools: toolless ? [] : screen.map(([name]) => `mcp__${name}`),
+      allowedTools: toolless
+        ? []
+        : [
+            ...screen.map(([name]) => `mcp__${name}`),
+            ...(memory === undefined ? [] : [`mcp__${MEMORY_SERVER}`]),
+          ],
       disallowedTools: DISALLOWED_TOOLS,
       // A toolless turn reads text it does not trust: nothing of the owner's setup loads, so
       // no hook, plugin, skill or MCP server of theirs is reachable from it.
@@ -953,6 +961,15 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         ? {}
         : {
             noctis,
+            ...(memory === undefined
+              ? {}
+              : {
+                  [MEMORY_SERVER]: {
+                    type: "http" as const,
+                    url: memory.url,
+                    headers: { Authorization: `Bearer ${memory.token}` },
+                  },
+                }),
             ...Object.fromEntries(
               screen.map(([name, server]) => [name, { type: "stdio" as const, ...server }]),
             ),

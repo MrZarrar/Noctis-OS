@@ -77,6 +77,8 @@ export interface AdapterContext {
    * them actually needs is the ability to fetch a file the core already named.
    */
   fetchAttachment(id: string): Promise<Uint8Array>;
+  /** The core's MCP endpoint, where a turn's `memoryToken` is good. */
+  memoryUrl?: string;
   /** Hands work to another agent through the core; resolves when the child turn ends. */
   delegate(delegation: Omit<RuntimeDelegation, "delegationId">): Promise<RuntimeDelegationResult>;
   /** A file the turn made, given to the core for this job. Resolves to its attachment id. */
@@ -377,6 +379,9 @@ const runtimeTurn: Adapter = async (payload, context) => {
               : { ...roots, readable: [...roots.readable, staged.directory] },
           env: childEnvironment(context.env),
           signal: context.signal,
+          ...(request.memoryToken === undefined || context.memoryUrl === undefined
+            ? {}
+            : { memory: { url: context.memoryUrl, token: request.memoryToken } }),
         },
         sink,
       ),

@@ -82,6 +82,14 @@ const REGISTRY: Record<SettingKey, Entry> = {
     label: "Write a memory brief for every agent",
     help: "With the nightly filing, a cheap Claude model summarises your Vault into agent/memory-brief.md, which every agent reads. Needs the Vault write switch.",
   },
+  dotConnector: {
+    env: "NOCTIS_DOT_CONNECTOR",
+    fromEnv: (raw) => raw === "true",
+    fallback: false,
+    kind: "boolean",
+    label: "Let ChatGPT's Dot connect to Noctis",
+    help: "Opens Noctis's OAuth sign-in and the Dot tools on /mcp. Off, they answer 404. Reaching ChatGPT also needs the address published, which is your step: see docs/operations/DOT-SETUP.md.",
+  },
   sessionTtlHours: {
     env: "NOCTIS_SESSION_TTL_HOURS",
     fromEnv: (raw) => Number(raw),

@@ -47,6 +47,8 @@ import { enrichNow, settleEnrichment } from "./vault/enrich.js";
 import { promoteNow } from "./vault/promoter.js";
 import { digestLine, readDigest } from "./notify/digest.js";
 import { createNotifier } from "./notify/push.js";
+import { createMemoryTokens } from "./mcp/agent.js";
+import type { McpDeps } from "./mcp/server.js";
 import { resolveVaultRoot } from "./vault/root.js";
 import { createProductivityScheduler, type ProductivityScheduler } from "./productivity/tasks.js";
 
@@ -170,8 +172,10 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
     logger,
   };
 
+  const memoryTokens = createMemoryTokens(db);
   const dispatcher = createDispatcher({
     kernel,
+    prepare: (job, payload) => memoryTokens.prepare(clock.now(), job, payload),
     ...(options.dispatchIntervalMs === undefined ? {} : { intervalMs: options.dispatchIntervalMs }),
   });
 
@@ -260,7 +264,10 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
     conversations: conversation,
     root: vaultRoot,
     get env() {
-      return { ...env, NOCTIS_VAULT_ALLOW_WRITES: readSetting(db, env, "vaultWrites") ? "true" : "" };
+      return {
+        ...env,
+        NOCTIS_VAULT_ALLOW_WRITES: readSetting(db, env, "vaultWrites") ? "true" : "",
+      };
     },
     enabled: () => readSetting(db, env, "vaultBrief"),
   };
@@ -323,7 +330,11 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
       if (enriched.ok && enriched.value.notes > 0) {
         logger.log("info", "vault enrichment run", enriched.value);
       }
-      const brief = briefNow(briefDeps, upkeepContext(), `brief-${new Date(clock.now()).toISOString().slice(0, 10)}`);
+      const brief = briefNow(
+        briefDeps,
+        upkeepContext(),
+        `brief-${new Date(clock.now()).toISOString().slice(0, 10)}`,
+      );
       if (brief.ok && brief.value.started) {
         logger.log("info", "vault memory brief run", {});
       }
@@ -371,8 +382,14 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
   const productivityTimer = setInterval(sweepProductivity, options.productivityIntervalMs ?? 1000);
   productivityTimer.unref();
 
+  const mcp: McpDeps = {
+    kernel,
+    ...(vaultRoot === undefined ? {} : { vaultRoot }),
+    dotEnabled: () => readSetting(db, env, "dotConnector"),
+  };
   const deps: ApiDeps = {
     kernel,
+    mcp,
     config,
     schemaVersion: currentSchemaVersion(db),
     startedAt: clock.now(),

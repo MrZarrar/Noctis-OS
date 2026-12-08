@@ -255,6 +255,9 @@ function classifyCommand(input: AskInput): AskClass {
     : { ...EXTERNAL_CLASS, capability, reason: "unrecognised command outside every writable root" };
 }
 
+/** Noctis's own vault tools, lent to an agent as the `noctis_memory` server. All read-only. */
+const NOCTIS_MEMORY_TOOL = /^mcp__noctis_memory__vault_(?:search|read|neighbours)$/;
+
 const MCP_READ_VERB =
   /^(?:get|list|search|read|fetch|query|find|view|describe|show|lookup|resolve)(?:[_-]|$)/;
 
@@ -324,6 +327,10 @@ function classifyToolCall(tool: string, args: unknown): AskClass {
 
   if (tool.startsWith("noctis_")) {
     return { ...READ_CLASS, capability, reason: "noctis_* tool" };
+  }
+
+  if (NOCTIS_MEMORY_TOOL.test(tool)) {
+    return { ...READ_CLASS, capability, reason: "Noctis's own vault tool" };
   }
 
   // An MCP tool named for a read (`get_issue`, `query-docs`). Its name is the

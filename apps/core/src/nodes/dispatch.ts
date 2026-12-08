@@ -82,6 +82,11 @@ function systemContext(kernel: Kernel): CommandContext {
 export interface DispatcherOptions {
   kernel: Kernel;
   intervalMs?: number;
+  /**
+   * Last look at a payload as it leaves for a node. What it adds (a per-turn token) goes
+   * out on the wire and is never stored with the job.
+   */
+  prepare?(job: { id: string; capability: string }, payload: unknown): unknown;
 }
 
 /**
@@ -198,7 +203,10 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
         nodeId: outcome.nodeId,
         capability: capability as NodeJobAssignment["capability"],
         payloadVersion: record.job.payloadVersion,
-        payload: record.job.payload,
+        payload:
+          options.prepare === undefined
+            ? record.job.payload
+            : options.prepare({ id, capability }, record.job.payload),
         idempotencyKey: record.job.idempotencyKey,
         leaseExpiresAt,
         attempt: leased.value.job.attempts,

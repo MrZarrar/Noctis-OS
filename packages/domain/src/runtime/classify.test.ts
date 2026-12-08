@@ -560,6 +560,20 @@ const ROWS: Row[] = [
     TOOL,
   ],
   [
+    "Noctis's own vault tools are reads",
+    tool("mcp__noctis_memory__vault_search"),
+    "read_inspect",
+    "reversible",
+    TOOL,
+  ],
+  [
+    "another server's vault_search is not Noctis's",
+    tool("mcp__elsewhere__vault_search"),
+    "external_write",
+    "partially_reversible",
+    TOOL,
+  ],
+  [
     "an MCP send is not a read",
     tool("mcp__slack__send_message"),
     "external_write",

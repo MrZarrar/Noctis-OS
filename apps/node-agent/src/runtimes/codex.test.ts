@@ -1446,6 +1446,27 @@ describe("the Codex App Server runtime", () => {
     expect(s?.args.filter((arg) => arg.startsWith("approval_policy"))).toEqual([]);
   });
 
+  it("lends the core's vault tools as a streamable HTTP server, the token in its environment only", async () => {
+    const lent = runtime(HAPPY);
+    const without = runtime(HAPPY);
+    const memory = { url: "https://core.example/mcp", token: "tok-1" };
+
+    await lent.runtime.turn({ ...input(), memory }, recorder().sink);
+    await without.runtime.turn(input(), recorder().sink);
+
+    const [s] = lent.spawned;
+    expect(s?.args).toEqual(
+      expect.arrayContaining([
+        `mcp_servers.noctis_memory.url=${JSON.stringify("https://core.example/mcp")}`,
+        `mcp_servers.noctis_memory.bearer_token_env_var="NOCTIS_MEMORY_TOKEN"`,
+      ]),
+    );
+    expect(s?.env.NOCTIS_MEMORY_TOKEN).toBe("tok-1");
+    expect(s?.args.join(" ")).not.toContain("tok-1");
+    expect(without.spawned[0]?.args.join(" ")).not.toContain("noctis_memory");
+    expect(without.spawned[0]?.env).not.toHaveProperty("NOCTIS_MEMORY_TOKEN");
+  });
+
   it("leaves the owner's ~/.codex as it is: no plugin, app or MCP server switched off", async () => {
     const { runtime: codex, spawned } = runtime(HAPPY);
 
@@ -1941,6 +1962,8 @@ describe("the Codex App Server runtime", () => {
 
   it("refuses a toolless turn, since it cannot run without its tools", async () => {
     const { runtime: adapter } = runtime(HAPPY);
-    await expect(adapter.turn(input({ toolless: true }), recorder().sink)).rejects.toThrow(/toolless/);
+    await expect(adapter.turn(input({ toolless: true }), recorder().sink)).rejects.toThrow(
+      /toolless/,
+    );
   });
 });

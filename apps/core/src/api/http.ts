@@ -1,4 +1,6 @@
 import type { HealthService } from "../health/service.js";
+import { handleMcpRequest, MCP_PATH } from "../mcp/server.js";
+import type { McpDeps } from "../mcp/server.js";
 import {
   ArchivePalaceCommandSchema,
   PalaceListQuerySchema,
@@ -373,6 +375,8 @@ export interface ApiDeps {
   vaultEnv?: Readonly<Record<string, string | undefined>>;
   /** The core's environment: the fallback for every setting the owner has not set. */
   env?: Readonly<Record<string, string | undefined>>;
+  /** The MCP endpoint: agent tokens for Noctis's own turns, and the Dot connector. */
+  mcp?: McpDeps;
 }
 
 interface ErrorBody {
@@ -2740,6 +2744,13 @@ export async function handleRequest(
         send(res, 200, { recorded: true }, correlationId);
       }
 
+      return;
+    }
+
+    // The MCP endpoint carries its own bearer token, which the client gate would reject
+    // as a bad core token. It checks the token itself, and answers 404 when it is off.
+    if (deps.mcp !== undefined && url.pathname === MCP_PATH) {
+      await handleMcpRequest(deps.mcp, req, res);
       return;
     }
 

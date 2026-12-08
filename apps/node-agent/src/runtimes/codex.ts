@@ -45,6 +45,7 @@ import type { StdioServer } from "./mcp-config.js";
 import {
   BROWSER_SERVER,
   DESKTOP_SERVER,
+  MEMORY_SERVER,
   browserServer,
   desktopServer,
   refusedTool,
@@ -317,6 +318,8 @@ function toml(value: unknown): string {
   return JSON.stringify(value);
 }
 
+const MEMORY_TOKEN_ENV = "NOCTIS_MEMORY_TOKEN";
+
 function spawnArgs(model: string, mcpEntry: string, proposalsFile: string): string[] {
   return [
     "app-server",
@@ -536,11 +539,26 @@ export function createCodexRuntime(options: CodexRuntimeOptions): Runtime {
           const value = input.env[key];
           return value === undefined ? [] : ["-c", `mcp_servers.noctis.env.${key}=${toml(value)}`];
         }),
+        // The token travels in the app-server's environment, never on its command line.
+        ...(input.memory === undefined
+          ? []
+          : [
+              "-c",
+              `mcp_servers.${MEMORY_SERVER}.url=${toml(input.memory.url)}`,
+              "-c",
+              `mcp_servers.${MEMORY_SERVER}.bearer_token_env_var=${toml(MEMORY_TOKEN_ENV)}`,
+            ]),
         ...lend(BROWSER_SERVER, browserServer(input.env, payload.threadId)),
         ...lend(DESKTOP_SERVER, desktopServer(input.env)),
       ],
       // Stripped again here: the adapter already did, and this is the boundary.
-      { cwd: roots.cwd, env: childEnvironment(input.env) },
+      {
+        cwd: roots.cwd,
+        env: {
+          ...childEnvironment(input.env),
+          ...(input.memory === undefined ? {} : { [MEMORY_TOKEN_ENV]: input.memory.token }),
+        },
+      },
     );
     trackChild(child, command);
     const rpc = createJsonRpcClient(

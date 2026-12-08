@@ -27,9 +27,13 @@
  * the API (`/api/...`) or the client routes, so the namespaces stop overlapping.
  */
 export const API_SEGMENTS = [
+  /** OAuth discovery for the Dot connector. */
+  ".well-known",
   "approvals",
   "artifacts",
   "attachments",
+  /** The Dot connector's OAuth: sign-in, approval, tokens, client registration. */
+  "authorize",
   "commands",
   /** The owner's settings. Not `settings`: that is the Settings page's own address. */
   "configuration",
@@ -48,11 +52,14 @@ export const API_SEGMENTS = [
   /** The owner's Claude and Codex allowances, as each provider reports them. */
   "limits",
   "live-sessions",
+  /** The MCP endpoint, for the agents Noctis runs and for the Dot connector. */
+  "mcp",
   "missions",
   "models",
   "node",
   "nodes",
   "notes",
+  "oauth",
   "objectives",
   "palace",
   "passcode",
@@ -62,13 +69,16 @@ export const API_SEGMENTS = [
   "presence",
   "push",
   "ready",
+  "register",
   "reminders",
   "remote",
+  "revoke",
   "screen",
   "session",
   "sessions",
   "sources",
   "threads",
+  "token",
   "tasks",
   "turns",
   "vault",

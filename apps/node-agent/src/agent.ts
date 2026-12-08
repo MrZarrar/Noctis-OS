@@ -320,6 +320,7 @@ export function startAgent(options: AgentOptions): RunningAgent {
       env,
       runtimes,
       fetchAttachment: (id) => fetchAttachment(id, controller.signal),
+      memoryUrl: new URL("/mcp", credential.coreUrl).href,
       uploadOutput: (output) => uploadOutput(jobId, output, controller.signal),
       streamFile: (file) => streamFile(jobId, file, controller.signal),
       streamScreen: (screen) =>

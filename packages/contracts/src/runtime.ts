@@ -172,6 +172,11 @@ export const RuntimeTurnPayloadSchema = z
      * to act on it: no built-in tools, no MCP servers, none of the owner's own setup.
      */
     toolless: z.literal(true).optional(),
+    /**
+     * Bearer token for the core's agent-scope MCP endpoint (vault search). Added by the
+     * core as the job leaves for the node, revoked when the turn settles, never stored.
+     */
+    memoryToken: z.string().min(1).max(200).optional(),
     targets: RuntimeTargetsSchema.optional(),
     /** The core's owner clock zone; workers may run in a different zone. */
     ownerTimeZone: z

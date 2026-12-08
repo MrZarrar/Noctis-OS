@@ -333,6 +333,41 @@ describe("runtime.turn", () => {
     });
   });
 
+  it("hands the runtime the core's MCP address and the turn's token, and only when both exist", async () => {
+    const { root } = treeWithEscape();
+    const fake = createFakeRuntime();
+    const seen: unknown[] = [];
+    const run = (payload: object, memoryUrl?: string) =>
+      ADAPTERS["runtime.turn"](
+        payload,
+        context({
+          grants: [turnGrant(root)],
+          ...(memoryUrl === undefined ? {} : { memoryUrl }),
+          runtimes: {
+            codex: {
+              ...fake,
+              turn(input, sink) {
+                seen.push(input.memory);
+                return fake.turn(input, sink);
+              },
+            },
+          },
+          ask: () =>
+            Promise.resolve({
+              askId: "0199a000-0000-7000-8000-0000000000a5",
+              decision: "allow",
+              approvalId: "0199a000-0000-7000-8000-0000000000a6",
+            }),
+        }),
+      );
+
+    await run({ ...PAYLOAD, memoryToken: "tok" }, "https://core.example/mcp");
+    await run({ ...PAYLOAD, memoryToken: "tok" });
+    await run(PAYLOAD, "https://core.example/mcp");
+
+    expect(seen).toEqual([{ url: "https://core.example/mcp", token: "tok" }, undefined, undefined]);
+  });
+
   it("opens what the runtime saves in the show folder as panels, while the turn runs", async () => {
     const { root } = treeWithEscape();
     const items: RuntimeItem[] = [];

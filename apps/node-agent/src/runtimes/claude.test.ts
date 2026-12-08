@@ -381,6 +381,31 @@ describe("the Claude Agent SDK runtime", () => {
     expect(options?.skills).toEqual([]);
   });
 
+  it("lends the core's vault tools as an HTTP MCP server carrying the thread's token", async () => {
+    const memory = { url: "https://core.example/mcp", token: "tok-1" };
+    const lent = scripted(list(init(), result()));
+    const without = scripted(list(init(), result()));
+    const toolless = scripted(list(init(), result()));
+
+    await createClaudeRuntime({ query: lent.query }).turn({ ...input(), memory }, recorder().sink);
+    await createClaudeRuntime({ query: without.query }).turn(input(), recorder().sink);
+    await createClaudeRuntime({ query: toolless.query }).turn(
+      { ...input({ toolless: true }), memory },
+      recorder().sink,
+    );
+
+    expect(lent.calls[0]?.options?.mcpServers?.noctis_memory).toEqual({
+      type: "http",
+      url: "https://core.example/mcp",
+      headers: { Authorization: "Bearer tok-1" },
+    });
+    expect(lent.calls[0]?.options?.allowedTools).toContain("mcp__noctis_memory");
+    expect(without.calls[0]?.options?.mcpServers).not.toHaveProperty("noctis_memory");
+    // An untrusted-text turn never gets a server, whatever it was handed.
+    expect(toolless.calls[0]?.options?.mcpServers).toEqual({});
+    expect(toolless.calls[0]?.options?.allowedTools).toEqual([]);
+  });
+
   it("tells Vesper who it is through the preset's append, and sends nothing with cards off", async () => {
     const on = scripted(list(init(), result()));
     const off = scripted(list(init(), result()));
