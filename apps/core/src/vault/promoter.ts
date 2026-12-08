@@ -77,6 +77,7 @@ export function promoterPrompt(batch: readonly InboxNote[]): string {
     "- if a note for it exists under people/, reference/ or projects/, call noctis_propose_vault_fact with one line and [[wikilinks]] for every name;",
     "- if none exists and it deserves one, call noctis_propose_vault_note;",
     "- if the inbox contradicts something the owner wrote, call noctis_propose_vault_revision quoting their exact words; the owner decides.",
+    "Link each capture into the person and project notes it concerns: add its fact to that note's facts block, with a [[wikilink]] to every other person or project it names, so the notes connect and a search can walk from one to the next.",
     "Search the MindVault first so you link to notes that exist and never add a fact a note already states. Name the inbox note as the source. Skip chatter, tasks and anything already filed. Reply with one line per inbox note saying what you did.",
     "",
     ...batch.map((note) => `--- ${note.path} ---\n${note.text}`),

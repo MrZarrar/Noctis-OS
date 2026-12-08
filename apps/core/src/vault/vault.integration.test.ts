@@ -550,7 +550,38 @@ describe("recall from what the owner typed", () => {
     expect(prompt.endsWith("what do you know about alex")).toBe(true);
   });
 
-  it("finds the notes a word is a tag of, so 'my family' finds the family", () => {
+  it("recalls nothing for a message that names no person or project, whatever else it matches", () => {
+    const kernel = makeKernel();
+    const root = vaultRoot();
+    writeFileSync(
+      join(root.path, "reference/claude-usage.md"),
+      "# Claude usage\n\nThe five-hour allowance resets on a rolling window.\n",
+    );
+    indexVault(kernel, context, root, key());
+
+    expect(
+      recallNamedIn(kernel.db, "can you fix the claude usage reading", { root }).evidence,
+    ).toEqual([]);
+    expect(recallNamedIn(kernel.db, "open the runbook", { root }).evidence).toEqual([]);
+  });
+
+  it("still finds a person by one name part", () => {
+    const kernel = makeKernel();
+    const root = vaultRoot();
+    writeFileSync(
+      join(root.path, "people/kasha-huda-amer.md"),
+      "# Kasha Huda Amer\n\nOld friend from university.\n",
+    );
+    indexVault(kernel, context, root, key());
+
+    const paths = recallNamedIn(kernel.db, "what does huda think", { root }).evidence.map(
+      (item) => item.path,
+    );
+
+    expect(paths).toContain("people/kasha-huda-amer.md");
+  });
+
+  it("no longer recalls a note because a word is one of its tags", () => {
     const kernel = makeKernel();
     const root = vaultRoot();
     writeFileSync(
@@ -559,27 +590,8 @@ describe("recall from what the owner typed", () => {
     );
     indexVault(kernel, context, root, key());
 
-    const found = recallNamedIn(kernel.db, "tell me about my family", { root });
-
-    expect(found.evidence[0]?.path).toBe("people/mikaeel.md");
-    expect(found.evidence[0]?.quote).toBe("My younger brother.");
-  });
-
-  it("leaves tagged notes out when the message names a note, so a common word does not crowd it out", () => {
-    const kernel = makeKernel();
-    const root = vaultRoot();
-    writeFileSync(
-      join(root.path, "inbox/a-very-long-note-name-about-window-positions.md"),
-      "---\ntags: [alex]\n---\n\nChrome ignores the window position flag.\n",
-    );
-    indexVault(kernel, context, root, key());
-
-    const paths = recallNamedIn(kernel.db, "what do you know about alex", { root }).evidence.map(
-      (item) => item.path,
-    );
-
-    expect(paths).toContain("people/alex-kerr.md");
-    expect(paths).not.toContain("inbox/a-very-long-note-name-about-window-positions.md");
+    expect(recallNamedIn(kernel.db, "tell me about my family", { root }).evidence).toEqual([]);
+    expect(recallNamedIn(kernel.db, "any project news", { root }).evidence).toEqual([]);
   });
 
   it("carries no empty stub, and no note this thread was already given", () => {
@@ -617,19 +629,6 @@ describe("recall from what the owner typed", () => {
     ).toBeGreaterThan(0);
     // A slash command is Claude Code's, not a question for the Vault.
     expect(ask("/compact")).toEqual([]);
-  });
-
-  it("a note indexed before tags were kept learns them on the next reindex", () => {
-    const kernel = makeKernel();
-    const root = vaultRoot();
-    indexVault(kernel, context, root, key());
-    kernel.db.prepare("UPDATE vault_items SET tags = ''").run();
-
-    indexVault(kernel, context, root, key());
-
-    expect(recallNamedIn(kernel.db, "any project news", { root }).evidence[0]?.path).toBe(
-      "projects/jarvis-project.md",
-    );
   });
 
   it("finds nothing in small talk", () => {

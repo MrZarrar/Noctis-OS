@@ -152,11 +152,13 @@ export function recallFor(
 const MIN_TERM = 3;
 
 /**
- * Recall for a sentence, by the names written in it.
+ * Recall for a sentence, by the people and projects named in it.
  *
  * `recallFor` treats its query as one name, so a whole message — "what do you
  * know about tolga" — matches nothing. Every run of one to three words is
- * tried instead as a note's key or alias, the same vocabulary a wikilink uses.
+ * tried instead as the key or alias of a person or project note, the same
+ * vocabulary a wikilink uses. References, daily notes, inbox captures and tags
+ * are not matched: the memory brief and `vault_search` cover those.
  */
 export function recallNamedIn(
   db: NoctisDatabase,
@@ -187,29 +189,22 @@ export function recallNamedIn(
   const exact = "(e.key = t.value OR instr(e.keys_index, '|' || t.value || '|') > 0)";
   // A person is called by one of their names: "huda" for kasha-huda-amer.
   const named = `(${exact} OR (e.type = 'person' AND instr('-' || e.key || '-', '-' || t.value || '-') > 0))`;
+  // Only a person or a project written about in a note: the memory brief and the search tool
+  // carry everything else, so a topic word or a tag no longer pulls a note into every prompt.
   const entities = db
     .prepare(
-      `SELECT e.id, MAX(${named}) AS named FROM vault_entities e, json_each(?) t
-        WHERE (${named}
-               -- A word a note is tagged with: "my family" finds the family.
-               OR EXISTS (SELECT 1 FROM vault_items ti
-                           WHERE ti.id = e.item_id AND instr(ti.tags, '|' || t.value || '|') > 0))
+      `SELECT e.id FROM vault_entities e, json_each(?) t
+        WHERE e.type IN ('person', 'project') AND e.item_id IS NOT NULL AND ${named}
           ${options.includeSensitive === true ? "" : `AND ${VISIBLE_ENTITY}`}
         GROUP BY e.id
-        ORDER BY named DESC, (e.item_id IS NOT NULL) DESC, MAX(${exact}) DESC, length(e.key) DESC
+        ORDER BY MAX(${exact}) DESC, length(e.key) DESC
         LIMIT ?`,
     )
-    .all(JSON.stringify([...terms]), options.limit ?? DEFAULT_LIMIT) as Array<{
-    id: string;
-    named: number;
-  }>;
-  // A tag is a common word ("noctis", "video"): when the message names a note, the notes that
-  // only share a tag with it took the places the named ones needed.
-  const byName = entities.filter((entity) => entity.named === 1);
+    .all(JSON.stringify([...terms]), options.limit ?? DEFAULT_LIMIT) as Array<{ id: string }>;
 
   return recallOf(
     db,
-    (byName.length > 0 ? byName : entities).map((entity) => entity.id),
+    entities.map((entity) => entity.id),
     options,
   );
 }

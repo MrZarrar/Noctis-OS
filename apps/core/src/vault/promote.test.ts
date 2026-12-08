@@ -331,4 +331,13 @@ describe("the promoter's batch", () => {
     expect(prompt).toContain("noctis_propose_vault_revision");
     expect(prompt).toContain("--- inbox/a.md ---\nTolga moved to Istanbul.");
   });
+
+  it("tells the agent to link each capture into the person and project notes it concerns", () => {
+    const prompt = promoterPrompt([{ path: "inbox/a.md", hash: "h", text: "Tolga moved." }]);
+
+    expect(prompt).toMatch(/person and project notes it concerns/);
+    expect(prompt).toMatch(/facts block/);
+    expect(prompt).toContain("[[wikilinks]]");
+    expect(prompt).not.toContain("—");
+  });
 });
