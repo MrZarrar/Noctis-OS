@@ -52,8 +52,7 @@ export function startUpkeepTurn<T>(
 
   let threadId = (
     db.prepare(`SELECT value_json FROM runtime_kv WHERE key = ?`).get(threadKey(input.kind)) as
-      | { value_json: string }
-      | undefined
+      { value_json: string } | undefined
   )?.value_json;
   threadId = threadId === undefined ? undefined : (JSON.parse(threadId) as string);
 
@@ -127,16 +126,18 @@ export function readFinishedTurn(db: NoctisDatabase, turnId: string): FinishedTu
 export function settleUpkeepTurn(
   db: NoctisDatabase,
   turnId: string,
+  kind: string,
   finished: FinishedTurn | undefined = readFinishedTurn(db, turnId),
 ): { kind: string; pending: unknown; reply?: string } | undefined {
   const row = db.prepare(`SELECT value_json FROM runtime_kv WHERE key = ?`).get(turnKey(turnId)) as
-    | { value_json: string }
-    | undefined;
+    { value_json: string } | undefined;
   if (row === undefined || finished === undefined) return undefined;
   if (finished.status === "running" || finished.status === "queued") return undefined;
 
-  db.prepare(`DELETE FROM runtime_kv WHERE key = ?`).run(turnKey(turnId));
   const value = JSON.parse(row.value_json) as { kind: string; pending: unknown };
+  // Every completed turn is offered to each kind's settler; only its own may close it.
+  if (value.kind !== kind) return undefined;
+  db.prepare(`DELETE FROM runtime_kv WHERE key = ?`).run(turnKey(turnId));
   return {
     ...value,
     ...(finished.status === "completed" && finished.reply !== undefined

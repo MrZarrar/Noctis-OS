@@ -58,7 +58,7 @@ import { getObjective } from "../objectives/service.js";
 import type { VaultRoot } from "../vault/root.js";
 import type { PendingAsk } from "./asks.js";
 import { answerFromEvent, closePendingAsks, handleAsk } from "./asks.js";
-import { catalogue, defaultModelFor } from "./models.js";
+import { catalogue, defaultModelFor, pinnedModel } from "./models.js";
 import { applyProposal } from "./proposals.js";
 import { briefForPrompt, promptWithRecall, recallForPrompt } from "./recall-context.js";
 import { createChildThread, createNamedThread, getThread, threadFor } from "./threads.js";
@@ -315,7 +315,9 @@ function lastModel(db: NoctisDatabase, threadId: string): ModelRef | undefined {
     )
     .get(threadId) as { model_json: string } | undefined;
 
-  return row === undefined ? undefined : ModelRefSchema.parse(JSON.parse(row.model_json));
+  return row === undefined
+    ? undefined
+    : pinnedModel(ModelRefSchema.parse(JSON.parse(row.model_json)));
 }
 
 function messageBody(db: NoctisDatabase, messageId: string): string | undefined {

@@ -30,11 +30,12 @@ export const CORE_WORDS = 300;
 export const LIVING_WORDS = 500;
 
 const KIND = "brief";
-const INPUT_CAP = 40_000;
-const BRAIN_CHARS = 6_000;
-const STRUCTURED_BUDGET = 22_000;
+// A turn's text is capped at 20,000 characters, and the prompt's own instructions need about 1,500.
+const INPUT_CAP = 18_000;
+const BRAIN_CHARS = 4_000;
+const STRUCTURED_BUDGET = 9_000;
 const OPENING_CHARS = 450;
-const INBOX_CHARS = 2_000;
+const INBOX_CHARS = 1_200;
 const INBOX_DAYS = 30;
 const MIN_GAP_MS = 6 * 3_600_000;
 
@@ -284,7 +285,7 @@ export function settleBrief(
   finished?: FinishedTurn,
   nowMs: number = deps.kernel.clock.now(),
 ): { written: boolean; coreChanged: boolean } {
-  const settled = settleUpkeepTurn(deps.kernel.db, turnId, finished);
+  const settled = settleUpkeepTurn(deps.kernel.db, turnId, KIND, finished);
   if (
     settled === undefined ||
     settled.kind !== KIND ||

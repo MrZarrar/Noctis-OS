@@ -15,6 +15,7 @@ import {
 } from "./enrich.js";
 import { searchSetup } from "./search-fixture.js";
 import { searchVault } from "./search.js";
+import { settleUpkeepTurn } from "./upkeep.js";
 
 const context: CommandContext = {
   correlationId: "01941f29-7c00-7000-8000-0000000000ff",
@@ -186,6 +187,23 @@ describe("enrichNow", () => {
 
     expect(settleEnrichment(kernel.db, "turn-1", { status: "failed" })).toBe(0);
     expect(enrichNow(deps, context, "enrich-2")).toMatchObject({ ok: true, value: { notes: 2 } });
+  });
+
+  it("is not consumed when the brief settles the same turn first", () => {
+    const { kernel, root } = searchSetup(FILES);
+    const conversations = fakeConversations();
+    enrichNow(
+      { kernel, conversations: conversations.service, root, enabled: () => true },
+      context,
+      "enrich-1",
+    );
+    const finished = {
+      status: "completed",
+      reply: answerFor(["people/alex.md", "reference/claude-usage.md"]),
+    };
+    // server.ts asks the brief first for every completed turn.
+    expect(settleUpkeepTurn(kernel.db, "turn-1", "brief", finished)).toBeUndefined();
+    expect(settleEnrichment(kernel.db, "turn-1", finished)).toBe(2);
   });
 
   it("leaves a turn that is still running alone", () => {

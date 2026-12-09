@@ -56,6 +56,23 @@ export function catalogue(
   );
 }
 
+/**
+ * Turns saved before Claude's options were pinned name the CLI's moving aliases,
+ * which `judge()` no longer offers. A thread that carries its last turn's model
+ * forward would fail every turn with `model_not_offered`; this carries it over.
+ * ponytail: the alias map is fixed at the 5.5 family; update it with the pins.
+ */
+const CLAUDE_ALIASES: Readonly<Record<string, { model: string; label: string }>> = {
+  opus: { model: "claude-opus-5-5", label: "Claude Opus 5.5" },
+  sonnet: { model: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+  haiku: { model: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
+};
+
+export function pinnedModel(model: ModelRef): ModelRef {
+  const pinned = model.providerId === "claude" ? CLAUDE_ALIASES[model.model] : undefined;
+  return pinned === undefined ? model : { ...model, ...pinned };
+}
+
 export function defaultModelFor(db: NoctisDatabase, identityId: string): ModelRef | undefined {
   const row = db
     .prepare(`SELECT value_json FROM runtime_kv WHERE key = ?`)

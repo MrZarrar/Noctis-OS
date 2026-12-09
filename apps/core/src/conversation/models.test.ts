@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { openDatabase } from "../db/connection.js";
 import { migrate } from "../db/migrate.js";
 
-import { defaultModelFor } from "./models.js";
+import { defaultModelFor, pinnedModel } from "./models.js";
 
 const CARRY_OVER = readFileSync("apps/core/migrations/0025_pinned_claude_models.sql", "utf8");
 
@@ -61,4 +61,16 @@ it("leaves a default that already names a model alone", () => {
     label: "Claude Haiku 5.5",
   });
   db.close();
+});
+
+it("carries a thread's last turn on a retired Claude alias over to the pinned model", () => {
+  expect(pinnedModel({ providerId: "claude", model: "sonnet", label: "Claude Sonnet" })).toEqual({
+    providerId: "claude",
+    model: "claude-sonnet-5-5",
+    label: "Claude Sonnet 5.5",
+  });
+  expect(pinnedModel({ providerId: "claude", model: "opus" }).model).toBe("claude-opus-5-5");
+  expect(pinnedModel({ providerId: "claude", model: "haiku" }).model).toBe("claude-haiku-5-5");
+  const hermes = { providerId: "hermes" as const, model: "opus" };
+  expect(pinnedModel(hermes)).toBe(hermes);
 });

@@ -73,7 +73,11 @@ export function nextEnrichBatch(
     const raw = readFileSync(file);
     // The index is a little behind the disk after an edit; offer only what it saw.
     if (hashOf(raw) !== row.hash) continue;
-    const note = { path: row.path, hash: row.hash, text: raw.toString("utf8").slice(0, NOTE_CHARS) };
+    const note = {
+      path: row.path,
+      hash: row.hash,
+      text: raw.toString("utf8").slice(0, NOTE_CHARS),
+    };
     if (enrichPrompt([...notes, note]).length > PROMPT_BUDGET) break;
     notes.push(note);
   }
@@ -91,7 +95,7 @@ export function enrichPrompt(
 ): string {
   return [
     "Vault search upkeep. For each note below, write two things that help the owner find it later.",
-    "Reply with a JSON array and nothing else: [{ \"path\": string, \"summary\": string, \"phrasings\": string[] }].",
+    'Reply with a JSON array and nothing else: [{ "path": string, "summary": string, "phrasings": string[] }].',
     "- summary: one plain line, at most 160 characters, saying what the note is about.",
     "- phrasings: 3 to 8 other ways the owner might ask about it, using words the note itself does not use.",
     "Use each note's path exactly as given. Do not call tools and do not add commentary.",
@@ -162,8 +166,7 @@ export function applyEnrichment(
     ).run(item.path, hash, parsed.data.summary, JSON.stringify(parsed.data.phrasings), at);
 
     const row = db.prepare(`SELECT body FROM vault_fts WHERE item_id = ?`).get(item.id) as
-      | { body: string }
-      | undefined;
+      { body: string } | undefined;
     refreshSearchRow(db, item, row?.body ?? "");
     written += 1;
   }
@@ -219,7 +222,7 @@ export function settleEnrichment(
   turnId: string,
   finished?: FinishedTurn,
 ): number {
-  const settled = settleUpkeepTurn(db, turnId, finished);
+  const settled = settleUpkeepTurn(db, turnId, KIND, finished);
   if (settled === undefined || settled.kind !== KIND || settled.reply === undefined) return 0;
   return applyEnrichment(db, settled.reply, settled.pending as Offered[]);
 }

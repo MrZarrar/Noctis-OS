@@ -95,7 +95,7 @@ describe("briefInput", () => {
     expect(text).toContain("<<<NOTE tok inbox/2026-12-01-recent.md>>>");
   });
 
-  it("is capped at 40k characters and keeps the newest notes when it has to cut", () => {
+  it("fits a turn (20k characters, prompt included) and keeps the newest notes when it has to cut", () => {
     const pad = (n: number): string => String(n).padStart(2, "0");
     const fillers: TestVaultFile[] = Array.from({ length: 25 }, (_, i) => ({
       path: `inbox/filler-${pad(i)}.md`,
@@ -112,7 +112,8 @@ describe("briefInput", () => {
     });
     const text = briefInput(setup.kernel.db, setup.root, NOW, "tok");
 
-    expect(text.length).toBeLessThanOrEqual(40_000);
+    // SendConversationMessageCommandSchema caps a turn's text at 20,000 characters.
+    expect(briefPrompt(text, "tok").length).toBeLessThanOrEqual(20_000);
     expect(text).toContain("inbox/filler-24.md");
     expect(text).not.toContain("inbox/filler-00.md");
   });
