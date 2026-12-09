@@ -34,4 +34,28 @@ describe("the Dot connector panel", () => {
     expect(connected).toContain("2 active");
     expect(connected).toContain("Disconnect Dot");
   });
+
+  it("offers what Dot is pushed about as one checkbox each, ticked from the setting", () => {
+    const html = render({
+      enabled: true,
+      status: { addressSet: true, clients: 1, activeTokens: 1 },
+      onRevoke: () => undefined,
+      push: { value: ["needs_you", "finished_dot"], onSet: () => undefined },
+    });
+    expect(html).toContain("What Dot is pushed about");
+    expect(html.match(/type="checkbox"/g)).toHaveLength(5);
+    expect(html).toContain("Something needs me");
+    expect(html.match(/checked=""/g)).toHaveLength(2);
+    expect(html).toContain("noctis_updates");
+  });
+
+  it("shows no push choices while the connector is off", () => {
+    const html = render({
+      enabled: false,
+      status: { addressSet: true, clients: 0, activeTokens: 0 },
+      onRevoke: () => undefined,
+      push: { value: [], onSet: () => undefined },
+    });
+    expect(html).not.toContain("What Dot is pushed about");
+  });
 });

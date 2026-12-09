@@ -14,6 +14,8 @@ import {
 import type { ConversationService } from "../conversation/service.js";
 import { listMessages } from "../conversation/service.js";
 import { getThread, listConversations } from "../conversation/threads.js";
+import { registerDotEvents } from "./events.js";
+import type { createPusher, EventsDeps } from "./events.js";
 import { approvalThread, readFeed } from "./feed.js";
 import type { Kernel } from "../kernel.js";
 import type { RuntimeRootOption } from "../nodes/registry.js";
@@ -48,6 +50,8 @@ export interface DotDeps {
   folders(): RuntimeRootOption[];
   /** Models a connected PC offers. */
   models(): ModelRef[];
+  /** MCP Events (push), when set up. */
+  events?: { deps: EventsDeps; pusher: ReturnType<typeof createPusher> };
 }
 
 /** Dot never reads Jester: its work stays on the owner's machine. */
@@ -91,6 +95,10 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     actorType: "identity" as const,
     actorId: IDENTITY,
   });
+
+  if (deps.events !== undefined) {
+    registerDotEvents(server, deps.events.deps, deps.events.pusher, clientId);
+  }
 
   const pending = () =>
     listApprovals(db, 200).filter(

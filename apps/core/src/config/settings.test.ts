@@ -71,6 +71,21 @@ describe("a setting", () => {
     expect(readSetting(kernel.db, env, "sessionTtlHours")).toBe(48);
   });
 
+  it("pushes Dot about what needs the owner, failures and Dot's own sessions by default", () => {
+    const kernel = makeKernel();
+
+    expect(readSetting(kernel.db, {}, "dotPushKinds")).toEqual(["needs_you", "failed", "finished_dot"]);
+    expect(
+      readSetting(kernel.db, { NOCTIS_DOT_PUSH_KINDS: "failed, finished" }, "dotPushKinds"),
+    ).toEqual(["failed", "finished"]);
+    expect(
+      readSetting(kernel.db, { NOCTIS_DOT_PUSH_KINDS: "nonsense" }, "dotPushKinds"),
+    ).toEqual(["needs_you", "failed", "finished_dot"]);
+    expect(
+      listSettings(kernel.db, {}).find((view) => view.key === "dotPushKinds")?.choices,
+    ).toContain("finished_dot");
+  });
+
   it("ignores a bad environment value, and says so", () => {
     const kernel = makeKernel();
     const env = { NOCTIS_DIGEST_AT: "noon" };

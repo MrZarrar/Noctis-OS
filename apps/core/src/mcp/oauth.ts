@@ -459,6 +459,8 @@ export function revokeDotAccess(db: NoctisDatabase, now: number): { tokens: numb
   // An approval or code from before the disconnect must not turn into a token after it.
   db.prepare(`UPDATE mcp_oauth_codes SET used_at = ? WHERE used_at IS NULL`).run(iso(now));
   db.prepare(`DELETE FROM mcp_oauth_requests`).run();
+  // ChatGPT's event subscriptions go with its access.
+  db.prepare(`DELETE FROM dot_subscriptions`).run();
 
   return { tokens: revokeMcpTokens(db, "dot", undefined, now) };
 }

@@ -129,6 +129,28 @@ describe("How Noctis runs", () => {
     expect(markup).not.toContain("Count a visit after");
   });
 
+  it("leaves multi-choice settings to the panel that owns them", () => {
+    const markup = renderToStaticMarkup(
+      createElement(CoreSettingsView, {
+        settings: [
+          {
+            key: "dotPushKinds",
+            label: "What Dot is pushed about",
+            help: "",
+            kind: "multichoice",
+            value: ["needs_you"],
+            source: "default",
+          },
+        ],
+        startUp: [],
+        onSet: () => undefined,
+        onReset: () => undefined,
+      }),
+    );
+
+    expect(markup).not.toContain("What Dot is pushed about");
+  });
+
   it("lists the start-up settings read only, with secrets as set", () => {
     const markup = render();
 

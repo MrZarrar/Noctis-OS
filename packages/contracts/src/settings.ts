@@ -32,6 +32,9 @@ export const RemoteDesktopTargetsSettingSchema = z
     message: "host names must be unique",
   });
 
+/** What Dot may be pushed about. `finished_dot` is a finished session Dot started itself. */
+export const DOT_PUSH_KINDS = ["needs_you", "failed", "finished", "finished_dot", "task_done"] as const;
+
 export const SETTING_VALUE_SCHEMAS = {
   digestAt: SettingTimeSchema,
   promoterAt: SettingTimeSchema,
@@ -40,6 +43,10 @@ export const SETTING_VALUE_SCHEMAS = {
   vaultEnrich: z.boolean(),
   vaultBrief: z.boolean(),
   dotConnector: z.boolean(),
+  dotPushKinds: z
+    .array(z.enum(DOT_PUSH_KINDS))
+    .max(DOT_PUSH_KINDS.length)
+    .refine((kinds) => new Set(kinds).size === kinds.length, { message: "kinds must be unique" }),
   sessionTtlHours: z.int().min(1).max(8760),
   logLevel: z.enum(["debug", "info", "warn", "error"]),
   showAllPages: z.boolean(),

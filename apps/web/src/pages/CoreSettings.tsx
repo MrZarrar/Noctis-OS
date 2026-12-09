@@ -19,7 +19,7 @@ const SettingViewSchema = z.object({
   key: z.string(),
   label: z.string(),
   help: z.string(),
-  kind: z.enum(["time", "boolean", "integer", "choice", "list", "places"]),
+  kind: z.enum(["time", "boolean", "integer", "choice", "multichoice", "list", "places"]),
   automation: z.literal(true).optional(),
   choices: z.array(z.string()).optional(),
   value: z.unknown(),
@@ -127,6 +127,9 @@ export function Control({
           ))}
         </select>
       );
+    case "multichoice":
+      // Drawn under ChatGPT Dot, which owns its choices.
+      return <></>;
     case "places":
       return (
         <Places
@@ -319,7 +322,7 @@ export function CoreSettingsView({
         These take effect straight away. Reset goes back to the start-up value, or the default.
       </p>
       {settings
-        .filter((setting) => setting.automation !== true)
+        .filter((setting) => setting.automation !== true && setting.kind !== "multichoice")
         .map((setting) => (
           <SettingRow key={setting.key} setting={setting} onSet={onSet} onReset={onReset} />
         ))}
@@ -482,6 +485,13 @@ export function CoreSettings({ transport }: { transport: CoreTransport | undefin
           }
           status={configuration.dot}
           onRevoke={() => send("dot.revoke", {})}
+          push={{
+            value: z
+              .array(z.string())
+              .catch([])
+              .parse(configuration.settings.find((setting) => setting.key === "dotPushKinds")?.value),
+            onSet: (kinds) => onSet("dotPushKinds", kinds),
+          }}
         />
       )}
       <CoreSettingsView

@@ -4,7 +4,7 @@ import type {
   SettingKey,
   SettingValue,
 } from "@noctis/contracts";
-import { SETTING_KEYS, SETTING_VALUE_SCHEMAS } from "@noctis/contracts";
+import { DOT_PUSH_KINDS, SETTING_KEYS, SETTING_VALUE_SCHEMAS } from "@noctis/contracts";
 import type { Result } from "@noctis/domain";
 import { ok } from "@noctis/domain";
 
@@ -26,7 +26,7 @@ interface Entry {
   env: string;
   fromEnv: (raw: string) => unknown;
   fallback: unknown;
-  kind: "time" | "boolean" | "integer" | "choice" | "list" | "places";
+  kind: "time" | "boolean" | "integer" | "choice" | "multichoice" | "list" | "places";
   label: string;
   help: string;
   /** Shown in the Settings page's Automations section rather than How Noctis runs. */
@@ -89,6 +89,14 @@ const REGISTRY: Record<SettingKey, Entry> = {
     kind: "boolean",
     label: "Let ChatGPT's Dot connect to Noctis",
     help: "Opens Noctis's OAuth sign-in and the Dot tools on /mcp. Off, they answer 404. Reaching ChatGPT also needs the address published, which is your step: see docs/operations/DOT-SETUP.md.",
+  },
+  dotPushKinds: {
+    env: "NOCTIS_DOT_PUSH_KINDS",
+    fromEnv: (raw) => raw.split(",").map((kind) => kind.trim()),
+    fallback: ["needs_you", "failed", "finished_dot"],
+    kind: "multichoice",
+    label: "What Dot is pushed about",
+    help: "Dot gets a notification for these. Dot can always read everything with noctis_updates.",
   },
   sessionTtlHours: {
     env: "NOCTIS_SESSION_TTL_HOURS",
@@ -239,6 +247,7 @@ export function listSettings(db: NoctisDatabase, env: Env): SettingView[] {
       kind: entry.kind,
       ...(entry.automation === true ? { automation: true as const } : {}),
       ...(key === "logLevel" ? { choices: SETTING_VALUE_SCHEMAS.logLevel.options } : {}),
+      ...(key === "dotPushKinds" ? { choices: DOT_PUSH_KINDS } : {}),
       ...(startUp !== undefined && "ignored" in startUp ? { ignoredStartUp: startUp.ignored } : {}),
     };
 

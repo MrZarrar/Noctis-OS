@@ -49,6 +49,7 @@ import { digestLine, readDigest } from "./notify/digest.js";
 import { createNotifier } from "./notify/push.js";
 import { createMemoryTokens } from "./mcp/agent.js";
 import { registerDotTools } from "./mcp/dot-tools.js";
+import { createPusher } from "./mcp/events.js";
 import { recordFeed } from "./mcp/feed.js";
 import type { DotDeps } from "./mcp/dot-tools.js";
 import { createOAuth } from "./mcp/oauth.js";
@@ -396,8 +397,11 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
   // it the OAuth routes stay 404 whatever the setting says.
   const publicUrl = publicUrlFrom(env.NOCTIS_PUBLIC_URL);
   const dotEnabled = (): boolean => readSetting(db, env, "dotConnector");
+  const dotEvents = { kernel, pushKinds: () => readSetting(db, env, "dotPushKinds") };
+  const dotPusher = createPusher(dotEvents);
   const dotDeps: DotDeps = {
     kernel,
+    events: { deps: dotEvents, pusher: dotPusher },
     conversations: conversation,
     vaultRoot,
     vaultEnv: () => ({
@@ -408,9 +412,10 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
     folders: () => listRuntimeRoots(db, (nodeId) => dispatcher.isConnected(nodeId), clock.now()),
     models: () => catalogue(db, (nodeId) => dispatcher.isConnected(nodeId)),
   };
-  // The Dot feed: written from committed events, only while the connector is on.
+  // The Dot feed: written from committed events, only while the connector is on, and the
+  // items that are new are pushed to ChatGPT's subscriptions.
   kernel.broker.subscribe((events) => {
-    if (dotEnabled()) recordFeed(db, events, clock.now());
+    if (dotEnabled()) dotPusher.push(recordFeed(db, events, clock.now()));
   });
   const mcp: McpDeps = {
     kernel,
