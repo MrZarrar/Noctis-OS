@@ -16,8 +16,12 @@ import { listMessages } from "../conversation/service.js";
 import { getThread, listConversations } from "../conversation/threads.js";
 import type { Kernel } from "../kernel.js";
 import type { RuntimeRootOption } from "../nodes/registry.js";
-import { createReminder } from "../productivity/service.js";
-import { listReminders } from "../productivity/service.js";
+import {
+  createNote,
+  createReminder,
+  listNotes,
+  listReminders,
+} from "../productivity/service.js";
 import { createTask, listTasks } from "../productivity/tasks.js";
 import { captureToInbox, proposeRevision } from "../vault/promote.js";
 import type { VaultRoot } from "../vault/root.js";
@@ -26,7 +30,7 @@ import { readBrief } from "../vault/brief.js";
 /**
  * What ChatGPT's Dot may do through Noctis, on top of the vault tools. A fixed list:
  * no settings, no deletes, no spending, no posting. Free tools only read, save an inbox
- * note, make a reminder, or start and steer sessions the owner's own rules already
+ * note, make a reminder, to-do or Noctis note, or start and steer sessions the owner's own rules already
  * govern. The confirmed tools are marked destructive so ChatGPT itself puts them in
  * front of the owner before it calls them, and their descriptions say the owner has to
  * confirm aloud.
@@ -192,6 +196,25 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     () => text(listReminders(db, 50)),
   );
 
+  // To-dos are reminders without a trigger, as in the Productivity page.
+  server.registerTool(
+    "list_todos",
+    { description: "The owner's to-dos, newest first.", inputSchema: {}, annotations: READ },
+    () => text(listReminders(db, -1).filter((r) => r.trigger === null).slice(0, 50)),
+  );
+
+  server.registerTool(
+    "list_notes",
+    {
+      description:
+        "The owner's Noctis notes (the Notes page, not the vault), newest first. Pass query to search titles and text.",
+      inputSchema: { query: z.string().max(500).optional() },
+      annotations: READ,
+    },
+    ({ query }) =>
+      text(listNotes(db, 50, query).map((n) => ({ ...n, body: clip(n.body) }))),
+  );
+
   server.registerTool(
     "list_approvals",
     {
@@ -245,6 +268,50 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     },
     (args) => {
       const made = createReminder(kernel, identity(), {
+        idempotencyKey: randomUUID(),
+        identityId: IDENTITY,
+        ...args,
+      });
+
+      return made.ok ? text({ id: made.value.id }) : failure(`Not created: ${made.conflict.kind}.`);
+    },
+  );
+
+  server.registerTool(
+    "create_todo",
+    {
+      description: "Add a to-do for the owner: a task to remember with no date or time.",
+      inputSchema: {
+        text: z.string().trim().min(1).max(2000),
+        note: z.string().max(20_000).optional(),
+      },
+      annotations: FREE,
+    },
+    (args) => {
+      const made = createReminder(kernel, identity(), {
+        idempotencyKey: randomUUID(),
+        identityId: IDENTITY,
+        trigger: null,
+        ...args,
+      });
+
+      return made.ok ? text({ id: made.value.id }) : failure(`Not created: ${made.conflict.kind}.`);
+    },
+  );
+
+  server.registerTool(
+    "create_note",
+    {
+      description:
+        "Create a note in the owner's Noctis Notes page. For durable facts about the owner's life or work, use save_inbox_note instead.",
+      inputSchema: {
+        title: z.string().trim().min(1).max(200),
+        body: z.string().max(100_000),
+      },
+      annotations: FREE,
+    },
+    (args) => {
+      const made = createNote(kernel, identity(), {
         idempotencyKey: randomUUID(),
         identityId: IDENTITY,
         ...args,

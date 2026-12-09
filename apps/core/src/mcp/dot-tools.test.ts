@@ -139,10 +139,14 @@ describe("the Dot scope", () => {
         "read_thread",
         "list_tasks",
         "list_reminders",
+        "list_todos",
+        "list_notes",
         "list_approvals",
         "list_folders",
         "save_inbox_note",
         "create_reminder",
+        "create_todo",
+        "create_note",
         "start_session",
         "steer_session",
         "propose_task",
@@ -154,10 +158,19 @@ describe("the Dot scope", () => {
     for (const name of ["propose_task", "propose_vault_revision", "answer_approval"]) {
       expect(byName.get(name)).toMatchObject({ readOnlyHint: false, destructiveHint: true });
     }
-    for (const name of ["save_inbox_note", "create_reminder", "start_session", "steer_session"]) {
+    for (const name of [
+      "save_inbox_note",
+      "create_reminder",
+      "create_todo",
+      "create_note",
+      "start_session",
+      "steer_session",
+    ]) {
       expect(byName.get(name)).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     }
-    expect(byName.get("list_threads")).toMatchObject({ readOnlyHint: true });
+    for (const name of ["list_threads", "list_todos", "list_notes"]) {
+      expect(byName.get(name)).toMatchObject({ readOnlyHint: true });
+    }
   });
 
   it("refuses an agent token calling a dot tool", async () => {
@@ -379,5 +392,39 @@ describe("the Dot scope", () => {
     });
     expect(JSON.parse(text(revision))).toMatchObject({ status: "pending" });
     expect(readFileSync(join(t.root.path, "reference/note.md"), "utf8")).toContain("blue plan");
+  });
+
+  it("creates and lists to-dos and Noctis notes without asking, keeping to-dos apart from reminders", async () => {
+    const t = await setup();
+    const client = await t.connect("dot");
+    const todo = await client.callTool({
+      name: "create_todo",
+      arguments: { text: "renew passport" },
+    });
+    expect(todo.isError).not.toBe(true);
+    await client.callTool({
+      name: "create_reminder",
+      arguments: { text: "call mum", trigger: { kind: "at", at: "2030-01-01T10:00:00.000Z" } },
+    });
+    const todos = JSON.parse(
+      text(await client.callTool({ name: "list_todos", arguments: {} })),
+    ) as Array<{ text: string }>;
+    expect(todos.map((x) => x.text)).toEqual(["renew passport"]);
+
+    const note = await client.callTool({
+      name: "create_note",
+      arguments: { title: "Gift ideas", body: "A kettle for Mum." },
+    });
+    expect(note.isError).not.toBe(true);
+    await client.callTool({ name: "create_note", arguments: { title: "Other", body: "x" } });
+    const all = JSON.parse(text(await client.callTool({ name: "list_notes", arguments: {} }))) as unknown[];
+    expect(all).toHaveLength(2);
+    const found = JSON.parse(
+      text(await client.callTool({ name: "list_notes", arguments: { query: "kettle" } })),
+    ) as Array<{ title: string; body: string }>;
+    expect(found).toMatchObject([{ title: "Gift ideas", body: "A kettle for Mum." }]);
+    expect(
+      t.kernel.db.prepare(`SELECT json_extract(data_json,'$.identityId') AS i FROM notes LIMIT 1`).get(),
+    ).toEqual({ i: "vesper" });
   });
 });
