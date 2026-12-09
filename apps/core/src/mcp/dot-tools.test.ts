@@ -135,6 +135,7 @@ describe("the Dot scope", () => {
         "vault_read",
         "vault_neighbours",
         "noctis_status",
+        "noctis_updates",
         "list_threads",
         "read_thread",
         "list_tasks",
@@ -168,9 +169,32 @@ describe("the Dot scope", () => {
     ]) {
       expect(byName.get(name)).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     }
-    for (const name of ["list_threads", "list_todos", "list_notes"]) {
+    for (const name of ["list_threads", "list_todos", "list_notes", "noctis_updates"]) {
       expect(byName.get(name)).toMatchObject({ readOnlyHint: true });
     }
+  });
+
+  it("noctis_updates reads the feed per client and leaves seq out", async () => {
+    const t = await setup();
+    t.kernel.db
+      .prepare(
+        `INSERT INTO dot_feed (id, kind, source_id, title, body, created_at) VALUES ('i1', 'failed', 's1', 'Turn failed', 'boom', '2026-12-09T10:00:00.000Z')`,
+      )
+      .run();
+    const client = await t.connect("dot");
+    const first = JSON.parse(text(await client.callTool({ name: "noctis_updates", arguments: {} })));
+    expect(first.items).toEqual([
+      {
+        id: "i1",
+        kind: "failed",
+        title: "Turn failed",
+        body: "boom",
+        startedByDot: false,
+        createdAt: "2026-12-09T10:00:00.000Z",
+      },
+    ]);
+    const second = JSON.parse(text(await client.callTool({ name: "noctis_updates", arguments: {} })));
+    expect(second.items).toEqual([]);
   });
 
   it("refuses an agent token calling a dot tool", async () => {

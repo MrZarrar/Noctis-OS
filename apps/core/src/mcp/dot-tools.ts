@@ -14,6 +14,7 @@ import {
 import type { ConversationService } from "../conversation/service.js";
 import { listMessages } from "../conversation/service.js";
 import { getThread, listConversations } from "../conversation/threads.js";
+import { approvalThread, readFeed } from "./feed.js";
 import type { Kernel } from "../kernel.js";
 import type { RuntimeRootOption } from "../nodes/registry.js";
 import {
@@ -80,19 +81,6 @@ const ANSWERABLE_CLASSES: readonly string[] = [
   "external_write",
 ];
 
-/** The thread an approval was raised in, through the turn that held its job. */
-function approvalThread(db: Kernel["db"], approvalId: string): string | undefined {
-  return (
-    db
-      .prepare(
-        `SELECT t.thread_id AS thread_id
-           FROM approvals a JOIN identity_turns t ON t.node_job_id = a.node_job_id
-          WHERE a.id = ?`,
-      )
-      .get(approvalId) as { thread_id: string } | undefined
-  )?.thread_id;
-}
-
 export function registerDotTools(server: McpServer, deps: DotDeps, clientId: string): void {
   const { kernel } = deps;
   const { db } = kernel;
@@ -138,6 +126,24 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
         vaultConfigured: deps.vaultRoot !== undefined,
         memoryBriefUpdated: readBrief(deps.vaultRoot)?.generatedAt ?? null,
       }),
+  );
+
+  server.registerTool(
+    "noctis_updates",
+    {
+      description:
+        "What is new in Noctis for the owner: approvals and session questions waiting (always included until answered), failures, finished sessions and scheduled tasks. Newest first, at most 20. Call it at the start of every call and whenever the owner asks for updates, and tell them what needs them first. An item with options and a threadId from a session this connector started can be answered with answer_approval or steer_session.",
+      inputSchema: { since: z.string().datetime().optional() },
+      annotations: READ,
+    },
+    ({ since }) => {
+      const { items, omitted } = readFeed(db, clientId, since === undefined ? {} : { since });
+
+      return text({
+        items: items.map(({ seq: _seq, ...item }) => item),
+        ...(omitted > 0 ? { omitted } : {}),
+      });
+    },
   );
 
   server.registerTool(

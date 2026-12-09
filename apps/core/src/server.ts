@@ -49,6 +49,7 @@ import { digestLine, readDigest } from "./notify/digest.js";
 import { createNotifier } from "./notify/push.js";
 import { createMemoryTokens } from "./mcp/agent.js";
 import { registerDotTools } from "./mcp/dot-tools.js";
+import { recordFeed } from "./mcp/feed.js";
 import type { DotDeps } from "./mcp/dot-tools.js";
 import { createOAuth } from "./mcp/oauth.js";
 import type { McpDeps } from "./mcp/server.js";
@@ -407,6 +408,10 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
     folders: () => listRuntimeRoots(db, (nodeId) => dispatcher.isConnected(nodeId), clock.now()),
     models: () => catalogue(db, (nodeId) => dispatcher.isConnected(nodeId)),
   };
+  // The Dot feed: written from committed events, only while the connector is on.
+  kernel.broker.subscribe((events) => {
+    if (dotEnabled()) recordFeed(db, events, clock.now());
+  });
   const mcp: McpDeps = {
     kernel,
     ...(vaultRoot === undefined ? {} : { vaultRoot }),
