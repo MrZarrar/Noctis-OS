@@ -322,33 +322,27 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
     },
   });
   // The Vault promoter: off unless the owner sets "File the inbox nightly".
-  // One run a day; its key is the date, so a restart the same day cannot run it twice.
+  // One run a day per set time; a restart the same day cannot run it twice.
   const promoterTimer = createDailyTimer({
     clock,
     logger: logger.child({ job: "vault promoter" }),
     at: () => readSetting(db, env, "promoterAt"),
     run: () => {
+      // One run per day per set time: moving the time re-runs it, a restart does not.
+      const day = `${new Date(clock.now()).toISOString().slice(0, 10)}-${readSetting(db, env, "promoterAt") ?? ""}`;
       const outcome = promoteNow(
         { kernel, conversations: conversation, root: vaultRoot },
         { correlationId: kernel.ids.nextId(), actorType: "system", actorId: "promoter" },
-        `promoter-${new Date(clock.now()).toISOString().slice(0, 10)}`,
+        `promoter-${day}`,
       );
       logger.log(outcome.ok ? "info" : "warn", "vault promoter run", {
         ...(outcome.ok ? outcome.value : { conflict: outcome.conflict.kind }),
       });
-      const enriched = enrichNow(
-        enrichDeps,
-        upkeepContext(),
-        `enrich-${new Date(clock.now()).toISOString().slice(0, 10)}`,
-      );
+      const enriched = enrichNow(enrichDeps, upkeepContext(), `enrich-${day}`);
       if (enriched.ok && enriched.value.notes > 0) {
         logger.log("info", "vault enrichment run", enriched.value);
       }
-      const brief = briefNow(
-        briefDeps,
-        upkeepContext(),
-        `brief-${new Date(clock.now()).toISOString().slice(0, 10)}`,
-      );
+      const brief = briefNow(briefDeps, upkeepContext(), `brief-${day}`);
       if (brief.ok && brief.value.started) {
         logger.log("info", "vault memory brief run", {});
       }
