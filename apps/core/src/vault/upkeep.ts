@@ -45,7 +45,15 @@ function setKv(db: NoctisDatabase, key: string, value: unknown, at: string): voi
 export function startUpkeepTurn<T>(
   deps: UpkeepDeps,
   context: CommandContext,
-  input: { kind: string; title: string; prompt: string; idempotencyKey: string; pending: T },
+  input: {
+    kind: string;
+    title: string;
+    prompt: string;
+    idempotencyKey: string;
+    pending: T;
+    /** Defaults to the cheapest model; a job that needs judgement names its own. */
+    model?: ModelRef;
+  },
 ): Result<{ turnId: string }> {
   const { db } = deps.kernel;
   const at = new Date(deps.kernel.clock.now()).toISOString();
@@ -72,7 +80,7 @@ export function startUpkeepTurn<T>(
     identityId: "vesper",
     threadId,
     text: input.prompt,
-    model: UPKEEP_MODEL,
+    model: input.model ?? UPKEEP_MODEL,
     // The prompt carries the owner's notes, which may hold text from anywhere.
     toolless: true,
   });

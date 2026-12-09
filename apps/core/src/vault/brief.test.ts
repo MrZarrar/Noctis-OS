@@ -136,6 +136,14 @@ describe("briefPrompt", () => {
     expect(prompt).toContain("tok");
     expect(prompt).not.toContain("—");
   });
+
+  it("repeats the task after the notes, so a long input does not bury it", () => {
+    const prompt = briefPrompt("<<<NOTE tok a.md>>>\nhi\n<<<END tok>>>", "tok");
+    const after = prompt.slice(prompt.lastIndexOf("<<<END tok>>>"));
+
+    expect(after).toContain("## Core");
+    expect(after).toContain("## Living");
+  });
 });
 
 describe("applyBrief", () => {
@@ -257,7 +265,7 @@ describe("briefNow", () => {
     expect(conversations.sent).toHaveLength(0);
   });
 
-  it("sends one toolless cheap-model turn, then writes the brief when it settles", () => {
+  it("sends one toolless Sonnet turn, then writes the brief when it settles", () => {
     const setup = searchSetup(FILES);
     aged(setup);
     const conversations = fakeConversations();
@@ -268,7 +276,7 @@ describe("briefNow", () => {
     });
     expect(conversations.sent[0]).toMatchObject({
       toolless: true,
-      model: { providerId: "claude" },
+      model: { providerId: "claude", model: "claude-sonnet-5-5" },
     });
     expect(conversations.sent[0]?.text).not.toContain("secret zebra");
 
