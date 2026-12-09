@@ -59,7 +59,9 @@ export function VaultEdits({
               </>
             )}
           </div>
-          <p style={muted}>Source: {edit.source}</p>
+          <p style={muted}>
+            {edit.source === "dot" ? "Proposed by Dot" : `Source: ${edit.source}`}
+          </p>
           {edit.status === "applied" ? (
             <div>
               <ActionButton

@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 
-import { VaultNote, firstDrawnHit } from "./Vault.js";
+import { DotNotes, VaultNote, dotNodeIds, firstDrawnHit } from "./Vault.js";
 
 const nodes: VaultSphereNode[] = [
   { id: "agent", name: "Agent", type: "agent" },
@@ -57,4 +57,39 @@ it("turns a wikilink into a link to that note, and an unwritten one into plain w
   expect(markup).not.toMatch(/<button[^>]*>Nobody Yet<\/button>/);
   expect(markup).toContain("Nobody Yet");
   expect(markup.match(/<button[^>]*>Mira Tallow<\/button>/g)).toHaveLength(2);
+});
+
+it("marks a note Dot saved on the note view, and leaves others plain", () => {
+  const withSource = (source?: string): string =>
+    renderToStaticMarkup(
+      createElement(VaultNote, {
+        name: "Gift",
+        state: {
+          kind: "note",
+          path: "inbox/gift.md",
+          text: "A kettle.",
+          ...(source === undefined ? {} : { source }),
+        },
+      }),
+    );
+
+  expect(withSource("dot")).toContain("Added by Dot");
+  expect(withSource("noctis-vesper")).not.toContain("Added by Dot");
+  expect(withSource()).not.toContain("Added by Dot");
+});
+
+it("lists Dot's notes with the marker, and says so when there are none", () => {
+  const list = (items: Array<{ id: string; name: string }>): string =>
+    renderToStaticMarkup(createElement(DotNotes, { items, onOpen: () => undefined }));
+
+  const markup = list([{ id: "a", name: "Gift" }]);
+  expect(markup).toContain("Gift");
+  expect(markup).toContain("Added by Dot");
+  expect(list([])).toContain("Dot has not added any notes yet.");
+});
+
+it("finds the entities whose note Dot added", () => {
+  expect(
+    dotNodeIds([{ id: "a", source: "dot" }, { id: "b", source: "noctis-vesper" }, { id: "c" }]),
+  ).toEqual(new Set(["a"]));
 });

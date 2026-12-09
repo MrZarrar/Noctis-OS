@@ -76,3 +76,10 @@ it("limits the newest-first API list to 50 edits", () => {
   expect(markup).toContain("people/person-49.md");
   expect(markup).not.toContain("people/person-50.md");
 });
+
+it("labels a change Dot proposed as from Dot", () => {
+  const markup = render([{ ...fact, source: "dot", kind: "revision", status: "pending" }]);
+  expect(markup).toContain("Proposed by Dot");
+  expect(markup).not.toContain("Source: dot");
+  expect(render([fact])).toContain("Source: inbox/t.md");
+});

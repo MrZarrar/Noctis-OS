@@ -40,6 +40,8 @@ export const GraphSchema = z.object({
       type: z.enum(["capture", "project", "person", "reference", "daily", "agent", "note"]),
       itemId: z.string().nullable(),
       path: z.string().nullable(),
+      /** The note's frontmatter source, "dot" for notes Dot saved. */
+      source: z.string().optional(),
       x: z.number().nullable(),
       y: z.number().nullable(),
       z: z.number().nullable(),
@@ -79,13 +81,18 @@ export const RecallSchema = z.object({
   freshness: z.enum(["current", "stale", "unavailable", "unknown"]),
 });
 
-export const NoteSchema = z.object({ path: z.string(), title: z.string(), text: z.string() });
+export const NoteSchema = z.object({
+  path: z.string(),
+  title: z.string(),
+  text: z.string(),
+  source: z.string().optional(),
+});
 export const EditsSchema = z.object({ edits: z.array(VaultEditSchema) });
 
 /** The opened node's note: being read, read, or a name nobody has written a note for. */
 export type NoteState =
   | { kind: "reading" }
-  | { kind: "note"; path: string; text: string }
+  | { kind: "note"; path: string; text: string; source?: string }
   | { kind: "none" }
   | { kind: "failed" };
 
@@ -116,9 +123,53 @@ export function firstDrawnHit(
   );
 }
 
+/** The entities whose note Dot added, by frontmatter source. */
+export function dotNodeIds(
+  nodes: ReadonlyArray<{ id: string; source?: string | undefined }>,
+): Set<string> {
+  return new Set(nodes.filter((node) => node.source === "dot").map((node) => node.id));
+}
+
+/** A small label for notes Dot saved. */
+export function DotMark(): JSX.Element {
+  return (
+    <span style={{ fontSize: typography.scale.sm, color: typography.color.muted }}>
+      Added by Dot
+    </span>
+  );
+}
+
+/** The notes Dot added, shown while the Dot filter is on. */
+export function DotNotes({
+  items,
+  onOpen,
+}: {
+  items: ReadonlyArray<{ id: string; name: string }>;
+  onOpen: (id: string) => void;
+}): JSX.Element {
+  return (
+    <section aria-label="Notes added by Dot" style={{ ...glass, padding: spacing.lg, minWidth: 0 }}>
+      <h2 style={{ margin: 0, fontSize: typography.scale.md }}>Added by Dot</h2>
+      {items.length === 0 && (
+        <p style={{ margin: 0, color: typography.color.muted }}>Dot has not added any notes yet.</p>
+      )}
+      {items.map((item) => (
+        <div key={item.id} style={{ display: "flex", gap: spacing.sm, alignItems: "center" }}>
+          <button type="button" onClick={() => onOpen(item.id)} style={buttonStyle}>
+            {item.name}
+          </button>
+          <DotMark />
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element {
   const [status, setStatus] = useState<z.infer<typeof StatusSchema>>();
   const [nodes, setNodes] = useState<readonly VaultSphereNode[]>([]);
+  const [dotIds, setDotIds] = useState<ReadonlySet<string>>(new Set());
+  const [onlyDot, setOnlyDot] = useState(false);
   const [edges, setEdges] = useState<readonly VaultSphereEdge[]>([]);
   const [focus, setFocus] = useState<string | undefined>(focusId);
   const [query, setQuery] = useState("");
@@ -190,6 +241,7 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
             path: node.path,
           })),
         );
+        setDotIds(dotNodeIds(parsedGraph.data.nodes));
         setEdges(parsedGraph.data.edges);
         setTruncated(
           parsedGraph.data.truncated
@@ -228,7 +280,12 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
         if (!cancelled) {
           setNote(
             response.status === 200 && parsed.success
-              ? { kind: "note", path: parsed.data.path, text: parsed.data.text }
+              ? {
+                  kind: "note",
+                  path: parsed.data.path,
+                  text: parsed.data.text,
+                  ...(parsed.data.source === undefined ? {} : { source: parsed.data.source }),
+                }
               : { kind: response.status === 404 ? "none" : "failed" },
           );
         }
@@ -420,9 +477,24 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
         </p>
       )}
 
+      <label style={{ display: "flex", alignItems: "center", gap: spacing.sm, minHeight: 44 }}>
+        <input
+          type="checkbox"
+          checked={onlyDot}
+          onChange={(event) => {
+            setOnlyDot(event.target.checked);
+          }}
+        />
+        Only notes added by Dot
+      </label>
+
+      {onlyDot && (
+        <DotNotes items={nodes.filter((node) => dotIds.has(node.id))} onOpen={setFocus} />
+      )}
+
       <VaultSphere
-        nodes={nodes}
-        edges={edges}
+        nodes={onlyDot ? nodes.filter((node) => dotIds.has(node.id)) : nodes}
+        edges={onlyDot ? edges.filter((e) => dotIds.has(e.source) && dotIds.has(e.target)) : edges}
         {...(focus === undefined ? {} : { focusId: focus })}
         onFocus={setFocus}
       />
@@ -495,6 +567,12 @@ export function VaultNote({
         <>
           <p style={{ margin: `2px 0 ${String(spacing.sm)}px`, color: typography.color.muted }}>
             {state.path}
+            {state.source === "dot" && (
+              <>
+                {" · "}
+                <DotMark />
+              </>
+            )}
           </p>
           <div style={{ maxWidth: typography.measurePx, lineHeight: 1.55 }}>
             <Markdown
