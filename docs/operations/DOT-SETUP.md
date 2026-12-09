@@ -23,13 +23,19 @@ copy), so their `dist` folders are copied too.
 ```powershell
 $repo = 'C:\Users\mmush\Documents\Jarvis\Noctis-OS'
 $live = 'C:\Users\mmush\Documents\Noctis-cutover\20261125-101012\source'
-Stop-ScheduledTask -TaskName 'Noctis core'
 robocopy "$repo\packages\contracts\dist" "$live\packages\contracts\dist" /MIR
 robocopy "$repo\packages\domain\dist" "$live\packages\domain\dist" /MIR
 robocopy "$repo\apps\core\dist" "$live\apps\core\dist" /MIR
 robocopy "$repo\apps\core\migrations" "$live\apps\core\migrations" /MIR
 robocopy "$repo\apps\web\dist" "$live\apps\web\dist" /MIR
-Start-ScheduledTask -TaskName 'Noctis core'
+```
+
+Then restart the core. `Stop-ScheduledTask` ends only the launcher, and the old core keeps port 7718 for a few
+seconds, so a straight Stop then Start fails with the port in use and Noctis stays down. This stops the core
+process itself and waits for the port before starting:
+
+```powershell
+$c='C:\Users\mmush\Documents\Noctis-cutover\20261125-101012'; Stop-ScheduledTask 'Noctis core'; Stop-Process -Id ([int](Get-Content "$c\refresh-20261125-1706\active\core.pid")) -Force -ErrorAction SilentlyContinue; while (Get-NetTCPConnection -LocalPort 7718 -State Listen -ErrorAction SilentlyContinue) { Start-Sleep 1 }; Start-ScheduledTask 'Noctis core'; Start-Sleep 8; (Get-ScheduledTask 'Noctis core').State
 ```
 
 The live copy already holds the two packages the connector needs (`@modelcontextprotocol/sdk` 1.30.0 and
@@ -81,39 +87,31 @@ What the connector exposes, and what protects it:
   what it will allow. PKCE is required. Redirects are limited to chatgpt.com and chat.openai.com.
 - Disconnect Dot at any time with the Disconnect button in Settings under ChatGPT Dot.
 
-Use port 10000. Ports 443 and 8443 on this PC already carry other tailnet-only services, and Funnel publishes
-everything on a port, so publishing there would expose them too. Do not try the `svc:noctis` service name.
-
-The first command may print a `login.tailscale.com` link instead, because Funnel needs the `funnel` attribute for
-this PC in the tailnet policy. Open the link, approve it, and run the command again.
+Done on 2026-12-09. The connector is published on port 443 of `https://zarrarpc.tail9594ed.ts.net`. The old serve
+entry on 443 pointed at a dead port (7171) and was removed first. ChatGPT's servers could not reach port 10000, so do
+not use it. Port 8443 and the `noctis` service stay tailnet only.
 
 ```powershell
-tailscale funnel --bg --https=10000 --set-path=/mcp http://127.0.0.1:7718/mcp
-foreach ($p in '/authorize','/token','/register','/revoke','/oauth','/.well-known') { tailscale funnel --bg --https=10000 --set-path=$p "http://127.0.0.1:7718$p" }; tailscale funnel status
+foreach ($p in '/mcp','/authorize','/token','/register','/revoke','/oauth','/.well-known') { tailscale funnel --bg --https=443 --set-path=$p "http://127.0.0.1:7718$p" }; tailscale funnel status
 ```
 
-In the status, only `https://zarrarpc.tail9594ed.ts.net:10000` may say Funnel on, with only those seven paths. The
-443, 8443 and `noctis` entries must still say tailnet only. If not, run `tailscale funnel reset`.
+The first Funnel command may print a `login.tailscale.com` link, because Funnel needs the `funnel` attribute for this
+PC in the tailnet policy. Open it, approve, and run the command again.
 
-The core does not read Windows environment variables: its launcher `recover.cjs` builds a fixed set. Add the two
-addresses there (a backup is made first) and restart the core. `NOCTIS_TAILNET_URL` is the private address you open
-Noctis on; your sign-in cookie belongs to it, so the Approve step happens there and never on the public one. It is
-already in the launcher's allowed origins.
+The core does not read Windows environment variables: its launcher `recover.cjs` builds a fixed set. The two
+addresses were added there (backup `recover.cjs.bak`): `NOCTIS_PUBLIC_URL` is `https://zarrarpc.tail9594ed.ts.net`,
+and `NOCTIS_TAILNET_URL` is `https://noctis.tail9594ed.ts.net`, the private address where you sign in and press
+Approve. Restart the core with the race-safe command from step 1 after changing the launcher.
 
-```powershell
-$f='C:\Users\mmush\Documents\Noctis-cutover\20261125-101012\refresh-20261125-1706\receiver\recover.cjs'; Copy-Item $f "$f.bak"; (Get-Content $f -Raw).Replace("NOCTIS_LOG_LEVEL:'info'}","NOCTIS_LOG_LEVEL:'info',NOCTIS_PUBLIC_URL:'https://zarrarpc.tail9594ed.ts.net:10000',NOCTIS_TAILNET_URL:'https://noctis.tail9594ed.ts.net'}") | Set-Content $f -NoNewline; Stop-ScheduledTask 'Noctis core'; Start-ScheduledTask 'Noctis core'; Start-Sleep 5; (Get-ScheduledTask 'Noctis core').State
-```
-
-Then switch on **Let ChatGPT's Dot connect to Noctis** in Settings. Check from outside the tailnet (phone with wifi
-and Tailscale off): `https://zarrarpc.tail9594ed.ts.net:10000/.well-known/oauth-authorization-server` answers with
-JSON, and `https://zarrarpc.tail9594ed.ts.net:10000/` does not. To take the address down, run `tailscale funnel reset`.
-Whether ChatGPT accepts a URL with a port has not been tried.
+Check from outside the tailnet (phone with wifi and Tailscale off):
+`https://zarrarpc.tail9594ed.ts.net/.well-known/oauth-authorization-server` answers with JSON. To take the address
+down, run `tailscale funnel reset`.
 
 ## 5. Add the connector in ChatGPT
 
 In ChatGPT, open Settings, then Connectors, and add a custom connector.
 
-1. The URL is `https://zarrarpc.tail9594ed.ts.net:10000/mcp` (the address from step 4, plus `/mcp`).
+1. The URL is `https://zarrarpc.tail9594ed.ts.net/mcp` (the address from step 4, plus `/mcp`).
 2. Choose OAuth. ChatGPT registers itself and opens a Noctis page.
 3. The page on the public address has one button, Continue to Noctis. It opens the same request on your tailnet
    address, so use a browser on your tailnet (your PC or your phone with Tailscale on).
