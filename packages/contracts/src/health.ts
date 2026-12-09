@@ -10,6 +10,7 @@ import { IdempotencyKeySchema, UtcTimestampSchema, UuidSchema } from "./primitiv
  * turn a good report into "report unreadable". What Noctis reads is checked.
  */
 export const MAX_HEALTH_REPORT_BYTES = 4 * 1024 * 1024;
+export const HEALTH_REPORT_STALE_AFTER_MS = 8 * 24 * 3_600_000;
 
 const LocalTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/, "naive local time");
 const ClockTime = z.string().regex(/^\d{2}:\d{2}$/);

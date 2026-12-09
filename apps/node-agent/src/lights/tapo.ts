@@ -51,10 +51,11 @@ export class TapoClient {
     this.requestFetch = options.fetch;
   }
 
-  async state(): Promise<Omit<LightState, "name" | "kind">> {
+  async state(includeControls = false): Promise<Omit<LightState, "name" | "kind">> {
     const info = DeviceInfo.parse(await this.request({ method: "get_device_info" }));
     return {
       online: true,
+      ...(includeControls ? { controls: ["on", "brightness", "colorTempK", "colour"] } : {}),
       on: info.device_on,
       brightness: info.brightness,
       mode: info.color_temp === 0 ? "colour" : "white",
@@ -65,6 +66,8 @@ export class TapoClient {
   }
 
   async set(change: LightChange): Promise<void> {
+    if (change.mode === "white" && change.colorTempK === undefined)
+      throw new Error("This light needs a temperature to switch to white.");
     const params: Record<string, boolean | number> = {};
     if (change.on !== undefined) params.device_on = change.on;
     if (change.brightness !== undefined) params.brightness = change.brightness;

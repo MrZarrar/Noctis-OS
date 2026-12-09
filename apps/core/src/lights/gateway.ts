@@ -37,8 +37,12 @@ export class LightsUnavailable extends Error {
 }
 
 export interface LightsGateway {
-  status(context: CommandContext): Promise<LightsStatus>;
-  set(context: CommandContext, command: LightsSetCommand): Promise<LightsEvidence>;
+  status(context: CommandContext, audience?: "dot"): Promise<LightsStatus>;
+  set(
+    context: CommandContext,
+    command: LightsSetCommand,
+    audience?: "dot",
+  ): Promise<LightsEvidence>;
   allow(context: CommandContext, command: AllowLightsCommand): Result<{ id: string }>;
   disallow(context: CommandContext, command: AllowLightsCommand): Result<{ id: string }>;
   close(): void;
@@ -135,7 +139,7 @@ export function createLightsGateway(deps: {
   }
 
   return {
-    async status(context) {
+    async status(context, audience) {
       const nodeId = lightsNode(kernel.db, kernel.clock.now());
       if (nodeId === undefined) return { granted: false, nodeId: null, nodeOnline: false };
       if (!dispatcher.isConnected(nodeId)) return { granted: true, nodeId, nodeOnline: false };
@@ -144,7 +148,7 @@ export function createLightsGateway(deps: {
           granted: true,
           nodeId,
           nodeOnline: true,
-          lights: await ask(context, "lights.state", {}),
+          lights: await ask(context, "lights.state", audience === "dot" ? { dot: true } : {}),
         };
       } catch (error) {
         return {
@@ -156,12 +160,11 @@ export function createLightsGateway(deps: {
       }
     },
 
-    set(context, command) {
-      return ask(
-        context,
-        "lights.set",
-        "scene" in command ? { scene: command.scene } : { changes: command.changes },
-      );
+    set(context, command, audience) {
+      return ask(context, "lights.set", {
+        ...("scene" in command ? { scene: command.scene } : { changes: command.changes }),
+        ...(audience === "dot" ? { dot: true } : {}),
+      });
     },
 
     allow(context, command) {

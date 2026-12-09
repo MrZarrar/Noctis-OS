@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { healthReportFixture } from "@noctis/contracts";
 import { ok, serializePalaceEntry } from "@noctis/domain";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -11,6 +12,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { listPalaceEntries, readPalaceEntry, savePalaceEntry } from "../palace/service.js";
+import { storeHealthReport } from "../health/store.js";
 import { searchSetup } from "../vault/search-fixture.js";
 import { registerDotTools } from "./dot-tools.js";
 import type { DotDeps } from "./dot-tools.js";
@@ -31,13 +33,22 @@ afterEach(() => {
   servers = [];
 });
 
-async function setup(options: { dotEnabled?: boolean; vaultWrites?: boolean } = {}) {
+async function setup(
+  options: {
+    dotEnabled?: boolean;
+    vaultWrites?: boolean;
+    health?: DotDeps["health"];
+    lights?: DotDeps["lights"];
+  } = {},
+) {
   const fixture = searchSetup([
     { path: "reference/note.md", contents: "# Note\n\nWe settled on the blue plan.\n" },
   ]);
   const calls: Array<{ kind: string; command: Record<string, unknown> }> = [];
   const dotDeps: DotDeps = {
     kernel: fixture.kernel,
+    ...(options.health === undefined ? {} : { health: options.health }),
+    ...(options.lights === undefined ? {} : { lights: options.lights }),
     vaultRoot: fixture.root,
     vaultEnv: () => ({ NOCTIS_VAULT_ALLOW_WRITES: String(options.vaultWrites ?? true) }),
     isConnected: () => true,
@@ -96,6 +107,7 @@ async function setup(options: { dotEnabled?: boolean; vaultWrites?: boolean } = 
 
 const text = (result: unknown): string =>
   ((result as { content: Array<{ text: string }> }).content[0] as { text: string }).text;
+const json = <T = unknown>(result: unknown): T => JSON.parse(text(result)) as T;
 
 /** An approval raised in a turn of `thread`, optionally needing a typed phrase. */
 function approvalIn(
@@ -110,7 +122,7 @@ function approvalIn(
   const job = id.replace(/^0199a000/, "0199b000");
   db.prepare(
     `INSERT INTO identity_turns (id, thread_id, user_message_id, node_job_id, provider_id, model_json, status, items_json, started_at)
-     VALUES (?, ?, ?, ?, 'claude', '{}', 'running', '[]', '2026-12-08')`,
+     VALUES (?, ?, ?, ?, 'claude', '{"providerId":"claude","model":"sonnet"}', 'running', '[]', '2026-12-08')`,
   ).run(`turn-${id}`, thread, `msg-${id}`, job);
   db.prepare(
     `INSERT INTO approvals (id, actor_id, operation_class, capability, target_json, consequence_summary,
@@ -137,11 +149,23 @@ describe("the Dot scope", () => {
         "vault_neighbours",
         "noctis_status",
         "noctis_updates",
+        "latest_glucose",
+        "weekly_health_report",
+        "list_lights",
+        "set_lights",
         "list_threads",
         "read_thread",
         "list_tasks",
         "list_reminders",
         "list_todos",
+        "read_todo",
+        "claim_todo_assignment",
+        "complete_todo",
+        "reopen_todo",
+        "edit_todo",
+        "edit_reminder",
+        "reschedule_reminder",
+        "pause_reminder",
         "list_notes",
         "list_approvals",
         "list_folders",
@@ -155,13 +179,20 @@ describe("the Dot scope", () => {
         "create_note",
         "start_session",
         "steer_session",
+        "steer_existing_session",
+        "read_session",
         "propose_task",
         "propose_vault_revision",
         "answer_approval",
       ].sort(),
     );
     const byName = new Map(dot.map((tool) => [tool.name, tool.annotations]));
-    for (const name of ["propose_task", "propose_vault_revision", "answer_approval"]) {
+    for (const name of [
+      "propose_task",
+      "propose_vault_revision",
+      "answer_approval",
+      "steer_existing_session",
+    ]) {
       expect(byName.get(name)).toMatchObject({ readOnlyHint: false, destructiveHint: true });
     }
     for (const name of [
@@ -308,7 +339,7 @@ describe("the Dot scope", () => {
       )
       .run();
     const client = await t.connect("dot");
-    const first = JSON.parse(text(await client.callTool({ name: "noctis_updates", arguments: {} })));
+    const first = json<{ items: unknown[] }>(await client.callTool({ name: "noctis_updates", arguments: {} }));
     expect(first.items).toEqual([
       {
         id: "i1",
@@ -319,7 +350,7 @@ describe("the Dot scope", () => {
         createdAt: "2026-12-09T10:00:00.000Z",
       },
     ]);
-    const second = JSON.parse(text(await client.callTool({ name: "noctis_updates", arguments: {} })));
+    const second = json<{ items: unknown[] }>(await client.callTool({ name: "noctis_updates", arguments: {} }));
     expect(second.items).toEqual([]);
   });
 
@@ -329,6 +360,10 @@ describe("the Dot scope", () => {
     const result = await client.callTool({ name: "start_session", arguments: {} }).catch((e: unknown) => e);
     expect(JSON.stringify(result)).toMatch(/not found|unknown|-32602|isError/i);
     expect(t.calls).toEqual([]);
+    for (const name of ["latest_glucose", "weekly_health_report", "list_lights", "set_lights"]) {
+      const privateTool = await client.callTool({ name, arguments: {} }).catch((e: unknown) => e);
+      expect(JSON.stringify(privateTool)).toMatch(/not found|unknown|-32602/i);
+    }
   });
 
   it("starts a session as Dot, remembers the thread, and steers only its own", async () => {
@@ -576,5 +611,403 @@ describe("the Dot scope", () => {
     expect(
       t.kernel.db.prepare(`SELECT json_extract(data_json,'$.identityId') AS i FROM notes LIMIT 1`).get(),
     ).toEqual({ i: "vesper" });
+  });
+
+  it("edits, completes and reopens to-dos, and edits, pauses and reschedules reminders", async () => {
+    const t = await setup();
+    const client = await t.connect("dot");
+    const call = (name: string, args: Record<string, unknown>) =>
+      client.callTool({ name, arguments: args });
+    const todo = json<{ id: string }>(await call("create_todo", { text: "Clean the model rocket" }));
+    const trigger = { kind: "at", at: "2030-01-01T10:00:00.000Z" };
+    const reminder = json<{ id: string }>(await call("create_reminder", { text: "Water the test seedlings", trigger }));
+    const todoId = todo.id;
+    const reminderId = reminder.id;
+    for (const [name, args, expected] of [
+      [
+        "edit_todo",
+        { todoId, text: "Polish the model rocket" },
+        { text: "Polish the model rocket", status: "pending" },
+      ],
+      ["complete_todo", { todoId }, { status: "done" }],
+      [
+        "edit_todo",
+        { todoId, note: "Use the blue cloth." },
+        { note: "Use the blue cloth.", status: "done" },
+      ],
+      ["reopen_todo", { todoId }, { status: "pending" }],
+      [
+        "edit_reminder",
+        { reminderId, text: "Water the blue test seedlings" },
+        { trigger, status: "pending" },
+      ],
+      ["pause_reminder", { reminderId }, { status: "paused", trigger }],
+      [
+        "edit_reminder",
+        { reminderId, note: "Two sprays." },
+        { status: "paused", note: "Two sprays." },
+      ],
+      [
+        "reschedule_reminder",
+        { reminderId, trigger: { ...trigger, at: "2030-01-02T10:00:00.000Z" } },
+        { status: "pending", nextDueAt: "2030-01-02T10:00:00.000Z" },
+      ],
+    ] as const) {
+      const result = await call(name, args);
+      expect(result.isError, text(result)).not.toBe(true);
+      expect(JSON.parse(text(result))).toMatchObject(expected);
+    }
+    for (const [name, args] of [
+      ["complete_todo", { todoId: reminderId }],
+      ["pause_reminder", { reminderId: todoId }],
+      ["reschedule_reminder", { reminderId, trigger: null }],
+      ["edit_todo", { todoId, assignToJarvis: true }],
+      ["edit_reminder", { reminderId, trigger: null }],
+      ["delete_todo", { todoId }],
+      ["cancel_reminder", { reminderId }],
+      ["delete_reminder", { reminderId }],
+    ] as const) {
+      const result = await call(name, args).catch((error: unknown) => error);
+      expect(JSON.stringify(result)).toMatch(/isError.*true|not found|unknown|-32602/i);
+    }
+    expect(t.kernel.db.prepare("SELECT count(*) AS count FROM reminders").get()).toEqual({
+      count: 2,
+    });
+  });
+
+  it("binds a voice decision and approval readback to the identified owner session", async () => {
+    const t = await setup();
+    const client = await t.connect("dot");
+    const db = t.kernel.db;
+    db.exec("PRAGMA foreign_keys = OFF");
+    for (const [id, identity, kind] of [
+      [THREAD, "vesper", "named"],
+      [FOREIGN, "vesper", "named"],
+    ]) {
+      db.prepare(
+        `INSERT INTO identity_threads (id, identity_id, kind, title, created_at, updated_at, revision)
+        VALUES (?, ?, ?, 'Fictional greenhouse', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z', 0)`,
+      ).run(id!, identity!, kind!);
+    }
+    approvalIn(t, APPROVAL, THREAD, "require_confirmation", "local_reversible_edit");
+    approvalIn(t, FOREIGN_APPROVAL, FOREIGN, "require_confirmation", "local_reversible_edit");
+    const typed = "0199a000-0000-7000-8000-0000000000a3";
+    const inApp = "0199a000-0000-7000-8000-0000000000a4";
+    approvalIn(t, typed, THREAD, "require_typed_confirmation", "local_reversible_edit");
+    approvalIn(t, inApp, THREAD, "require_confirmation", "message_send");
+    db.prepare(
+      "UPDATE approvals SET consequence_detail = 'Replace blue with green in fixture.txt' WHERE id = ?",
+    ).run(APPROVAL);
+    const call = (name: string, args: Record<string, unknown>) =>
+      client.callTool({ name, arguments: args });
+    const questionTurnId = t.kernel.ids.nextId();
+    const questions = [
+      { question: "Which greenhouse mockup?", options: [{ label: "Green" }, { label: "Blue" }] },
+    ];
+    db.prepare(
+      `INSERT INTO identity_turns (id, thread_id, user_message_id, provider_id, model_json, status, items_json, started_at)
+      VALUES (?, ?, 'fixture-message', 'claude', '{"providerId":"claude","model":"sonnet"}', 'completed', ?, '2026-12-08T11:00:00.000Z')`,
+    ).run(
+      questionTurnId,
+      THREAD,
+      JSON.stringify([
+        {
+          itemId: "fixture-question",
+          kind: "tool_call",
+          status: "declined",
+          tool: "AskUserQuestion",
+          input: { questions },
+        },
+      ]),
+    );
+    expect(
+      (await call("steer_existing_session", { threadId: THREAD, message: "Use the green design" }))
+        .isError,
+    ).toBe(true);
+    expect(
+      (
+        await call("steer_existing_session", {
+          threadId: FOREIGN,
+          message: "Use the green design",
+          ownerAuthorized: true,
+          expectedTurnId: questionTurnId,
+        })
+      ).isError,
+    ).toBe(true);
+    expect(
+      (
+        await call("steer_existing_session", {
+          threadId: THREAD,
+          message: "Use the green design",
+          ownerAuthorized: true,
+          expectedTurnId: questionTurnId,
+        })
+      ).isError,
+    ).not.toBe(true);
+    expect(t.calls).toMatchObject([
+      {
+        kind: "message",
+        command: { threadId: THREAD, text: "Use the green design" },
+      },
+    ]);
+    const read = await call("read_session", { threadId: THREAD });
+    expect(read.isError, text(read)).not.toBe(true);
+    type Session = { approvals: Array<{ approvalId: string; readbackToken?: string }> };
+    const session = json<Session>(read);
+    expect(session).toMatchObject({ latestTurnId: questionTurnId, questions });
+    const { approvals } = session;
+    const eligible = approvals.find((a: { approvalId: string }) => a.approvalId === APPROVAL);
+    expect(eligible).toMatchObject({
+      summary: "run a thing",
+      detail: "Replace blue with green in fixture.txt",
+      options: ["approve", "decline"],
+    });
+    expect(typeof eligible?.readbackToken).toBe("string");
+    for (const id of [typed, inApp]) {
+      expect(approvals.find((a: { approvalId: string }) => a.approvalId === id)).toMatchObject({
+        answerIn: "Noctis",
+      });
+    }
+    const answer = {
+      threadId: THREAD,
+      approvalId: APPROVAL,
+      decision: "approve",
+      ownerConfirmed: true,
+      readbackToken: eligible?.readbackToken,
+    };
+    for (const args of [
+      { ...answer, readbackToken: undefined },
+      { ...answer, ownerConfirmed: undefined },
+      { ...answer, threadId: FOREIGN },
+      { ...answer, approvalId: FOREIGN_APPROVAL },
+      { ...answer, approvalId: typed },
+      { ...answer, approvalId: inApp },
+    ]) {
+      expect((await call("answer_approval", args)).isError).toBe(true);
+    }
+    expect(
+      db.prepare("SELECT confirmed_at FROM approvals WHERE confirmed_at IS NOT NULL").all(),
+    ).toEqual([]);
+    expect((await call("answer_approval", answer)).isError).not.toBe(true);
+    expect(db.prepare("SELECT id FROM approvals WHERE confirmed_at IS NOT NULL").all()).toEqual([
+      { id: APPROVAL },
+    ]);
+    const foreign = json<Session>(await call("read_session", { threadId: FOREIGN })).approvals[0];
+    expect(
+      (
+        await call("answer_approval", {
+          threadId: FOREIGN,
+          approvalId: FOREIGN_APPROVAL,
+          decision: "decline",
+          ownerConfirmed: true,
+          readbackToken: foreign?.readbackToken,
+        })
+      ).isError,
+    ).not.toBe(true);
+    expect(db.prepare("SELECT id FROM approvals WHERE declined_at IS NOT NULL").all()).toEqual([
+      { id: FOREIGN_APPROVAL },
+    ]);
+  });
+
+  it("reads fictional Health snapshots on demand and compares only a completed comparable period", async () => {
+    const fixture = {
+      ...healthReportFixture(),
+      period: { start: "2026-11-23T19:55:00", end: "2026-12-07T19:56:00", days: 14 },
+      data_through: "2026-12-07T19:55:00",
+      generated_at: "2026-12-07T20:03:12",
+    };
+    const glucose = {
+      state: "ok",
+      mmol: 6.2,
+      trend: "flat",
+      at: "2026-12-08T12:00:00.000Z",
+    } as const;
+    let reading: NonNullable<DotDeps["health"]>["glucose"] = () => glucose;
+    let report = fixture as unknown;
+    let enabled = false;
+    const t = await setup({
+      health: {
+        enabled: () => enabled,
+        glucose: () => reading(),
+        report: () => ({
+          granted: true,
+          report: { state: "ok", receivedAt: "2026-12-07T20:04:00.000Z", report },
+        }),
+      },
+    });
+    const client = await t.connect("dot");
+    const call = async (name: string) => json<{
+      comparison?: { changes?: Record<string, number> };
+      observations?: unknown;
+      reportSuggestions?: unknown;
+    }>(
+      await client.callTool({ name, arguments: { ownerRequested: true } }),
+    );
+    expect(await call("latest_glucose")).toMatchObject({ status: "unavailable" });
+    enabled = true;
+    expect(await call("latest_glucose")).toEqual({
+      status: "current",
+      value: glucose.mmol,
+      unit: "mmol/L",
+      sensorTimestamp: glucose.at,
+      trend: "flat",
+    });
+    reading = () => ({ ...glucose, state: "stale", trend: "unknown" });
+    expect(await call("latest_glucose")).toEqual({
+      status: "stale",
+      value: glucose.mmol,
+      unit: "mmol/L",
+      sensorTimestamp: glucose.at,
+    });
+    reading = () => ({ state: "error", reason: "fictional upstream detail" });
+    expect(await call("latest_glucose")).toEqual({ status: "unavailable" });
+    const currentReport = await call("weekly_health_report");
+    expect(currentReport).toMatchObject({
+      status: "current",
+      source: "glycolens",
+      period: fixture.period,
+      comparison: { status: "unavailable" },
+      metrics: { tir: fixture.stats.tir },
+    });
+    expect(Array.isArray(currentReport.observations)).toBe(true);
+    expect(Array.isArray(currentReport.reportSuggestions)).toBe(true);
+    const stored = (value: unknown, jobId: string) =>
+      storeHealthReport(
+        t.kernel.db,
+        {
+          body: JSON.stringify(value),
+          state: "ok",
+          jobId,
+          receivedAt: "2026-12-07T20:04:00.000Z",
+        },
+        true,
+      );
+    const earlier = {
+      ...fixture,
+      period: { start: "2026-11-09T19:55:00", end: "2026-11-23T19:55:00", days: 14 },
+      data_through: "2026-11-23T19:55:00",
+      generated_at: "2026-11-23T20:03:12",
+      stats: { ...fixture.stats, tir: 69.4, mean: null },
+    };
+    stored(earlier, "fixture-report-a");
+    stored(
+      {
+        ...fixture,
+        period: { ...fixture.period, start: "2026-11-16T19:55:00", end: "2026-11-30T19:55:00" },
+      },
+      "fixture-report-overlap",
+    );
+    stored(fixture, "fixture-report-b");
+    const withComparison = await call("weekly_health_report");
+    expect(withComparison).toMatchObject({
+      comparison: { status: "available", period: earlier.period, changes: { tir: 2 } },
+    });
+    expect(withComparison.comparison?.changes).not.toHaveProperty("mean");
+    expect(JSON.stringify(withComparison)).not.toMatch(/"points"|"traces"|"agp"|"evidence"/);
+    report = { ...fixture, stale_since: "2026-12-07T19:55:00" };
+    expect(await call("weekly_health_report")).toMatchObject({ status: "stale" });
+    report = { report: "unreadable" };
+    expect(await call("weekly_health_report")).toMatchObject({ status: "unavailable" });
+    const refused = await client.callTool({ name: "latest_glucose", arguments: {} });
+    expect(refused.isError).toBe(true);
+  });
+
+  it("uses only explicitly allowed fictional light targets and reports unsupported and failed changes", async () => {
+    const desk = {
+      name: "Model lab desk",
+      kind: "tuya" as const,
+      online: true,
+      on: false,
+      room: "Model lab",
+      controls: ["on", "brightness", "whiteMode", "colorTempK", "colour"] as const,
+    };
+    const shelf = {
+      name: "Model lab shelf",
+      kind: "tapo" as const,
+      online: true,
+      on: false,
+      room: "Model lab",
+      controls: ["on", "brightness"] as const,
+    };
+    const inventory = {
+      lights: [
+        { ...desk, controls: [...desk.controls] },
+        { ...shelf, controls: [...shelf.controls] },
+      ],
+      scenes: ["fictional-demo"],
+    };
+    let online = true;
+    const sent: unknown[] = [];
+    const t = await setup({
+      lights: {
+      status: () => Promise.resolve(online
+          ? { granted: true, nodeOnline: true, nodeId: NODE, lights: inventory }
+          : { granted: true, nodeOnline: false, nodeId: NODE }),
+      set: (_context, command, audience) => {
+          sent.push({ command, audience });
+        return Promise.resolve({
+            ...inventory,
+            lights: [{ ...inventory.lights[0]!, on: true }, inventory.lights[1]!],
+            verification: [
+              { light: desk.name, verified: true },
+              { light: shelf.name, verified: false, reason: "Fictional device refused." },
+            ],
+        });
+        },
+      },
+    });
+    const client = await t.connect("dot");
+    const call = (name: string, args: Record<string, unknown>) =>
+      client.callTool({ name, arguments: args });
+    const list = json(await call("list_lights", { ownerRequested: true }));
+    expect(list).toMatchObject({
+      rooms: [{ name: "Model lab", lights: [desk.name, shelf.name] }],
+      scenes: ["fictional-demo"],
+    });
+    for (const args of [
+      { target: { kind: "light", name: "Model" }, change: { on: true }, ownerAuthorized: true },
+      {
+        target: { kind: "room", name: "Model lab" },
+        change: { hue: 60, saturation: 80 },
+        ownerAuthorized: true,
+      },
+      { target: { kind: "room", name: "Model lab" }, change: { on: true } },
+    ])
+      expect((await call("set_lights", args)).isError).toBe(true);
+    expect(sent).toEqual([]);
+    const changed = json(
+      await call("set_lights", {
+          target: { kind: "room", name: "Model lab" },
+          change: { on: true },
+          ownerAuthorized: true,
+      }),
+    );
+    expect(changed).toMatchObject({
+      status: "partial",
+      verification: [
+        { light: desk.name, verified: true },
+        { light: shelf.name, verified: false },
+      ],
+    });
+    expect(sent).toMatchObject([
+      {
+        audience: "dot",
+        command: {
+          changes: [
+            { light: desk.name, on: true },
+            { light: shelf.name, on: true },
+          ],
+        },
+      },
+    ]);
+    online = false;
+    const failed = await call("set_lights", {
+      target: { kind: "light", name: desk.name },
+      change: { on: true },
+      ownerAuthorized: true,
+    });
+    expect(failed.isError).toBe(true);
+    expect(text(failed)).toContain("offline");
+    expect(sent).toHaveLength(1);
   });
 });

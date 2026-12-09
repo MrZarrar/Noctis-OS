@@ -11,8 +11,11 @@ import { SchemaVersionSchema, UtcTimestampSchema, UuidSchema } from "./primitive
 export const EVENT_NAMES = [
   "reminder.created.v1",
   "reminder.updated.v1",
+  "reminder.jarvis_assigned.v1",
   "reminder.due.v1",
   "reminder.done.v1",
+  "reminder.reopened.v1",
+  "reminder.paused.v1",
   "reminder.snoozed.v1",
   "reminder.deleted.v1",
   "note.created.v1",

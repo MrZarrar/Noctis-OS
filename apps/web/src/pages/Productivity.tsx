@@ -69,6 +69,7 @@ interface Draft {
   title: string;
   body: string;
   trigger: Trigger;
+  assignToJarvis: boolean;
   name: string;
   prompt: string;
   identityId: "vesper" | "jester";
@@ -83,6 +84,7 @@ const blank = (): Draft => ({
   title: "",
   body: "",
   trigger: null,
+  assignToJarvis: false,
   name: "",
   prompt: "",
   identityId: "vesper",
@@ -469,7 +471,13 @@ function ProductivityContent({
     focused.current = true;
     if ("model" in record) setDraft(taskDraft(record, models, roots));
     else if ("text" in record)
-      setDraft({ ...blank(), ...record, identityId: "vesper", note: record.note ?? "" });
+      setDraft({
+        ...blank(),
+        ...record,
+        identityId: "vesper",
+        note: record.note ?? "",
+        assignToJarvis: record.jarvisAssignmentId !== undefined,
+      });
     else setDraft({ ...blank(), ...record, identityId: "vesper" });
   }, [focusId, tasks, notes, reminders, models, roots]);
   const endpoint = kind === "todos" ? "reminders" : kind;
@@ -570,6 +578,7 @@ function ProductivityContent({
               text: draft.text,
               note: draft.note,
               trigger: kind === "todos" ? null : draft.trigger,
+              ...(kind === "todos" ? { assignToJarvis: draft.assignToJarvis } : {}),
             },
             true,
           );
@@ -705,6 +714,16 @@ function ProductivityContent({
               onChange={(e) => update({ note: e.target.value })}
             />
           </label>
+          {kind === "todos" && (
+            <label style={row}>
+              <input
+                type="checkbox"
+                checked={draft.assignToJarvis}
+                onChange={(e) => update({ assignToJarvis: e.target.checked })}
+              />
+              Assign to Jarvis
+            </label>
+          )}
         </>
       )}
       {(kind === "reminders" || kind === "tasks") && (
@@ -997,9 +1016,11 @@ function ProductivityContent({
                             </span>
                             {dueLabel === "snoozed"
                               ? "Snoozed"
-                              : dueLabel === "done"
-                                ? "Done"
-                                : dueLabel}
+                              : dueLabel === "paused"
+                                ? "Paused"
+                                : dueLabel === "done"
+                                  ? "Done"
+                                  : dueLabel}
                           </strong>
                           {dueAt && !r.snoozedUntilPcId && r.status !== "done" && (
                             <time
@@ -1060,6 +1081,27 @@ function ProductivityContent({
                           · {r.identityId ?? "You"}
                         </small>
                         <div style={row}>
+                          {kind === "todos" && r.status === "pending" && (
+                            <label style={row}>
+                              <input
+                                type="checkbox"
+                                aria-label={`Assign to Jarvis: ${r.text}`}
+                                disabled={busy || draft.id === r.id}
+                                checked={r.jarvisAssignmentId !== undefined}
+                                onChange={(e) =>
+                                  void command("reminder.update", {
+                                    id: r.id,
+                                    expectedRevision: r.revision,
+                                    text: r.text,
+                                    note: r.note,
+                                    trigger: null,
+                                    assignToJarvis: e.target.checked,
+                                  })
+                                }
+                              />
+                              Assign to Jarvis
+                            </label>
+                          )}
                           {r.status !== "done" && (
                             <>
                               <button
@@ -1074,7 +1116,7 @@ function ProductivityContent({
                               >
                                 Done
                               </button>
-                              {kind !== "todos" && (
+                              {kind !== "todos" && r.status !== "paused" && (
                                 <>
                                   {" "}
                                   <button
@@ -1120,6 +1162,7 @@ function ProductivityContent({
                                 ...r,
                                 identityId: "vesper",
                                 note: r.note ?? "",
+                                assignToJarvis: r.jarvisAssignmentId !== undefined,
                               })
                             }
                           >

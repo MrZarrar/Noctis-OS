@@ -1,6 +1,7 @@
 import type { OrchestrationEvent } from "@noctis/contracts";
 
 import type { NoctisDatabase } from "../db/connection.js";
+import { getActiveTodoAssignment } from "../productivity/service.js";
 
 /**
  * What Dot is told about Noctis: one feed of short items, written from committed events and
@@ -8,14 +9,15 @@ import type { NoctisDatabase } from "../db/connection.js";
  * push limit is a lock screen, and nothing from a sensitive note is ever copied in.
  */
 
-export type FeedKind = "needs_you" | "failed" | "finished" | "task_done";
 export const FEED_KINDS = ["needs_you", "failed", "finished", "task_done"] as const;
+export type FeedKind = (typeof FEED_KINDS)[number] | "todo_assigned";
 
 export interface FeedItem {
   seq: number;
   id: string;
   kind: FeedKind;
   threadId?: string;
+  todoId?: string;
   title: string;
   body: string;
   options?: string[];
@@ -66,7 +68,7 @@ function threadTitle(db: NoctisDatabase, threadId: string): string | undefined {
 }
 
 type Draft = Pick<FeedItem, "kind" | "title" | "body"> &
-  Partial<Pick<FeedItem, "threadId" | "options">> & { sourceId: string };
+  Partial<Pick<FeedItem, "threadId" | "todoId" | "options">> & { sourceId: string };
 
 function draftFor(db: NoctisDatabase, event: OrchestrationEvent): Draft | undefined {
   const payload = rec(event.payload);
@@ -74,6 +76,16 @@ function draftFor(db: NoctisDatabase, event: OrchestrationEvent): Draft | undefi
   const thread = threadId === undefined ? {} : { threadId };
 
   switch (event.type) {
+    case "reminder.jarvis_assigned.v1": {
+      if (getActiveTodoAssignment(db, event.streamId, event.id) === undefined) return undefined;
+      return {
+        kind: "todo_assigned",
+        sourceId: event.id,
+        todoId: event.streamId,
+        title: "To-do assigned to Jarvis",
+        body: "Read the to-do and claim its current assignment before starting.",
+      };
+    }
     case "authority.decision_recorded.v1": {
       if (
         payload.outcome !== "require_confirmation" &&
@@ -162,6 +174,7 @@ interface Row {
   id: string;
   kind: FeedKind;
   thread_id: string | null;
+  todo_id: string | null;
   title: string;
   body: string;
   options_json: string | null;
@@ -175,6 +188,7 @@ const toItem = (row: Row): FeedItem => ({
   id: row.id,
   kind: row.kind,
   ...(row.thread_id === null ? {} : { threadId: row.thread_id }),
+  ...(row.todo_id === null ? {} : { todoId: row.todo_id }),
   title: row.title,
   body: row.body,
   ...(row.options_json === null ? {} : { options: JSON.parse(row.options_json) as string[] }),
@@ -206,14 +220,15 @@ export function recordFeed(
     const result = db
       .prepare(
         `INSERT OR IGNORE INTO dot_feed
-           (id, kind, source_id, thread_id, title, body, options_json, started_by_dot, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, kind, source_id, thread_id, todo_id, title, body, options_json, started_by_dot, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         event.id,
         draft.kind,
         draft.sourceId,
         draft.threadId ?? null,
+        draft.todoId ?? null,
         draft.title,
         draft.body,
         draft.options === undefined ? null : JSON.stringify(draft.options),
@@ -232,10 +247,8 @@ export function recordFeed(
 }
 
 /**
- * Unresolved `needs_you` items plus everything newer than `since` (an ISO time) or, without
- * it, than this client's last read; newest first, at most 20. The needs_you items go first
- * when the cap bites, and `omitted` says how many items did not fit. The cursor moves to the
- * newest item either way.
+ * Pending approvals and active, unclaimed assignments stay visible across reads.
+ * Other items use the time or client cursor. The cap prioritizes approvals, then assignments.
  */
 export function readFeed(
   db: NoctisDatabase,
@@ -245,29 +258,26 @@ export function readFeed(
   const cursor =
     (
       db.prepare(`SELECT last_seq FROM dot_feed_cursors WHERE client_id = ?`).get(clientId) as
-        | { last_seq: number }
-        | undefined
+        { last_seq: number } | undefined
     )?.last_seq ?? 0;
-  const rows = (
-    options.since === undefined
-      ? db
-          .prepare(
-            `SELECT * FROM dot_feed
-              WHERE seq > ? OR (kind = 'needs_you' AND resolved_at IS NULL)
-              ORDER BY seq DESC`,
-          )
-          .all(cursor)
-      : db
-          .prepare(
-            `SELECT * FROM dot_feed
-              WHERE created_at > ? OR (kind = 'needs_you' AND resolved_at IS NULL)
-              ORDER BY seq DESC`,
-          )
-          .all(options.since)
-  ) as unknown as Row[];
-  const open = rows.filter((row) => row.kind === "needs_you" && row.resolved_at === null);
-  const rest = rows.filter((row) => !open.includes(row));
-  const kept = [...open.slice(0, CAP), ...rest.slice(0, Math.max(0, CAP - open.length))];
+  const recent = options.since === undefined ? "f.seq > ?" : "f.created_at > ?";
+  const rows = db
+    .prepare(
+      `SELECT f.* FROM dot_feed f
+       WHERE (f.kind != 'todo_assigned' AND (${recent} OR (f.kind = 'needs_you' AND f.resolved_at IS NULL)))
+          OR (f.kind = 'todo_assigned' AND f.resolved_at IS NULL AND EXISTS (
+                SELECT 1 FROM reminders r WHERE r.id = f.todo_id
+                  AND json_extract(r.data_json, '$.jarvisAssignmentId') = f.id
+                  AND json_extract(r.data_json, '$.status') = 'pending'
+                  AND json_type(r.data_json, '$.trigger') = 'null'
+             ))
+       ORDER BY CASE
+         WHEN f.kind = 'needs_you' AND f.resolved_at IS NULL THEN 0
+         WHEN f.kind = 'todo_assigned' THEN 1
+         ELSE 2 END, f.seq DESC`,
+    )
+    .all(options.since ?? cursor) as unknown as Row[];
+  const kept = rows.slice(0, CAP);
 
   kept.sort((a, b) => b.seq - a.seq);
 

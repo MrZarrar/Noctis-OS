@@ -1,47 +1,10 @@
-import type { RuntimeItem } from "@noctis/contracts";
+import type { AgentQuestion } from "@noctis/contracts";
+export { openQuestions, questionsOf, QuestionsSchema } from "@noctis/contracts";
+export type { AgentQuestion } from "@noctis/contracts";
 import { identityAccent, material, spacing, typography } from "@noctis/ui";
 import { useState } from "react";
-import { z } from "zod";
 
 import { buttonStyle, glass } from "../layout/Page.js";
-
-/** Claude Code's AskUserQuestion input. Not ours, so only what is shown is read. */
-export const QuestionsSchema = z.object({
-  questions: z
-    .array(
-      z.object({
-        question: z.string(),
-        header: z.string().optional(),
-        multiSelect: z.boolean().optional(),
-        options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
-      }),
-    )
-    .min(1),
-});
-
-export type AgentQuestion = z.infer<typeof QuestionsSchema>["questions"][number];
-
-export function questionsOf(item: RuntimeItem): AgentQuestion[] | undefined {
-  if (item.kind !== "tool_call" || item.tool !== "AskUserQuestion") {
-    return undefined;
-  }
-
-  const parsed = QuestionsSchema.safeParse(item.input);
-
-  return parsed.success ? parsed.data.questions : undefined;
-}
-
-/**
- * What the agent stopped to ask. Anything said since makes a newer turn, so
- * only the latest one can still be waiting on an answer.
- */
-export function openQuestions(
-  turns: readonly { status: string; items: readonly RuntimeItem[] }[],
-): AgentQuestion[] {
-  const turn = turns.at(-1);
-  if (turn === undefined || turn.status === "queued" || turn.status === "running") return [];
-  return turn.items.flatMap((item) => questionsOf(item) ?? []);
-}
 
 /** One line per answered question, so the agent can tell which pick answers which. */
 export function answerText(questions: readonly AgentQuestion[], picks: string[][]): string {

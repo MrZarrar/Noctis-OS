@@ -5,9 +5,11 @@ import type { Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { searchSetup } from "../vault/search-fixture.js";
+import { createReminder, updateReminder } from "../productivity/service.js";
 import { revokeDotAccess } from "./oauth.js";
 import { registerDotTools } from "./dot-tools.js";
 import type { DotDeps } from "./dot-tools.js";
+import { recordFeed } from "./feed.js";
 import type { FeedItem } from "./feed.js";
 import { createPusher } from "./events.js";
 import type { PushKind } from "./events.js";
@@ -29,6 +31,10 @@ interface Call {
   headers: Record<string, string>;
   body: string;
 }
+const hookBody = (body: string): { challenge?: string } =>
+  JSON.parse(body) as { challenge?: string };
+const assignmentBody = (call: Call): { eventId: string; data: { todoId: string } } =>
+  JSON.parse(call.body) as { eventId: string; data: { todoId: string } };
 
 async function setup(
   options: {
@@ -50,7 +56,7 @@ async function setup(
         : new Response("", { status: 200 });
     });
   const fakeFetch = (async (url: string, init: RequestInit) => {
-    const call = { url, headers: init.headers as Record<string, string>, body: String(init.body) };
+    const call = { url, headers: init.headers as Record<string, string>, body: typeof init.body === "string" ? init.body : "" };
     calls.push(call);
     active += 1;
     overlap = Math.max(overlap, active);
@@ -73,7 +79,13 @@ async function setup(
     pushKinds: () => options.kinds ?? (["needs_you", "failed", "finished_dot"] as PushKind[]),
   };
   const pusher = createPusher(events);
-  const dotDeps = { kernel: fixture.kernel, events: { deps: events, pusher } } as unknown as DotDeps;
+  fixture.kernel.broker.subscribe((committed) => {
+    pusher.push(recordFeed(fixture.kernel.db, committed, fixture.kernel.clock.now()));
+  });
+  const dotDeps = {
+    kernel: fixture.kernel,
+    events: { deps: events, pusher },
+  } as unknown as DotDeps;
   const deps: McpDeps = {
     kernel: fixture.kernel,
     dotEnabled: () => true,
@@ -136,7 +148,7 @@ describe("MCP Events on the Dot server", () => {
 
     const listed = await t.rpc("events/list");
     const events = listed.result?.events as Array<Record<string, unknown>>;
-    expect(events).toHaveLength(1);
+    expect(events.map((event) => event.name)).toEqual(["noctis.update", "noctis.todo_assigned"]);
     expect(events[0]).toMatchObject({ name: "noctis.update", delivery: ["webhook"] });
     expect(JSON.stringify(events[0]?.inputSchema)).toContain("kinds");
   });
@@ -203,6 +215,139 @@ describe("MCP Events on the Dot server", () => {
   });
 });
 
+function assignmentSubscription(t: Awaited<ReturnType<typeof setup>>) {
+  return t.rpc("events/subscribe", {
+    name: "noctis.todo_assigned",
+    delivery: { mode: "webhook", url: URL_OK, secret: SECRET },
+  });
+}
+
+async function tool(t: Awaited<ReturnType<typeof setup>>, name: string, args = {}) {
+  const response = await t.rpc("tools/call", { name, arguments: args });
+  expect(response.error).toBeUndefined();
+  const result = response.result as { isError?: boolean; content: Array<{ text: string }> };
+  expect(result.isError).not.toBe(true);
+  return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+}
+
+describe("to-dos assigned to Jarvis", () => {
+  const owner = {
+    actorId: "fixture-owner",
+    actorType: "user" as const,
+    correlationId: "0199a000-0000-7000-8000-0000000000f1",
+  };
+
+  it("pushes only an explicit checkbox transition and rejects a stale assignment after unchecking", async () => {
+    const t = await setup();
+    expect((await assignmentSubscription(t)).error).toBeUndefined();
+    expect((await t.subscribe()).error).toBeUndefined();
+    t.calls.length = 0;
+    const text = "Catalogue the observatory's spare lenses";
+    const deferred = createReminder(t.kernel, owner, {
+      text,
+      trigger: null,
+      idempotencyKey: "defer",
+    });
+    if (!deferred.ok) throw new Error("fixture failed to create a to-do");
+    const todoId = deferred.value.id;
+    t.kernel.db
+      .prepare(
+        "UPDATE reminders SET data_json = json_remove(data_json, '$.jarvisAssignmentId') WHERE id = ?",
+      )
+      .run(todoId);
+    expect(await tool(t, "read_todo", { todoId })).toMatchObject({ assignedToJarvis: false });
+    await t.pusher.idle();
+    expect(t.calls).toHaveLength(0);
+
+    const set = (assignToJarvis: boolean, expectedRevision: number) =>
+      updateReminder(t.kernel, owner, {
+        reminderId: todoId,
+        expectedRevision,
+        idempotencyKey: `toggle-${expectedRevision}`,
+        text,
+        trigger: null,
+        assignToJarvis,
+      });
+    expect(set(true, 0).ok).toBe(true);
+    expect(set(true, 1).ok).toBe(true);
+    await t.pusher.idle();
+    expect(t.calls).toHaveLength(1);
+    const sent = assignmentBody(t.calls[0]!);
+    expect(sent).toMatchObject({
+      name: "noctis.todo_assigned",
+      data: { todoId, assignmentId: sent.eventId },
+    });
+    expect(await tool(t, "read_todo", { todoId })).toMatchObject({
+      assignedToJarvis: true,
+      assignmentId: sent.eventId,
+    });
+    expect(set(false, 2).ok).toBe(true);
+    expect(await tool(t, "read_todo", { todoId })).toMatchObject({ assignedToJarvis: false });
+    expect(
+      await tool(t, "claim_todo_assignment", { todoId, assignmentId: sent.eventId }),
+    ).toMatchObject({ claimed: false });
+    expect(set(true, 3).ok).toBe(true);
+    await t.pusher.idle();
+    expect(t.calls).toHaveLength(2);
+    const reassigned = assignmentBody(t.calls[1]!);
+    expect(reassigned.data.todoId).toBe(todoId);
+    expect(reassigned.eventId).not.toBe(sent.eventId);
+    expect(
+      await tool(t, "claim_todo_assignment", { todoId, assignmentId: sent.eventId }),
+    ).toMatchObject({ claimed: false });
+  });
+
+  it("creates assigned and ordinary voice to-dos and claims one start across delivery retries", async () => {
+    const t = await setup({
+      answer: (call, attempt) => {
+        const { challenge } = hookBody(call.body);
+        if (challenge) return new Response(JSON.stringify({ challenge }));
+        return new Response("", { status: attempt === 2 ? 503 : 200 });
+      },
+    });
+    expect((await assignmentSubscription(t)).error).toBeUndefined();
+    const ordinaryArgs = { text: "Check the telescope cover", idempotencyKey: "fixture-voice-0" };
+    const ordinary = await tool(t, "create_todo", ordinaryArgs);
+    expect(ordinary.assignedToJarvis).toBe(false);
+    expect(await tool(t, "create_todo", ordinaryArgs)).toEqual(ordinary);
+    await t.pusher.idle();
+    expect(t.calls).toHaveLength(1);
+    const args = {
+      text: "Summarise the fictional star chart",
+      assignToJarvis: true,
+      idempotencyKey: "fixture-voice-1",
+    };
+    const assigned = await tool(t, "create_todo", args);
+    expect(assigned.assignedToJarvis).toBe(true);
+    expect(typeof assigned.assignmentId).toBe("string");
+    expect(await tool(t, "create_todo", args)).toEqual(assigned);
+    await t.pusher.idle();
+    expect(t.calls).toHaveLength(3);
+    const [, first, retry] = t.calls;
+    expect(first!.body).toBe(retry!.body);
+    expect(first!.headers["webhook-id"]).toBe(retry!.headers["webhook-id"]);
+    expect(JSON.parse(retry!.body)).toMatchObject({
+      eventId: assigned.assignmentId,
+      data: { todoId: assigned.id, assignmentId: assigned.assignmentId },
+    });
+    expect(await tool(t, "noctis_updates")).toMatchObject({
+      items: [expect.objectContaining({ kind: "todo_assigned", todoId: assigned.id })],
+    });
+    const claim = { todoId: assigned.id, assignmentId: assigned.assignmentId };
+    const runs = await Promise.all([
+      tool(t, "claim_todo_assignment", claim),
+      tool(t, "claim_todo_assignment", claim),
+    ]);
+    expect(runs.filter((run) => run.claimed)).toMatchObject([
+      { claimed: true, todo: { text: args.text } },
+    ]);
+    expect(await tool(t, "noctis_updates")).toMatchObject({ items: [] });
+    expect(t.kernel.db.prepare("SELECT count(*) AS count FROM reminders").get()).toEqual({
+      count: 2,
+    });
+  });
+});
+
 describe("pushing a feed item", () => {
   it("skips and deletes a subscription whose client has no live token", async () => {
     for (const kill of [
@@ -230,7 +375,7 @@ describe("pushing a feed item", () => {
 
     const call = t.calls[0];
     expect(call?.url).toBe(URL_OK);
-    const body = JSON.parse(call?.body ?? "{}");
+    const body: unknown = JSON.parse(call?.body ?? "{}");
     expect(body).toMatchObject({
       eventId: item().id,
       name: "noctis.update",
@@ -298,7 +443,7 @@ describe("pushing a feed item", () => {
     const stuck = await setup({
       answer: (call) =>
         call.body.includes('"verification"')
-          ? new Response(JSON.stringify({ challenge: JSON.parse(call.body).challenge }), { status: 200 })
+          ? new Response(JSON.stringify({ challenge: hookBody(call.body).challenge }), { status: 200 })
           : new Response("", { status: 500 }),
     });
     await stuck.subscribe();
@@ -311,7 +456,7 @@ describe("pushing a feed item", () => {
       const t = await setup({
         answer: (call) =>
           call.body.includes('"verification"')
-            ? new Response(JSON.stringify({ challenge: JSON.parse(call.body).challenge }), { status: 200 })
+            ? new Response(JSON.stringify({ challenge: hookBody(call.body).challenge }), { status: 200 })
             : new Response("", { status }),
       });
       await t.subscribe();

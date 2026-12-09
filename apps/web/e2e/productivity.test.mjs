@@ -84,11 +84,40 @@ test("productivity desktop and phone workflows with strict contract fake core", 
       mkdirSync(".noctis/productivity", { recursive: true });
       await page.screenshot({ path: `.noctis/productivity/${viewport.width}.png`, fullPage: true });
       await page.getByRole("button", { name: "To-dos", exact: true }).click();
-      await page.getByLabel("To-do", { exact: true }).fill("Book appointment");
+      const formAssignment = page
+        .locator("form")
+        .getByRole("checkbox", { name: "Assign to Jarvis" });
+      assert.equal(await formAssignment.isChecked(), false);
+      await page.getByLabel("To-do", { exact: true }).fill("Check the telescope cover");
       await page.getByRole("button", { name: "Add to-do", exact: true }).click();
-      await page.getByText("Book appointment", { exact: true }).waitFor();
+      await page.getByText("Check the telescope cover", { exact: true }).waitFor();
+      const savedAssignment = page.getByRole("checkbox", {
+        name: "Assign to Jarvis: Check the telescope cover",
+      });
+      assert.equal(await savedAssignment.isChecked(), false);
+      await savedAssignment.click();
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[aria-label="Assign to Jarvis: Check the telescope cover"]')
+            ?.checked === true,
+      );
+      await savedAssignment.click();
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[aria-label="Assign to Jarvis: Check the telescope cover"]')
+            ?.checked === false,
+      );
       await page.getByRole("button", { name: "Delete", exact: true }).click();
-      assert.equal(await page.getByText("Book appointment", { exact: true }).count(), 0);
+      assert.equal(await page.getByText("Check the telescope cover", { exact: true }).count(), 0);
+      await page.getByLabel("To-do", { exact: true }).fill("Catalogue the spare lenses");
+      await formAssignment.check();
+      await page.getByRole("button", { name: "Add to-do", exact: true }).click();
+      const createdAssigned = page.getByRole("checkbox", {
+        name: "Assign to Jarvis: Catalogue the spare lenses",
+      });
+      await createdAssigned.waitFor();
+      assert.equal(await createdAssigned.isChecked(), true);
+      assert.equal(await formAssignment.isChecked(), false);
       await page.getByRole("button", { name: "Seed due reminders" }).click();
       await page.getByRole("button", { name: "and 1 more" }).waitFor();
       assert.equal(await page.getByRole("button", { name: "Done", exact: true }).count(), 3);

@@ -67,10 +67,21 @@ const transport = {
       records[entity === "reminder" ? "reminders" : entity === "note" ? "notes" : "tasks"];
     const id = body[`${entity}Id`];
     const index = list.findIndex((r) => r.id === id);
-    const { idempotencyKey, expectedRevision, reminderId, noteId, taskId, ...fields } = body;
+    const {
+      idempotencyKey,
+      expectedRevision,
+      reminderId,
+      noteId,
+      taskId,
+      assignToJarvis,
+      ...fields
+    } = body;
     if (action === "create")
       list.push({
         ...fields,
+        ...(assignToJarvis
+          ? { jarvisAssignmentId: crypto.randomUUID().replace(/^(.{14})./, "$17") }
+          : {}),
         id: crypto.randomUUID().replace(/^(.{14})./, "$17"),
         revision: 1,
         createdAt: now,
@@ -88,6 +99,14 @@ const transport = {
       list[index] = {
         ...list[index],
         ...(action === "update" ? fields : {}),
+        ...(assignToJarvis === undefined
+          ? {}
+          : {
+              jarvisAssignmentId: assignToJarvis
+                ? (list[index].jarvisAssignmentId ??
+                  crypto.randomUUID().replace(/^(.{14})./, "$17"))
+                : undefined,
+            }),
         revision: expectedRevision + 1,
         ...(action === "complete"
           ? { status: "done" }

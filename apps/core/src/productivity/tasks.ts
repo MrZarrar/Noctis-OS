@@ -575,6 +575,7 @@ export function createProductivityScheduler(
       for (const reminder of listReminders(kernel.db, -1)) {
         if (
           reminder.status === "done" ||
+          reminder.status === "paused" ||
           reminder.nextDueAt === undefined ||
           Date.parse(reminder.nextDueAt) > kernel.clock.now()
         )
@@ -736,6 +737,7 @@ export function createProductivityScheduler(
           reminder.trigger?.kind !== "at_pc" ||
           reminder.trigger.nodeId !== payload.nodeId ||
           reminder.status === "done" ||
+          reminder.status === "paused" ||
           reminder.status === "snoozed" ||
           (reminder.status === "due" && !reminder.trigger.repeat)
         )

@@ -23,6 +23,8 @@ export function readLightsConfig(env: NodeJS.ProcessEnv = process.env): LightsCo
     const config = LightsConfigSchema.parse(JSON.parse(content));
     if (new Set(config.lights.map((light) => light.name)).size !== config.lights.length)
       throw new Error("duplicate names");
+    if (config.dotLights.some((name) => !config.lights.some((light) => light.name === name)))
+      throw new Error("unknown Dot light");
     return config;
   } catch {
     // Schema errors can include values from a mistakenly pasted login.

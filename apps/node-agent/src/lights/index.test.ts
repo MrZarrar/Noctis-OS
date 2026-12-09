@@ -13,17 +13,18 @@ const homes: string[] = [];
 afterEach(() => {
   for (const path of homes.splice(0)) rmSync(path, { recursive: true, force: true });
 });
-function setup(driver: (name: string) => LightDriver) {
+function setup(driver: (name: string) => LightDriver, dotLights: string[] = []) {
   const home = mkdtempSync(join(tmpdir(), "noctis-lights-jobs-"));
   homes.push(home);
   writeFileSync(
     join(home, "lights.json"),
     JSON.stringify({
       lights: [
-        { name: "desk", kind: "tuya", id: "a" },
+        { name: "desk", kind: "tuya", id: "a", room: "Model lab" },
         { name: "floor", kind: "tuya", id: "b" },
         { name: "bed", kind: "tapo", host: "127.0.0.1" },
       ],
+      dotLights,
       scenes: {
         evening: [
           { light: "desk", on: true },
@@ -38,6 +39,50 @@ function setup(driver: (name: string) => LightDriver) {
   };
   return { options, service: createLightsService(options) };
 }
+
+it("enforces the Dot allowlist at execution and verifies the requested state", async () => {
+  const reads: string[] = [];
+  const writes: string[] = [];
+  const { options } = setup(
+    (name) => ({
+      state: () => {
+        reads.push(name);
+        return Promise.resolve({ online: true, on: false, controls: ["on"] });
+      },
+      set: () => {
+        writes.push(name);
+        return Promise.resolve();
+      },
+    }),
+    ["desk"],
+  );
+  const adapters = createLightsAdapters(options);
+  const listed = await adapters["lights.state"]({ dot: true }, context("lights.state"));
+  expect(listed).toMatchObject({ lights: [{ name: "desk", room: "Model lab" }], scenes: [] });
+  expect(reads).toEqual(["desk"]);
+  await expect(
+    adapters["lights.set"](
+      { dot: true, changes: [{ light: "floor", on: true }] },
+      context("lights.set"),
+    ),
+  ).rejects.toThrow(/allowlist/);
+  await expect(
+    adapters["lights.set"]({ dot: true, scene: "evening" }, context("lights.set")),
+  ).rejects.toThrow(/allowlist/);
+  await expect(
+    adapters["lights.set"](
+      { dot: true, changes: [{ light: "desk", colorTempK: 4000 }] },
+      context("lights.set"),
+    ),
+  ).rejects.toThrow(/unsupported/i);
+  expect(writes).toEqual([]);
+  const changed = await adapters["lights.set"](
+    { dot: true, changes: [{ light: "desk", on: true }] },
+    context("lights.set"),
+  );
+  expect(writes).toEqual(["desk"]);
+  expect(changed).toMatchObject({ verification: [{ light: "desk", verified: false }] });
+});
 const context = (capability: "lights.state" | "lights.set"): AdapterContext => ({
   signal: new AbortController().signal,
   grants: [

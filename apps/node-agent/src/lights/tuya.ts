@@ -114,7 +114,7 @@ export class TuyaClient {
     this.now = options.now ?? Date.now;
   }
 
-  async state(id: string): Promise<Omit<LightState, "name" | "kind">> {
+  async state(id: string, includeControls = false): Promise<Omit<LightState, "name" | "kind">> {
     this.checkLogin();
     const functions = await this.deviceFunctions(id);
     const status = await this.deviceStatus(id);
@@ -128,6 +128,17 @@ export class TuyaClient {
     const brightness = functions.get("bright_value_v2") ?? functions.get("bright_value");
     const temperature = functions.get("temp_value_v2") ?? functions.get("temp_value");
     const colour = functions.get("colour_data_v2") ?? functions.get("colour_data");
+    if (includeControls) {
+      const modes = functions.get("work_mode")?.values.range;
+      const supportsMode = (value: string) =>
+        functions.has("work_mode") && (!Array.isArray(modes) || modes.includes(value));
+      state.controls = [];
+      if (functions.has("switch_led")) state.controls.push("on");
+      if ((mode === "colour" && colour) || brightness) state.controls.push("brightness");
+      if (supportsMode("white")) state.controls.push("whiteMode");
+      if (temperature && supportsMode("white")) state.controls.push("colorTempK");
+      if (colour && supportsMode("colour")) state.controls.push("colour");
+    }
     if (brightness && typeof status.get(brightness.code) === "number") {
       state.brightness = percent(status.get(brightness.code) as number, limits(brightness));
     }
@@ -169,11 +180,13 @@ export class TuyaClient {
         : new Map<string, unknown>();
     const colourMode =
       change.hue !== undefined ||
-      (change.colorTempK === undefined && status.get("work_mode") === "colour");
+      (change.mode === undefined &&
+        change.colorTempK === undefined &&
+        status.get("work_mode") === "colour");
+    if (change.mode === "white" || change.colorTempK !== undefined) append("work_mode", "white");
     if (change.colorTempK !== undefined) {
       const spec = choose(functions, "temp_value");
       const bounds = limits(spec);
-      append("work_mode", "white");
       append(
         spec.code,
         Math.round(bounds.min + ((change.colorTempK - 2500) / 4000) * (bounds.max - bounds.min)),

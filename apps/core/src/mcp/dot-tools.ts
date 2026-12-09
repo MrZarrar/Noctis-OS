@@ -1,8 +1,16 @@
-import { randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ModelRef } from "@noctis/contracts";
-import { ModelRefSchema, PalaceContentsSchema, TriggerSchema, UuidSchema } from "@noctis/contracts";
+import type { ApprovalRecord, ModelRef, Reminder } from "@noctis/contracts";
+import type { Result } from "@noctis/domain";
+import {
+  IdempotencyKeySchema,
+  ModelRefSchema,
+  PalaceContentsSchema,
+  TriggerSchema,
+  UuidSchema,
+  openQuestions,
+} from "@noctis/contracts";
 import { z } from "zod";
 
 import {
@@ -12,9 +20,13 @@ import {
   declineAuthority,
 } from "../authority/service.js";
 import type { ConversationService } from "../conversation/service.js";
-import { listMessages } from "../conversation/service.js";
+import { listMessages, listTurns } from "../conversation/service.js";
 import { getThread, listConversations } from "../conversation/threads.js";
 import { registerDotEvents } from "./events.js";
+import { registerDotHealth } from "./dot-health.js";
+import type { DotHealth } from "./dot-health.js";
+import { registerDotLights } from "./dot-lights.js";
+import type { DotLights } from "./dot-lights.js";
 import type { createPusher, EventsDeps } from "./events.js";
 import { approvalThread, readFeed } from "./feed.js";
 import type { Kernel } from "../kernel.js";
@@ -24,8 +36,15 @@ import type { PalaceDeps } from "../palace/service.js";
 import {
   createNote,
   createReminder,
+  claimTodoAssignment,
+  completeReminder,
+  editReminderContent,
+  getReminder,
   listNotes,
   listReminders,
+  pauseReminder,
+  reopenTodo,
+  updateReminder,
 } from "../productivity/service.js";
 import { createTask, listTasks } from "../productivity/tasks.js";
 import { captureToInbox, proposeRevision } from "../vault/promote.js";
@@ -54,6 +73,8 @@ export interface DotDeps {
   models(): ModelRef[];
   /** MCP Events (push), when set up. */
   events?: { deps: EventsDeps; pusher: ReturnType<typeof createPusher> };
+  health?: DotHealth;
+  lights?: DotLights;
 }
 
 /** Dot never reads Jester: its work stays on the owner's machine. */
@@ -69,6 +90,15 @@ const text = (value: unknown): { content: Array<{ type: "text"; text: string }> 
 const failure = (message: string) => ({ ...text(message), isError: true as const });
 const clip = (value: string, max = CLIP): string =>
   value.length > max ? `${value.slice(0, max)}...` : value;
+const todoAssignment = ({ id, jarvisAssignmentId: assignmentId }: Reminder) => ({
+  id,
+  assignedToJarvis: assignmentId !== undefined,
+  assignmentId,
+});
+const editFields = {
+  text: z.string().trim().min(1).max(2000).optional(),
+  note: z.string().max(20_000).nullable().optional(),
+};
 
 function readDotThought(palace: PalaceDeps, entryId: string) {
   const entry = readPalaceEntry(palace, entryId);
@@ -91,6 +121,51 @@ const ANSWERABLE_CLASSES: readonly string[] = [
   "local_reversible_edit",
   "external_write",
 ];
+const readbackSecret = randomBytes(32);
+const READBACK_TTL_MS = 10 * 60_000;
+const APPROVAL_OPTIONS = ["approve", "decline"] as const;
+
+function approvalReadback(
+  clientId: string,
+  threadId: string,
+  approval: ApprovalRecord,
+  at: number,
+) {
+  const signature = createHmac("sha256", readbackSecret)
+    .update(
+      JSON.stringify([
+        clientId,
+        threadId,
+        approval.id,
+        approval.consequenceSummary,
+        approval.consequenceDetail,
+        approval.capability,
+        approval.target,
+        at,
+      ]),
+    )
+    .digest("hex");
+  return `${at}.${signature}`;
+}
+
+function approvalRoute(approval: ApprovalRecord): string | undefined {
+  if (approval.outcome === "require_typed_confirmation")
+    return "This approval requires typed confirmation in Noctis.";
+  if (
+    approval.capability.startsWith("vault") ||
+    approval.target.type === "vault" ||
+    !ANSWERABLE_CLASSES.includes(approval.operationClass)
+  )
+    return "The owner must answer this approval in Noctis.";
+  if (
+    approval.outcome !== "require_confirmation" ||
+    approval.confirmedAt !== undefined ||
+    approval.declinedAt !== undefined ||
+    approval.executedAt !== undefined
+  )
+    return "This approval is no longer waiting for a choice.";
+  return undefined;
+}
 
 export function registerDotTools(server: McpServer, deps: DotDeps, clientId: string): void {
   const { kernel } = deps;
@@ -102,6 +177,58 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     actorType: "identity" as const,
     actorId: IDENTITY,
   });
+  const visibleThread = (threadId: string) => {
+    const thread = getThread(db, threadId);
+    if (thread?.identityId !== IDENTITY) return undefined;
+    const locations = db
+      .prepare(
+        "SELECT DISTINCT node_id, root_grant_id FROM identity_turns WHERE thread_id = ? AND root_grant_id IS NOT NULL",
+      )
+      .all(threadId) as Array<{ node_id: string | null; root_grant_id: string }>;
+    if (thread.rootGrantId !== undefined)
+      locations.push({ node_id: thread.nodeId ?? null, root_grant_id: thread.rootGrantId });
+    if (locations.length === 0) return thread;
+    const roots = deps.folders();
+    return locations.every((location) => {
+      const matching = roots.filter(
+        (root) =>
+          root.grantId === location.root_grant_id &&
+          (location.node_id === null || root.nodeId === location.node_id),
+      );
+      return matching.length > 0 && matching.every((root) => !root.localOnly);
+    })
+      ? thread
+      : undefined;
+  };
+  const ownerSession = (threadId: string) => {
+    const thread = visibleThread(threadId);
+    return thread?.archivedAt === undefined &&
+      (!startedByDot(db, threadId) || startedByDot(db, threadId, clientId))
+      ? thread
+      : undefined;
+  };
+  const reminderCommand = (record: Reminder) => ({
+    idempotencyKey: randomUUID(),
+    reminderId: record.id,
+    expectedRevision: record.revision,
+  });
+  const changeReminder = (
+    id: string,
+    isTodo: boolean,
+    change: (record: Reminder) => Result<Reminder>,
+  ) => {
+    const record = getReminder(db, id);
+    if (record === undefined || (record.trigger === null) !== isTodo)
+      return failure(isTodo ? "No such to-do." : "No such reminder.");
+    const changed = change(record);
+    return changed.ok
+      ? text(isTodo ? { ...changed.value, ...todoAssignment(changed.value) } : changed.value)
+      : failure(
+          changed.conflict.kind === "unavailable"
+            ? changed.conflict.reason
+            : `Change refused: ${changed.conflict.kind}.`,
+        );
+  };
   const palaceAction = (
     mode: "read" | "write",
     action: (palace: PalaceDeps) => ReturnType<typeof text>,
@@ -123,6 +250,8 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
   if (deps.events !== undefined) {
     registerDotEvents(server, deps.events.deps, deps.events.pusher, clientId);
   }
+  registerDotHealth(server, kernel, deps.health);
+  registerDotLights(server, context, deps.lights);
 
   const pending = () =>
     listApprovals(db, 200).filter(
@@ -164,7 +293,7 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     "noctis_updates",
     {
       description:
-        "What is new in Noctis for the owner: approvals and session questions waiting (always included until answered), failures, finished sessions and scheduled tasks. Newest first, at most 20. Call it at the start of every call and whenever the owner asks for updates, and tell them what needs them first. An item with options and a threadId from a session this connector started can be answered with answer_approval or steer_session.",
+        "Read recent Noctis updates, pending approvals and active unclaimed to-do assignments, at most 20. Use at the start of a call or when asked for updates. A todo_assigned item's id is its assignmentId. Verify and claim it before taking a clear, low-risk next step, then report the outcome. For a session the owner names, use read_session to get its current questions and approvals. Follow all permission and approval requirements.",
       inputSchema: { since: z.string().datetime().optional() },
       annotations: READ,
     },
@@ -172,7 +301,10 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
       const { items, omitted } = readFeed(db, clientId, since === undefined ? {} : { since });
 
       return text({
-        items: items.map(({ seq: _seq, ...item }) => item),
+        items: items.map(({ seq, ...item }) => {
+          void seq;
+          return item;
+        }),
         ...(omitted > 0 ? { omitted } : {}),
       });
     },
@@ -189,6 +321,7 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     () =>
       text(
         listConversations(db, IDENTITY)
+          .filter((thread) => visibleThread(thread.id) !== undefined)
           .slice(0, 30)
           .map((t) => ({
             id: t.id,
@@ -208,7 +341,7 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
       annotations: READ,
     },
     ({ threadId, limit }) => {
-      const thread = getThread(db, threadId);
+      const thread = visibleThread(threadId);
 
       return thread?.identityId !== IDENTITY
         ? failure("No such thread.")
@@ -219,6 +352,49 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
               body: clip(m.body),
             })),
           );
+    },
+  );
+
+  server.registerTool(
+    "read_session",
+    {
+      description:
+        "Read the current questions and pending approvals for the exact session the owner identifies. Use its threadId from list_threads. Read the exact action and options aloud before taking the owner's explicit approval choice.",
+      inputSchema: z.strictObject({ threadId: UuidSchema }),
+      annotations: READ,
+    },
+    ({ threadId }) => {
+      const thread = ownerSession(threadId);
+      if (thread === undefined) return failure("No such available session.");
+      const turns = listTurns(db, threadId, 1);
+      const approvals = pending().filter(
+        (approval) => approvalThread(db, approval.id) === threadId,
+      );
+      return text({
+        threadId,
+        title: thread.title,
+        latestTurnId: turns[0]?.id,
+        latestStatus: turns[0]?.status,
+        questions: openQuestions(turns),
+        latestMessages: listMessages(db, threadId, 4).map(({ role, body }) => ({
+          role,
+          body: clip(body),
+        })),
+        approvals: approvals.map((approval) => {
+          const route = approvalRoute(approval);
+          if (route !== undefined)
+            return { approvalId: approval.id, answerIn: "Noctis", reason: route };
+          return {
+            approvalId: approval.id,
+            summary: approval.consequenceSummary,
+            detail: approval.consequenceDetail,
+            capability: approval.capability,
+            target: approval.target,
+            options: APPROVAL_OPTIONS,
+            readbackToken: approvalReadback(clientId, threadId, approval, kernel.clock.now()),
+          };
+        }),
+      });
     },
   );
 
@@ -238,7 +414,137 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
   server.registerTool(
     "list_todos",
     { description: "The owner's to-dos, newest first.", inputSchema: {}, annotations: READ },
-    () => text(listReminders(db, -1).filter((r) => r.trigger === null).slice(0, 50)),
+    () =>
+      text(
+        listReminders(db, -1)
+          .filter((r) => r.trigger === null)
+          .slice(0, 50)
+          .map((todo) => ({ ...todo, ...todoAssignment(todo) })),
+      ),
+  );
+
+  server.registerTool(
+    "read_todo",
+    {
+      description: "Read a to-do by its stable id, including its current Jarvis assignment.",
+      inputSchema: { todoId: UuidSchema },
+      annotations: READ,
+    },
+    ({ todoId }) => {
+      const todo = getReminder(db, todoId);
+      return todo?.trigger === null
+        ? text({ ...todo, ...todoAssignment(todo) })
+        : failure("No such to-do.");
+    },
+  );
+
+  server.registerTool(
+    "claim_todo_assignment",
+    {
+      description:
+        "Claim one start of the owner's current Jarvis assignment. Use the to-do id and assignment id from the event, or from noctis_updates, after verifying the to-do. Act only if claimed is true. Take clear, low-risk steps and report the outcome. All existing permissions and approvals apply.",
+      inputSchema: { todoId: UuidSchema, assignmentId: UuidSchema },
+      annotations: { ...FREE, idempotentHint: true },
+    },
+    ({ todoId, assignmentId }) => {
+      const claimed = claimTodoAssignment(kernel, todoId, assignmentId);
+      return claimed.ok
+        ? text({ claimed: true, todo: { ...claimed.value, ...todoAssignment(claimed.value) } })
+        : text({
+            claimed: false,
+            reason: claimed.conflict.kind === "idempotent_replay" ? "already_claimed" : "inactive",
+          });
+    },
+  );
+
+  for (const action of [
+    {
+      name: "complete_todo",
+      description: "Mark the owner's specified to-do done.",
+      apply: completeReminder,
+    },
+    {
+      name: "reopen_todo",
+      description: "Reopen the owner's specified completed to-do, unassigned.",
+      apply: reopenTodo,
+    },
+  ] as const) {
+    server.registerTool(
+      action.name,
+      {
+        description: action.description,
+        inputSchema: z.strictObject({ todoId: UuidSchema }),
+        annotations: FREE,
+      },
+      ({ todoId }) =>
+        changeReminder(todoId, true, (record) =>
+          action.apply(kernel, context(), reminderCommand(record)),
+        ),
+    );
+  }
+
+  server.registerTool(
+    "edit_todo",
+    {
+      description:
+        "Edit the specified to-do's text or note at the owner's request. Omit fields to keep them. Use null to clear the note.",
+      inputSchema: z.strictObject({ todoId: UuidSchema, ...editFields }),
+      annotations: FREE,
+    },
+    ({ todoId, ...fields }) =>
+      changeReminder(todoId, true, (record) =>
+        editReminderContent(kernel, context(), { ...reminderCommand(record), ...fields }),
+      ),
+  );
+
+  server.registerTool(
+    "edit_reminder",
+    {
+      description:
+        "Edit the specified reminder's text or note at the owner's request. Its schedule and paused state are preserved. Use null to clear the note.",
+      inputSchema: z.strictObject({ reminderId: UuidSchema, ...editFields }),
+      annotations: FREE,
+    },
+    ({ reminderId, ...fields }) =>
+      changeReminder(reminderId, false, (record) =>
+        editReminderContent(kernel, context(), { ...reminderCommand(record), ...fields }),
+      ),
+  );
+
+  server.registerTool(
+    "reschedule_reminder",
+    {
+      description:
+        "Set a new trigger on the owner's specified reminder. A paused reminder resumes at the new trigger.",
+      inputSchema: z.strictObject({
+        reminderId: UuidSchema,
+        trigger: TriggerSchema.nonoptional().refine((value) => value !== null),
+      }),
+      annotations: FREE,
+    },
+    ({ reminderId, trigger }) =>
+      changeReminder(reminderId, false, (record) =>
+        updateReminder(kernel, context(), {
+          ...reminderCommand(record),
+          trigger,
+          text: record.text,
+          ...(record.note === undefined ? {} : { note: record.note }),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "pause_reminder",
+    {
+      description:
+        "Pause the owner's specified reminder while preserving its contents and trigger.",
+      inputSchema: z.strictObject({ reminderId: UuidSchema }),
+      annotations: FREE,
+    },
+    ({ reminderId }) =>
+      changeReminder(reminderId, false, (record) =>
+        pauseReminder(kernel, context(), reminderCommand(record)),
+      ),
   );
 
   server.registerTool(
@@ -442,22 +748,41 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
   server.registerTool(
     "create_todo",
     {
-      description: "Add a to-do for the owner: a task to remember with no date or time.",
+      description:
+        "Create an undated to-do. Set assignToJarvis only when the owner directly and clearly asks Jarvis to take responsibility for the task. A request to defer or remember something leaves it unassigned. For an assignment, make a fresh idempotency key for this request and reuse it for every retry. Let the assignment event and claim tool govern the start of work.",
       inputSchema: {
         text: z.string().trim().min(1).max(2000),
         note: z.string().max(20_000).optional(),
+        assignToJarvis: z.boolean().optional(),
+        idempotencyKey: IdempotencyKeySchema.optional(),
       },
       annotations: FREE,
     },
-    (args) => {
+    ({ idempotencyKey, ...args }) => {
+      if (args.assignToJarvis === true && idempotencyKey === undefined)
+        return failure(
+          "An assigned to-do requires an idempotency key. Reuse the same key for retries.",
+        );
       const made = createReminder(kernel, identity(), {
-        idempotencyKey: randomUUID(),
+        idempotencyKey:
+          idempotencyKey === undefined
+            ? randomUUID()
+            : createHash("sha256")
+                .update(JSON.stringify(["dot.create_todo", clientId, idempotencyKey]))
+                .digest("hex"),
         identityId: IDENTITY,
         trigger: null,
         ...args,
       });
 
-      return made.ok ? text({ id: made.value.id }) : failure(`Not created: ${made.conflict.kind}.`);
+      if (made.ok) return text(todoAssignment(made.value));
+      if (made.conflict.kind === "idempotent_replay") {
+        const existing = getReminder(db, made.conflict.existingId);
+        return existing?.trigger === null
+          ? text(todoAssignment(existing))
+          : text({ id: made.conflict.existingId, assignedToJarvis: false });
+      }
+      return failure(`Not created: ${made.conflict.kind}.`);
     },
   );
 
@@ -483,7 +808,7 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     },
   );
 
-  const folders = () => deps.folders().filter((r) => r.mode === "write");
+  const folders = () => deps.folders().filter((r) => r.mode === "write" && !r.localOnly);
 
   server.registerTool(
     "start_session",
@@ -575,6 +900,41 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
   );
 
   server.registerTool(
+    "steer_existing_session",
+    {
+      description:
+        "Relay only the owner's direct instruction or spoken decision to the exact existing session they identify. Confirm the session and message with the owner. When replying to a question read from the session, pass its latestTurnId as expectedTurnId. Never use this to answer a Noctis approval.",
+      inputSchema: z.strictObject({
+        threadId: UuidSchema,
+        message: z.string().trim().min(1).max(20_000),
+        ownerAuthorized: z.literal(true),
+        expectedTurnId: UuidSchema.optional(),
+      }),
+      annotations: CONFIRMED,
+    },
+    ({ threadId, message, expectedTurnId }) => {
+      const thread = ownerSession(threadId);
+      if (thread === undefined) return failure("No such available session.");
+      const [turn] = listTurns(db, threadId, 1);
+      if (expectedTurnId !== undefined && turn?.id !== expectedTurnId)
+        return failure("This session has moved on. Read it again before relaying the decision.");
+      const nodeId = thread.nodeId ?? turn?.nodeId;
+      const rootGrantId = thread.rootGrantId ?? turn?.rootGrantId;
+      const sent = deps.conversations.sendMessage(identity(), {
+        idempotencyKey: randomUUID(),
+        identityId: IDENTITY,
+        threadId,
+        text: message,
+        ...(nodeId === undefined ? {} : { nodeId }),
+        ...(rootGrantId === undefined ? {} : { rootGrantId }),
+      });
+      return sent.ok
+        ? text({ turnId: sent.value.id })
+        : failure(`Not sent: ${sent.conflict.kind}.`);
+    },
+  );
+
+  server.registerTool(
     "propose_task",
     {
       description:
@@ -639,26 +999,47 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     "answer_approval",
     {
       description:
-        "Approve or decline an approval raised inside a session this connector started. Nothing else. The owner must confirm aloud before you call this.",
-      inputSchema: { approvalId: UuidSchema, decision: z.enum(["approve", "decline"]) },
+        "Relay the owner's explicit spoken approve or decline choice. For an existing owner session, first use read_session, read back the exact action and options, and pass that threadId and readbackToken with ownerConfirmed set only after the owner's choice. Send typed or in-app approvals back to Noctis. Never decide on the owner's behalf.",
+      inputSchema: z.strictObject({
+        approvalId: UuidSchema,
+        decision: z.enum(APPROVAL_OPTIONS),
+        threadId: UuidSchema.optional(),
+        readbackToken: z
+          .string()
+          .regex(/^\d{1,16}\.[a-f0-9]{64}$/)
+          .optional(),
+        ownerConfirmed: z.literal(true).optional(),
+      }),
       annotations: CONFIRMED,
     },
-    ({ approvalId, decision }) => {
+    ({ approvalId, decision, threadId, readbackToken, ownerConfirmed }) => {
       const approval = getApproval(db, approvalId);
       const thread = approvalThread(db, approvalId);
 
-      if (approval === undefined || thread === undefined || !startedByDot(db, thread, clientId)) {
-        return failure("That approval did not come from a session this connector started.");
-      }
-      if (!ANSWERABLE_CLASSES.includes(approval.operationClass)) {
+      if (approval === undefined || thread === undefined)
+        return failure("No such session approval.");
+      if (threadId !== undefined || readbackToken !== undefined || ownerConfirmed !== undefined) {
+        if (threadId !== thread || ownerSession(thread) === undefined)
+          return failure("That approval does not belong to the specified available session.");
+        if (ownerConfirmed !== true || readbackToken === undefined)
+          return failure("Read the approval back and get the owner's explicit choice first.");
+        const issuedAt = Number(readbackToken.split(".")[0]);
+        const age = kernel.clock.now() - issuedAt;
+        const expected = approvalReadback(clientId, thread, approval, issuedAt);
+        if (
+          age < 0 ||
+          age > READBACK_TTL_MS ||
+          readbackToken.length !== expected.length ||
+          !timingSafeEqual(Buffer.from(readbackToken), Buffer.from(expected))
+        )
+          return failure("Read this session's current approval again before relaying a choice.");
+      } else if (!startedByDot(db, thread, clientId)) {
         return failure(
-          `That approval is for ${approval.operationClass.replaceAll("_", " ")}, which touches settings, deletion, spending or posting as the owner. The owner must answer that one in Noctis.`,
+          "Read the approval in its exact session and get the owner's explicit choice.",
         );
       }
-      if (approval.outcome === "require_typed_confirmation") {
-        return failure("That approval needs the owner to type a confirmation in Noctis.");
-      }
-      if (approval.outcome === "deny") return failure("Policy has refused that action.");
+      const route = approvalRoute(approval);
+      if (route !== undefined) return failure(route);
 
       const answered =
         decision === "approve"

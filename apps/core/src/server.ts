@@ -364,11 +364,13 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
 
   const taskExecution = { conversation, dispatcher, enabled: config.tasksEnabled === true };
   const productivity = createProductivityScheduler(kernel, taskExecution, { recover: true });
+  const dotHealthEnabled = () => env.NOCTIS_DOT_HEALTH_READ === "true";
   const health = createHealthService({
     kernel,
     dispatcher,
     notifier,
     weeklyAt: () => readSetting(db, env, "healthRunAt"),
+    retainComparison: dotHealthEnabled,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
   const dexcom = createDexcomService({
@@ -402,6 +404,12 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
   const dotDeps: DotDeps = {
     kernel,
     events: { deps: dotEvents, pusher: dotPusher },
+    lights,
+    health: {
+      enabled: dotHealthEnabled,
+      glucose: () => dexcom.live(),
+      report: () => health.status(),
+    },
     conversations: conversation,
     vaultRoot,
     vaultEnv: () => ({

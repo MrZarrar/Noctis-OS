@@ -65,6 +65,7 @@ export interface HealthServiceDeps {
   dispatcher: Pick<Dispatcher, "isConnected" | "pass" | "sendGrants">;
   notifier: Pick<Notifier, "send">;
   weeklyAt: () => string;
+  retainComparison?: () => boolean;
   timeZone: string;
 }
 
@@ -120,7 +121,7 @@ export function createHealthService(deps: HealthServiceDeps): HealthService {
     jobId: string,
     row: { state: "ok" | "unreadable" | "missing"; body?: string; reason?: string },
   ): void {
-    storeHealthReport(kernel.db, { ...row, jobId, receivedAt: iso() });
+    storeHealthReport(kernel.db, { ...row, jobId, receivedAt: iso() }, deps.retainComparison?.());
   }
 
   // A report that never streamed: the node said why in its evidence.

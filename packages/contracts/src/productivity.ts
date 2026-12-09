@@ -46,12 +46,13 @@ const TaskFields = {
 };
 export const TaskProposedUpdateSchema = z.object(TaskFields).strict();
 export type TaskProposedUpdate = z.infer<typeof TaskProposedUpdateSchema>;
-export const ReminderStatusSchema = z.enum(["pending", "due", "done", "snoozed"]);
+export const ReminderStatusSchema = z.enum(["pending", "due", "done", "snoozed", "paused"]);
 export const ReminderSchema = z
   .object({
     ...RecordBase,
     ...ReminderFields,
     status: ReminderStatusSchema,
+    jarvisAssignmentId: UuidSchema.optional(),
     nextDueAt: UtcTimestampSchema.optional(),
     snoozedUntilPcId: UuidSchema.optional(),
   })
@@ -90,10 +91,15 @@ const ReminderMutation = {
 const NoteMutation = { ...CommandBase, noteId: UuidSchema, expectedRevision: RevisionSchema };
 const TaskMutation = { ...CommandBase, taskId: UuidSchema, expectedRevision: RevisionSchema };
 export const CreateReminderCommandSchema = z
-  .object({ ...CommandBase, ...Provenance, ...ReminderFields })
+  .object({
+    ...CommandBase,
+    ...Provenance,
+    ...ReminderFields,
+    assignToJarvis: z.boolean().optional(),
+  })
   .strict();
 export const UpdateReminderCommandSchema = z
-  .object({ ...ReminderMutation, ...ReminderFields })
+  .object({ ...ReminderMutation, ...ReminderFields, assignToJarvis: z.boolean().optional() })
   .strict();
 export const CompleteReminderCommandSchema = z.object(ReminderMutation).strict();
 export const SnoozeReminderCommandSchema = z

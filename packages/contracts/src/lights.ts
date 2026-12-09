@@ -19,20 +19,27 @@ const Hue = z.int().min(0).max(360);
 const Saturation = z.int().min(0).max(100);
 const Kelvin = z.int().min(2500).max(6500);
 
+const LightFields = {
+  on: z.boolean().optional(),
+  brightness: Percent.optional(),
+  mode: z.literal("white").optional(),
+  colorTempK: Kelvin.optional(),
+  hue: Hue.optional(),
+  saturation: Saturation.optional(),
+};
+export const LightSettingsSchema = z.strictObject(LightFields);
+
 export const LightChangeSchema = z
   .object({
     light: LightNameSchema,
-    on: z.boolean().optional(),
-    brightness: Percent.optional(),
-    colorTempK: Kelvin.optional(),
-    hue: Hue.optional(),
-    saturation: Saturation.optional(),
+    ...LightFields,
   })
   .strict()
   .refine(
     (c) =>
       c.on !== undefined ||
       c.brightness !== undefined ||
+      c.mode !== undefined ||
       c.colorTempK !== undefined ||
       c.hue !== undefined,
     { message: "a change must change something" },
@@ -40,10 +47,22 @@ export const LightChangeSchema = z
   .refine((c) => (c.hue === undefined) === (c.saturation === undefined), {
     message: "hue and saturation go together",
   })
-  .refine((c) => c.hue === undefined || c.colorTempK === undefined, {
+  .refine((c) => c.hue === undefined || (c.colorTempK === undefined && c.mode === undefined), {
     message: "a colour or a white temperature, not both",
   });
 export type LightChange = z.infer<typeof LightChangeSchema>;
+export const LightControlSchema = z.enum(["on", "brightness", "whiteMode", "colorTempK", "colour"]);
+export type LightControl = z.infer<typeof LightControlSchema>;
+
+export function lightControlsForChange(change: LightChange): LightControl[] {
+  const controls: LightControl[] = [];
+  if (change.on !== undefined) controls.push("on");
+  if (change.brightness !== undefined) controls.push("brightness");
+  if (change.mode !== undefined && change.colorTempK === undefined) controls.push("whiteMode");
+  if (change.colorTempK !== undefined) controls.push("colorTempK");
+  if (change.hue !== undefined) controls.push("colour");
+  return controls;
+}
 
 export const SceneNameSchema = z
   .string()
@@ -54,6 +73,8 @@ export const LightStateSchema = z
   .object({
     name: LightNameSchema,
     kind: LightKindSchema,
+    room: LightNameSchema.optional(),
+    controls: z.array(LightControlSchema).max(5).optional(),
     online: z.boolean(),
     on: z.boolean().optional(),
     brightness: Percent.optional(),
@@ -67,10 +88,11 @@ export const LightStateSchema = z
   .strict();
 export type LightState = z.infer<typeof LightStateSchema>;
 
-export const LightsStatePayloadSchema = z.object({}).strict();
+const DotAudience = z.literal(true).optional();
+export const LightsStatePayloadSchema = z.object({ dot: DotAudience }).strict();
 export const LightsSetPayloadSchema = z.union([
-  z.object({ changes: z.array(LightChangeSchema).min(1).max(16) }).strict(),
-  z.object({ scene: SceneNameSchema }).strict(),
+  z.object({ changes: z.array(LightChangeSchema).min(1).max(16), dot: DotAudience }).strict(),
+  z.object({ scene: SceneNameSchema, dot: DotAudience }).strict(),
 ]);
 export type LightsSetPayload = z.infer<typeof LightsSetPayloadSchema>;
 
@@ -79,6 +101,16 @@ export const LightsEvidenceSchema = z
   .object({
     lights: z.array(LightStateSchema).max(32),
     scenes: z.array(SceneNameSchema).max(16),
+    verification: z
+      .array(
+        z.strictObject({
+          light: LightNameSchema,
+          verified: z.boolean(),
+          reason: z.string().max(300).optional(),
+        }),
+      )
+      .max(16)
+      .optional(),
   })
   .strict();
 export type LightsEvidence = z.infer<typeof LightsEvidenceSchema>;
@@ -94,6 +126,7 @@ export const LightsConfigSchema = z
             .object({
               name: LightNameSchema,
               kind: z.literal("tuya"),
+              room: LightNameSchema.optional(),
               id: z.string().min(1).max(64),
             })
             .strict(),
@@ -101,6 +134,7 @@ export const LightsConfigSchema = z
             .object({
               name: LightNameSchema,
               kind: z.literal("tapo"),
+              room: LightNameSchema.optional(),
               host: z.string().min(1).max(253),
             })
             .strict(),
@@ -109,6 +143,8 @@ export const LightsConfigSchema = z
       .min(1)
       .max(32),
     scenes: z.record(SceneNameSchema, z.array(LightChangeSchema).min(1).max(16)).default({}),
+    /** The exact configured light names the owner shares with the Dot connector. */
+    dotLights: z.array(LightNameSchema).max(32).default([]),
     /** Whether agents on this PC may use the lights tool. Off unless the owner turns it on. */
     agents: z.boolean().default(false),
     /** The DPAPI-protected logins (PowerShell Export-Clixml). Defaults under %LOCALAPPDATA%\noctis-secrets. */

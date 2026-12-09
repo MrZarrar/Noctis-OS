@@ -1,6 +1,7 @@
 import type { Trigger, Reminder } from "@noctis/contracts";
 export const OWNER_ZONE = "Europe/London";
 export function reminderDueAt(reminder: Reminder): string | undefined {
+  if (reminder.status === "paused") return undefined;
   return reminder.nextDueAt ?? (reminder.trigger?.kind === "at" ? reminder.trigger.at : undefined);
 }
 export function compareReminders(a: Reminder, b: Reminder): number {
@@ -13,7 +14,8 @@ export function compareReminders(a: Reminder, b: Reminder): number {
   return Date.parse(aDue) - Date.parse(bDue);
 }
 export function reminderDueLabel(reminder: Reminder, now = Date.now()): string {
-  if (reminder.status === "done" || reminder.status === "snoozed") return reminder.status;
+  if (reminder.status === "done" || reminder.status === "snoozed" || reminder.status === "paused")
+    return reminder.status;
   const due = reminderDueAt(reminder);
   if (due) {
     const remaining = Date.parse(due) - now;

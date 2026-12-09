@@ -24,10 +24,49 @@ import { getNode } from "../nodes/registry.js";
 import { nextTriggerAt } from "./triggers.js";
 
 type JsonRow = { data_json: string };
+type ReminderMutation = CompleteReminderCommand;
 export function getReminder(db: NoctisDatabase, id: string): Reminder | undefined {
   const row = db.prepare("SELECT data_json FROM reminders WHERE id=?").get(id) as
     JsonRow | undefined;
   return row === undefined ? undefined : ReminderSchema.parse(JSON.parse(row.data_json));
+}
+export function getActiveTodoAssignment(
+  db: NoctisDatabase,
+  todoId: string,
+  assignmentId: string,
+): Reminder | undefined {
+  const todo = getReminder(db, todoId);
+  return todo?.trigger === null &&
+    todo.status === "pending" &&
+    todo.jarvisAssignmentId === assignmentId
+    ? todo
+    : undefined;
+}
+
+export function claimTodoAssignment(
+  kernel: Kernel,
+  todoId: string,
+  assignmentId: string,
+): Result<Reminder> {
+  return runCommand<Reminder>(
+    kernel,
+    { scope: "todo.jarvis.claim", key: assignmentId, resultId: todoId },
+    (tx) => {
+      const todo = getActiveTodoAssignment(tx, todoId, assignmentId);
+      if (todo === undefined) {
+        return conflict({
+          kind: "unavailable",
+          entity: "todo",
+          reason: "The assignment is no longer active.",
+        });
+      }
+      tx.prepare("UPDATE dot_feed SET resolved_at = ? WHERE id = ? AND kind = 'todo_assigned'").run(
+        new Date(kernel.clock.now()).toISOString(),
+        assignmentId,
+      );
+      return ok({ value: todo, events: [] });
+    },
+  );
 }
 export function listReminders(
   db: NoctisDatabase,
@@ -87,6 +126,26 @@ function event(
     occurredAt: new Date(kernel.clock.now()).toISOString(),
   };
 }
+function reminderEvents(
+  kernel: Kernel,
+  context: CommandContext,
+  record: Reminder,
+  type: EventName,
+  previousAssignmentId?: string,
+): EventDraft[] {
+  const changed = event(kernel, context, record, type);
+  const assignmentId = record.jarvisAssignmentId;
+  if (assignmentId === undefined || assignmentId === previousAssignmentId) return [changed];
+  return [
+    changed,
+    {
+      ...changed,
+      id: assignmentId,
+      type: "reminder.jarvis_assigned.v1",
+      payload: { todoId: record.id },
+    },
+  ];
+}
 export function createReminder(
   kernel: Kernel,
   context: CommandContext,
@@ -101,12 +160,14 @@ export function createReminder(
       const valid = validateTrigger(kernel, command.trigger);
       if (!valid.ok) return valid;
       const nextDueAt = nextTriggerAt(command.trigger, kernel.clock.now());
+      const assigned = command.trigger === null && command.assignToJarvis === true;
       const record = ReminderSchema.parse({
         id,
         text: command.text,
         ...(command.note === undefined ? {} : { note: command.note }),
         trigger: command.trigger,
         status: "pending",
+        ...(assigned ? { jarvisAssignmentId: kernel.ids.nextId() } : {}),
         identityId: command.identityId,
         ...(command.threadId === undefined ? {} : { threadId: command.threadId }),
         revision: 0,
@@ -118,14 +179,17 @@ export function createReminder(
         id,
         JSON.stringify(record),
       );
-      return ok({ value: record, events: [event(kernel, context, record, "reminder.created.v1")] });
+      return ok({
+        value: record,
+        events: reminderEvents(kernel, context, record, "reminder.created.v1"),
+      });
     },
   );
 }
 function mutateReminder(
   kernel: Kernel,
   context: CommandContext,
-  command: { idempotencyKey: string; reminderId: string; expectedRevision: number },
+  command: ReminderMutation,
   scope: string,
   type: EventName,
   change: (current: Reminder) => Result<Reminder>,
@@ -153,10 +217,87 @@ function mutateReminder(
           JSON.stringify(record),
           record.id,
         );
-      return ok({ value: record, events: [event(kernel, context, record, type)] });
+      return ok({
+        value: record,
+        events: reminderEvents(kernel, context, record, type, current.jarvisAssignmentId),
+      });
     },
   );
 }
+export function editReminderContent(
+  kernel: Kernel,
+  context: CommandContext,
+  command: ReminderMutation & { text?: string | undefined; note?: string | null | undefined },
+): Result<Reminder> {
+  return mutateReminder(
+    kernel,
+    context,
+    command,
+    "reminder.edit_content",
+    "reminder.updated.v1",
+    (current) => {
+      const edited = { ...current };
+      if (command.text !== undefined) edited.text = command.text;
+      if (command.note === null) delete edited.note;
+      else if (command.note !== undefined) edited.note = command.note;
+      return ok(edited);
+    },
+  );
+}
+
+export function reopenTodo(
+  kernel: Kernel,
+  context: CommandContext,
+  command: ReminderMutation,
+): Result<Reminder> {
+  return mutateReminder(
+    kernel,
+    context,
+    command,
+    "todo.reopen",
+    "reminder.reopened.v1",
+    (current) => {
+      if (current.trigger !== null || current.status !== "done") {
+        return conflict({
+          kind: "unavailable",
+          entity: "todo",
+          reason: "Only a completed to-do can be reopened.",
+        });
+      }
+      const reopened = { ...current, status: "pending" as const };
+      delete reopened.jarvisAssignmentId;
+      return ok(reopened);
+    },
+  );
+}
+
+export function pauseReminder(
+  kernel: Kernel,
+  context: CommandContext,
+  command: ReminderMutation,
+): Result<Reminder> {
+  return mutateReminder(
+    kernel,
+    context,
+    command,
+    "reminder.pause",
+    "reminder.paused.v1",
+    (current) => {
+      if (current.trigger === null || current.status === "done") {
+        return conflict({
+          kind: "unavailable",
+          entity: "reminder",
+          reason: "Only an active reminder can be paused.",
+        });
+      }
+      const paused = { ...current, status: "paused" as const };
+      delete paused.nextDueAt;
+      delete paused.snoozedUntilPcId;
+      return ok(paused);
+    },
+  );
+}
+
 export function updateReminder(
   kernel: Kernel,
   context: CommandContext,
@@ -175,9 +316,16 @@ export function updateReminder(
       delete base.nextDueAt;
       delete base.note;
       delete base.snoozedUntilPcId;
+      delete base.jarvisAssignmentId;
       const nextDueAt = nextTriggerAt(command.trigger, kernel.clock.now());
+      const jarvisAssignmentId =
+        command.trigger !== null || command.assignToJarvis === false
+          ? undefined
+          : (current.jarvisAssignmentId ??
+            (command.assignToJarvis === true ? kernel.ids.nextId() : undefined));
       return ok({
         ...base,
+        ...(jarvisAssignmentId === undefined ? {} : { jarvisAssignmentId }),
         text: command.text,
         ...(command.note === undefined ? {} : { note: command.note }),
         trigger: command.trigger,
@@ -202,6 +350,7 @@ export function completeReminder(
       const base = { ...current };
       delete base.nextDueAt;
       delete base.snoozedUntilPcId;
+      delete base.jarvisAssignmentId;
       const repeating =
         current.trigger?.kind === "repeat" ||
         (current.trigger?.kind === "at_pc" && current.trigger.repeat);
@@ -229,6 +378,7 @@ export function snoozeReminder(
       const base = { ...current };
       delete base.nextDueAt;
       delete base.snoozedUntilPcId;
+      delete base.jarvisAssignmentId;
       if (command.atPcNodeId !== undefined) {
         const valid = validateTrigger(kernel, {
           kind: "at_pc",

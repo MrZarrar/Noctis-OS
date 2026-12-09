@@ -1,5 +1,5 @@
 import type { HealthReport, HealthStats, HealthStatus, HealthTrace } from "@noctis/contracts";
-import { HealthReportSchema } from "@noctis/contracts";
+import { HEALTH_REPORT_STALE_AFTER_MS, HealthReportSchema } from "@noctis/contracts";
 
 /**
  * Everything the Health page shows, worked out from report.json alone. Display
@@ -7,7 +7,6 @@ import { HealthReportSchema } from "@noctis/contracts";
  * inference, and every number a label shows is one glycolens wrote.
  */
 
-const STALE_AFTER_MS = 8 * 24 * 3_600_000;
 const MINUTE = 60_000;
 
 /** report.json times are naive local; the browser reads them in its own zone, the home PC's. */
@@ -30,7 +29,7 @@ export function viewState(status: HealthStatus, now: Date): HealthViewState {
   if (!parsed.success)
     return { kind: "unreadable", reason: "this report has a shape Noctis does not know" };
   const report = parsed.data;
-  const old = now.getTime() - local(report.generated_at) > STALE_AFTER_MS;
+  const old = now.getTime() - local(report.generated_at) > HEALTH_REPORT_STALE_AFTER_MS;
   return {
     kind: "ok",
     report,

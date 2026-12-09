@@ -6,6 +6,7 @@ import {
   LightsSetPayloadSchema,
   LightsStatePayloadSchema,
   LightStateSchema,
+  lightControlsForChange,
   type LightChange,
   type LightsConfig,
   type LightsEvidence,
@@ -26,7 +27,7 @@ export function lightsProcessSession(env: NodeJS.ProcessEnv = process.env): stri
   return env.NOCTIS_LIGHTS_SESSION || PROCESS_SESSION;
 }
 export interface LightDriver {
-  state(): Promise<Omit<LightState, "name" | "kind">>;
+  state(includeControls?: boolean): Promise<Omit<LightState, "name" | "kind">>;
   set(change: LightChange): Promise<void>;
 }
 export interface LightsOptions {
@@ -37,6 +38,50 @@ export interface LightsOptions {
 
 function cancelled(signal?: AbortSignal): void {
   if (signal?.aborted) throw new AdapterRefused("job was cancelled");
+}
+
+function verifyLight(change: LightChange, state: LightState | undefined) {
+  const light = change.light;
+  if (!state?.online || state.error !== undefined)
+    return {
+      light,
+      verified: false,
+      reason: state?.error ?? "The light did not report its state.",
+    };
+  const near = (expected: number | undefined, actual: number | undefined, tolerance: number) =>
+    expected === undefined || (actual !== undefined && Math.abs(expected - actual) <= tolerance);
+  const hueMatches =
+    near(change.hue, state.hue, 1) ||
+    (change.hue !== undefined &&
+      state.hue !== undefined &&
+      Math.abs(change.hue - state.hue) >= 359);
+  const verified =
+    (change.on === undefined || change.on === state.on) &&
+    near(change.brightness, state.brightness, 1) &&
+    (change.hue === undefined || state.mode === "colour") &&
+    hueMatches &&
+    near(change.saturation, state.saturation, 1) &&
+    ((change.colorTempK === undefined && change.mode === undefined) || state.mode === "white") &&
+    near(change.colorTempK, state.colorTempK, 50);
+  return verified
+    ? { light, verified }
+    : { light, verified, reason: "Readback differed from the requested state." };
+}
+
+function finalLightChanges(changes: LightChange[]): LightChange[] {
+  const byLight = new Map<string, LightChange>();
+  for (const change of changes) {
+    const merged = { ...byLight.get(change.light), ...change };
+    if (change.hue !== undefined) {
+      delete merged.mode;
+      delete merged.colorTempK;
+    } else if (change.mode !== undefined || change.colorTempK !== undefined) {
+      delete merged.hue;
+      delete merged.saturation;
+    }
+    byLight.set(change.light, merged);
+  }
+  return [...byLight.values()];
 }
 
 export function createLightsService(options: LightsOptions = {}) {
@@ -77,7 +122,7 @@ export function createLightsService(options: LightsOptions = {}) {
       }
       const client = tuya;
       value = {
-        state: () => client.state(light.id),
+        state: (includeControls) => client.state(light.id, includeControls),
         set: (change) => client.set(light.id, change),
       };
     }
@@ -100,13 +145,18 @@ export function createLightsService(options: LightsOptions = {}) {
           300,
         );
   };
-  const job = (input?: unknown, signal?: AbortSignal): Promise<LightsEvidence> => {
+  const job = (input?: unknown, signal?: AbortSignal, dotRead = false): Promise<LightsEvidence> => {
     const run = async () => {
       cancelled(signal);
       const config = readLightsConfig(env);
+      const payload = input === undefined ? undefined : LightsSetPayloadSchema.parse(input);
+      const dot = dotRead || payload?.dot === true;
+      const allowed = dot
+        ? config.lights.filter((light) => config.dotLights.includes(light.name))
+        : config.lights;
+      const allowedName = (name: string) => allowed.some((light) => light.name === name);
       let changes: LightChange[] = [];
-      if (input !== undefined) {
-        const payload = LightsSetPayloadSchema.parse(input);
+      if (payload !== undefined) {
         if ("scene" in payload) {
           const scene = Object.hasOwn(config.scenes, payload.scene)
             ? config.scenes[payload.scene]
@@ -115,8 +165,10 @@ export function createLightsService(options: LightsOptions = {}) {
           changes = scene;
         } else changes = payload.changes;
         for (const change of changes) {
-          if (!config.lights.some((light) => light.name === change.light))
-            throw new AdapterRefused(`unknown light ${change.light}`);
+          if (!allowedName(change.light))
+            throw new AdapterRefused(
+              dot ? "A light is outside the Dot allowlist." : `unknown light ${change.light}`,
+            );
         }
       }
       return withLightsLock(
@@ -134,10 +186,44 @@ export function createLightsService(options: LightsOptions = {}) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT")
               throw new AdapterRefused("could not read lights authentication refusal");
           }
+          const readLight = async (light: ConfigLight): Promise<LightState> => {
+            const base = {
+              name: light.name,
+              kind: light.kind,
+              online: false,
+              ...(dot && light.room !== undefined ? { room: light.room } : {}),
+            };
+            if (blocked.has(light.kind)) return { ...base, error: await failure(light, undefined) };
+            try {
+              return LightStateSchema.parse({
+                ...base,
+                ...(await driver(light, config).state(dot)),
+              });
+            } catch (error) {
+              return { ...base, error: await failure(light, error) };
+            }
+          };
+          if (dot && changes.length > 0) {
+            const targets = allowed.filter((light) =>
+              changes.some((change) => change.light === light.name),
+            );
+            const before = await Promise.all(targets.map(readLight));
+            for (const change of changes) {
+              const light = before.find((entry) => entry.name === change.light);
+              if (!light?.online) throw new AdapterRefused(`${change.light} is unavailable.`);
+              const unsupported = lightControlsForChange(change).filter(
+                (control) => !light.controls?.includes(control),
+              );
+              if (unsupported.length > 0)
+                throw new AdapterRefused(
+                  `${change.light}: unsupported controls (${unsupported.join(", ")}).`,
+                );
+            }
+          }
           const errors = new Map<string, string>();
           for (const change of changes) {
             cancelled(signal);
-            const light = config.lights.find((entry) => entry.name === change.light)!;
+            const light = allowed.find((entry) => entry.name === change.light)!;
             if (blocked.has(light.kind)) continue;
             try {
               await driver(light, config).set(change);
@@ -145,30 +231,31 @@ export function createLightsService(options: LightsOptions = {}) {
               errors.set(light.name, await failure(light, error));
             }
           }
-          const lights: LightState[] = [];
           cancelled(signal);
-          // Every light at once: one slow bulb or cloud round trip no longer holds up the others.
-          lights.push(
-            ...(await Promise.all(
-              config.lights.map(async (light) => {
-                let state: LightState = { name: light.name, kind: light.kind, online: false };
-                if (blocked.has(light.kind)) state.error = await failure(light, undefined);
-                else {
-                  try {
-                    state = LightStateSchema.parse({
-                      ...state,
-                      ...(await driver(light, config).state()),
-                    });
-                  } catch (error) {
-                    state.error = await failure(light, error);
-                  }
-                  if (errors.has(light.name)) state.error = errors.get(light.name)!;
-                }
-                return state;
-              }),
-            )),
+          const lights = await Promise.all(
+            allowed.map(async (light) => {
+              const state = await readLight(light);
+              const error = errors.get(light.name);
+              return error === undefined ? state : { ...state, error };
+            }),
           );
-          return LightsEvidenceSchema.parse({ lights, scenes: Object.keys(config.scenes) });
+          const scenes = Object.entries(config.scenes)
+            .filter(([, scene]) => !dot || scene.every((change) => allowedName(change.light)))
+            .map(([name]) => name);
+          return LightsEvidenceSchema.parse({
+            lights,
+            scenes,
+            ...(dot && payload !== undefined
+              ? {
+                  verification: finalLightChanges(changes).map((change) =>
+                    verifyLight(
+                      change,
+                      lights.find((light) => light.name === change.light),
+                    ),
+                  ),
+                }
+              : {}),
+          });
         },
         signal,
       );
@@ -178,7 +265,7 @@ export function createLightsService(options: LightsOptions = {}) {
     return next;
   };
   return {
-    state: (signal?: AbortSignal) => job(undefined, signal),
+    state: (signal?: AbortSignal, dot?: boolean) => job(undefined, signal, dot),
     set: (input: unknown, signal?: AbortSignal) => job(input, signal),
   };
 }
@@ -210,8 +297,8 @@ export function createLightsAdapters(
       cancelled(context.signal);
       const target = service ?? lightsService(context.env);
       if (capability === "lights.state") {
-        LightsStatePayloadSchema.parse(payload);
-        return target.state(context.signal);
+        const { dot } = LightsStatePayloadSchema.parse(payload);
+        return target.state(context.signal, dot);
       }
       return target.set(payload, context.signal);
     };

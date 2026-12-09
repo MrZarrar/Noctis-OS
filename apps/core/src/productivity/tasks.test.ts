@@ -25,7 +25,13 @@ import {
   createProductivityScheduler,
   proposeTaskUpdate,
 } from "./tasks.js";
-import { createReminder, getReminder, completeReminder, snoozeReminder } from "./service.js";
+import {
+  createReminder,
+  getReminder,
+  completeReminder,
+  pauseReminder,
+  snoozeReminder,
+} from "./service.js";
 import { grantStandingPermission, requestAuthority, getApproval } from "../authority/service.js";
 
 const START = Date.parse("2026-10-14T10:00:00Z");
@@ -460,6 +466,19 @@ describe("scheduled tasks and shared reminder firing", () => {
       trigger: { kind: "at_pc", nodeId: f.nodeId, repeat: false },
     });
     if (!reminder.ok) throw Error("reminder");
+    const paused = createReminder(f.kernel, f.context, {
+      idempotencyKey: "paused-observatory",
+      text: "Check the observatory door",
+      trigger: reminder.value.trigger,
+    });
+    if (!paused.ok) throw Error("paused reminder");
+    expect(
+      pauseReminder(f.kernel, f.context, {
+        reminderId: paused.value.id,
+        expectedRevision: 0,
+        idempotencyKey: "pause-observatory",
+      }).ok,
+    ).toBe(true);
     expect(getReminder(f.kernel.db, reminder.value.id)?.status).toBe("pending");
     const signal = (present: boolean) =>
       f.kernel.broker.publish([
@@ -482,6 +501,10 @@ describe("scheduled tasks and shared reminder firing", () => {
     signal(true);
     signal(true);
     expect(getReminder(f.kernel.db, reminder.value.id)?.revision).toBe(1);
+    expect(getReminder(f.kernel.db, paused.value.id)).toMatchObject({
+      status: "paused",
+      revision: 1,
+    });
   });
   it("preserves the scheduled time when the owner runs a repeating task early", () => {
     const f = fixture();
