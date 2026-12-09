@@ -18,7 +18,10 @@ export type DotLights = Pick<LightsGateway, "status" | "set">;
 
 const Target = z.strictObject({ kind: z.enum(["light", "room"]), name: LightNameSchema });
 type Target = z.infer<typeof Target>;
+// ChatGPT may attach transport metadata to tool arguments. It is ignored, not authorization.
+const dotTransportMetadata = z.unknown().optional();
 const Write = z.strictObject({
+  dot: dotTransportMetadata,
   target: z.strictObject({ kind: z.enum(["light", "room", "scene"]), name: LightNameSchema }),
   change: LightSettingsSchema.optional(),
   ownerAuthorized: z.literal(true),
@@ -75,7 +78,11 @@ export function registerDotLights(
     {
       description:
         "On the owner's direct request, list allowlisted lights, rooms and configured scenes, with current state and supported controls. Optionally read one exact light or room.",
-      inputSchema: z.strictObject({ ownerRequested: z.literal(true), target: Target.optional() }),
+      inputSchema: z.strictObject({
+        dot: dotTransportMetadata,
+        ownerRequested: z.literal(true),
+        target: Target.optional(),
+      }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async ({ target }) => {

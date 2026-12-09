@@ -940,30 +940,44 @@ describe("the Dot scope", () => {
     const sent: unknown[] = [];
     const t = await setup({
       lights: {
-      status: () => Promise.resolve(online
-          ? { granted: true, nodeOnline: true, nodeId: NODE, lights: inventory }
-          : { granted: true, nodeOnline: false, nodeId: NODE }),
-      set: (_context, command, audience) => {
+        status: () =>
+          Promise.resolve(
+            online
+              ? { granted: true, nodeOnline: true, nodeId: NODE, lights: inventory }
+              : { granted: true, nodeOnline: false, nodeId: NODE },
+          ),
+        set: (_context, command, audience) => {
           sent.push({ command, audience });
-        return Promise.resolve({
+          return Promise.resolve({
             ...inventory,
             lights: [{ ...inventory.lights[0]!, on: true }, inventory.lights[1]!],
             verification: [
               { light: desk.name, verified: true },
               { light: shelf.name, verified: false, reason: "Fictional device refused." },
             ],
-        });
+          });
         },
       },
     });
     const client = await t.connect("dot");
     const call = (name: string, args: Record<string, unknown>) =>
       client.callTool({ name, arguments: args });
-    const list = json(await call("list_lights", { ownerRequested: true }));
+    const dot = { source: "fictional-gateway" };
+    const list = json(await call("list_lights", { ownerRequested: true, dot }));
     expect(list).toMatchObject({
       rooms: [{ name: "Model lab", lights: [desk.name, shelf.name] }],
       scenes: ["fictional-demo"],
     });
+    const targeted = json(
+      await call("list_lights", {
+        ownerRequested: true,
+        target: { kind: "light", name: desk.name },
+        dot,
+      }),
+    );
+    expect(targeted).toMatchObject({ lights: [{ name: desk.name }] });
+    expect((await call("list_lights", { dot })).isError).toBe(true);
+    expect((await call("list_lights", { ownerRequested: true, other: dot })).isError).toBe(true);
     for (const args of [
       { target: { kind: "light", name: "Model" }, change: { on: true }, ownerAuthorized: true },
       {
@@ -971,15 +985,28 @@ describe("the Dot scope", () => {
         change: { hue: 60, saturation: 80 },
         ownerAuthorized: true,
       },
-      { target: { kind: "room", name: "Model lab" }, change: { on: true } },
+      { target: { kind: "room", name: "Model lab" }, change: { on: true }, dot },
+      {
+        target: { kind: "light", name: desk.name, dot },
+        change: { on: true },
+        ownerAuthorized: true,
+        dot,
+      },
+      {
+        target: { kind: "light", name: desk.name },
+        change: { on: true },
+        ownerAuthorized: true,
+        other: dot,
+      },
     ])
       expect((await call("set_lights", args)).isError).toBe(true);
     expect(sent).toEqual([]);
     const changed = json(
       await call("set_lights", {
-          target: { kind: "room", name: "Model lab" },
-          change: { on: true },
-          ownerAuthorized: true,
+        target: { kind: "room", name: "Model lab" },
+        change: { on: true },
+        ownerAuthorized: true,
+        dot,
       }),
     );
     expect(changed).toMatchObject({
