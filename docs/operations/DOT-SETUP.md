@@ -81,32 +81,39 @@ What the connector exposes, and what protects it:
   what it will allow. PKCE is required. Redirects are limited to chatgpt.com and chat.openai.com.
 - Disconnect Dot at any time with the Disconnect button in Settings under ChatGPT Dot.
 
-Funnel needs the `funnel` attribute for the PC in the tailnet policy. The address is the PC's own host name. Do not assume Funnel
-works on the `svc:noctis` service name, which has not been tried. Check `tailscale funnel --help` for the
-installed version, then publish each path to the core on port 7718:
+Use port 10000. Ports 443 and 8443 on this PC already carry other tailnet-only services, and Funnel publishes
+everything on a port, so publishing there would expose them too. Do not try the `svc:noctis` service name.
+
+The first command may print a `login.tailscale.com` link instead, because Funnel needs the `funnel` attribute for
+this PC in the tailnet policy. Open the link, approve it, and run the command again.
 
 ```powershell
-foreach ($path in '/mcp','/authorize','/token','/register','/revoke','/oauth','/.well-known') {
-  tailscale funnel --bg --https=443 --set-path=$path "http://127.0.0.1:7718$path"
-}
+tailscale funnel --bg --https=10000 --set-path=/mcp http://127.0.0.1:7718/mcp
+foreach ($p in '/authorize','/token','/register','/revoke','/oauth','/.well-known') { tailscale funnel --bg --https=10000 --set-path=$p "http://127.0.0.1:7718$p" }; tailscale funnel status
 ```
 
-Then give the core the address, as user environment variables for the "Noctis core" task, and restart the task:
+In the status, only `https://zarrarpc.tail9594ed.ts.net:10000` may say Funnel on, with only those seven paths. The
+443, 8443 and `noctis` entries must still say tailnet only. If not, run `tailscale funnel reset`.
+
+The core does not read Windows environment variables: its launcher `recover.cjs` builds a fixed set. Add the two
+addresses there (a backup is made first) and restart the core. `NOCTIS_TAILNET_URL` is the private address you open
+Noctis on; your sign-in cookie belongs to it, so the Approve step happens there and never on the public one. It is
+already in the launcher's allowed origins.
 
 ```powershell
-[Environment]::SetEnvironmentVariable('NOCTIS_PUBLIC_URL', 'https://zarrarpc.tail9594ed.ts.net', 'User')
+$f='C:\Users\mmush\Documents\Noctis-cutover\20261125-101012\refresh-20261125-1706\receiver\recover.cjs'; Copy-Item $f "$f.bak"; (Get-Content $f -Raw).Replace("NOCTIS_LOG_LEVEL:'info'}","NOCTIS_LOG_LEVEL:'info',NOCTIS_PUBLIC_URL:'https://zarrarpc.tail9594ed.ts.net:10000',NOCTIS_TAILNET_URL:'https://noctis.tail9594ed.ts.net'}") | Set-Content $f -NoNewline; Stop-ScheduledTask 'Noctis core'; Start-ScheduledTask 'Noctis core'; Start-Sleep 5; (Get-ScheduledTask 'Noctis core').State
 ```
 
-Also give the core your private tailnet address, the one you open Noctis on, as `NOCTIS_TAILNET_URL` (for example
-`https://noctis.tail9594ed.ts.net`). Your sign-in cookie belongs to that address, so the Approve step happens there
-and never on the public one. It must already be in `NOCTIS_ALLOWED_ORIGINS`, which it is if the web app works there.
-Then switch on **Let ChatGPT's Dot connect to Noctis** in Settings. To take the address down again, run `tailscale funnel reset`.
+Then switch on **Let ChatGPT's Dot connect to Noctis** in Settings. Check from outside the tailnet (phone with wifi
+and Tailscale off): `https://zarrarpc.tail9594ed.ts.net:10000/.well-known/oauth-authorization-server` answers with
+JSON, and `https://zarrarpc.tail9594ed.ts.net:10000/` does not. To take the address down, run `tailscale funnel reset`.
+Whether ChatGPT accepts a URL with a port has not been tried.
 
 ## 5. Add the connector in ChatGPT
 
 In ChatGPT, open Settings, then Connectors, and add a custom connector.
 
-1. The URL is `https://zarrarpc.tail9594ed.ts.net/mcp` (the address from step 4, plus `/mcp`).
+1. The URL is `https://zarrarpc.tail9594ed.ts.net:10000/mcp` (the address from step 4, plus `/mcp`).
 2. Choose OAuth. ChatGPT registers itself and opens a Noctis page.
 3. The page on the public address has one button, Continue to Noctis. It opens the same request on your tailnet
    address, so use a browser on your tailnet (your PC or your phone with Tailscale on).
