@@ -105,7 +105,7 @@ tasks. It adds an interface to Noctis and replaces nothing.
 
 | | Actions |
 |---|---|
-| Freely | Read threads, tasks, reminders, vault and status. Save inbox notes. Create reminders and to-dos. Start and steer Claude or Codex sessions on any shared folder. |
+| Freely | Read threads, tasks, reminders, to-dos, Noctis notes, vault and status. Save inbox notes. Create reminders, to-dos and Noctis notes. Start and steer Claude or Codex sessions on any shared folder. |
 | Owner confirms on the call | New scheduled tasks, edits to existing vault notes, approvals raised inside sessions Dot started. |
 | Never | Settings, deleting what cannot be got back, spending money, posting as the owner. |
 
