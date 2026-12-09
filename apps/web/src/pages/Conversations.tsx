@@ -103,35 +103,45 @@ export function Conversations({
   /** Bumped after a rename or an archive, so the list reads again. */
   const [changes, setChanges] = useState(0);
   const [renaming, setRenaming] = useState<{ id: string; title: string }>();
+  const [search, setSearch] = useState("");
   const now = Date.now();
 
   useEffect(() => {
     let live = true;
+    const query = new URLSearchParams({ identityId });
 
-    setConversations(undefined);
-    void transport
-      .request("GET", `/conversations?identityId=${identityId}${archived ? "&archived=1" : ""}`)
-      .then((response) => {
-        const parsed = ListSchema.safeParse(response.body);
+    if (archived) query.set("archived", "1");
+    if (search.trim() !== "") query.set("q", search.trim());
 
-        if (live) {
-          if (parsed.success) {
-            setConversations(parsed.data.conversations);
-          } else {
-            setProblem("The core did not answer with conversations.");
-          }
-        }
-      })
-      .catch(() => {
-        if (live) {
-          setProblem("The core did not answer.");
-        }
-      });
+    // Typing waits a moment so each key is not a request; the list stays until the answer.
+    const timer = setTimeout(
+      () =>
+        void transport
+          .request("GET", `/conversations?${query.toString()}`)
+          .then((response) => {
+            const parsed = ListSchema.safeParse(response.body);
+
+            if (live) {
+              if (parsed.success) {
+                setConversations(parsed.data.conversations);
+              } else {
+                setProblem("The core did not answer with conversations.");
+              }
+            }
+          })
+          .catch(() => {
+            if (live) {
+              setProblem("The core did not answer.");
+            }
+          }),
+      search === "" ? 0 : 250,
+    );
 
     return () => {
       live = false;
+      clearTimeout(timer);
     };
-  }, [transport, identityId, archived, changes]);
+  }, [transport, identityId, archived, changes, search]);
 
   useEffect(() => {
     if (step.kind !== "sessions") {
@@ -259,6 +269,7 @@ export function Conversations({
               aria-pressed={archived}
               onClick={() => {
                 setRenaming(undefined);
+                setConversations(undefined);
                 setArchived(!archived);
               }}
               style={buttonStyle}
@@ -278,13 +289,23 @@ export function Conversations({
       {step.kind === "list" && (
         <>
           <SectionHeading>{archived ? "Archived" : "Conversations"}</SectionHeading>
+          <input
+            type="search"
+            aria-label="Search conversations"
+            placeholder="Search titles and messages"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            style={{ ...rowStyle, minHeight: 44, cursor: "text" }}
+          />
           {conversations === undefined ? (
             <p style={{ margin: 0, color: typography.color.muted }}>Loading…</p>
           ) : conversations.length === 0 ? (
             <p style={{ margin: 0, color: typography.color.muted }}>
-              {archived
-                ? "Nothing archived."
-                : "Nothing yet. Start a new conversation, or continue a session from one of your PCs."}
+              {search.trim() !== ""
+                ? `Nothing ${archived ? "archived " : ""}mentions "${search.trim()}".`
+                : archived
+                  ? "Nothing archived."
+                  : "Nothing yet. Start a new conversation, or continue a session from one of your PCs."}
             </p>
           ) : (
             conversationGroups(conversations).map((group) =>
@@ -414,7 +435,7 @@ export function Conversations({
               ),
             )
           )}
-          {!archived && (
+          {!archived && search.trim() === "" && (
             <LiveSessionList
               transport={transport}
               onOpen={(session) => {

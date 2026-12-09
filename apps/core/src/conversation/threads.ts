@@ -77,7 +77,11 @@ export function listConversations(
   db: NoctisDatabase,
   identityId: string,
   archived = false,
+  search = "",
 ): ConversationSummary[] {
+  // Case-insensitive substring on the title or anything said in the thread.
+  // ponytail: a LIKE scan over every message; an FTS5 index if this gets slow.
+  const like = `%${search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const rows = db
     .prepare(
       `SELECT ${THREAD_COLUMNS},
@@ -92,10 +96,14 @@ export function listConversations(
          FROM identity_threads t
         WHERE identity_id = ? AND objective_id IS NULL AND parent_thread_id IS NULL
           AND (archived_at IS NOT NULL) = ?
+          AND (? = '%%' OR t.title LIKE ? ESCAPE '\\' OR EXISTS (
+                SELECT 1 FROM identity_messages m
+                  JOIN identity_message_content c ON c.message_id = m.id
+                 WHERE m.thread_id = t.id AND c.body LIKE ? ESCAPE '\\'))
         ORDER BY COALESCE(last_at, created_at) DESC, id DESC
         LIMIT ?`,
     )
-    .all(identityId, archived ? 1 : 0, MAX_CONVERSATIONS) as Array<
+    .all(identityId, archived ? 1 : 0, like, like, like, MAX_CONVERSATIONS) as Array<
     ThreadRow & { last_at: string | null; last_body: string | null; task_json: string | null }
   >;
 

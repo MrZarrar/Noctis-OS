@@ -2802,6 +2802,34 @@ describe("many conversations", () => {
     }
   });
 
+  it("searches conversations by title and by anything said in them", async () => {
+    const core = await startTestCore();
+    await setDefault(core);
+    const created = await command(core, "conversation.create_thread", {
+      idempotencyKey: "searchable",
+      identityId: "vesper",
+    });
+    const threadId = created.body.id as string;
+    await send(core, "Glycolens_100%", { threadId, text: "how is glycolens doing" });
+    await command(core, "conversation.rename_thread", {
+      idempotencyKey: "search-rename",
+      threadId,
+      title: "Pump settings",
+    });
+    await send(core, "elsewhere", { text: "something unrelated" });
+    const ids = async (q: string) =>
+      (
+        (await read(core, `/conversations?identityId=vesper&q=${encodeURIComponent(q)}`)).body
+          .conversations as Body[]
+      ).map((conversation) => conversation.id);
+
+    expect(await ids("GLYCOLENS")).toEqual([threadId]);
+    expect(await ids("pump")).toEqual([threadId]);
+    expect(await ids("%")).toEqual([]);
+    expect(await ids("unrelated")).not.toContain(threadId);
+    expect((await ids("")).length).toBe(2);
+  });
+
   it("starts free chat afresh, keeping the old one as a conversation on the list", async () => {
     const core = await startTestCore();
     const startFresh = (key: string) =>
