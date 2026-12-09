@@ -200,6 +200,25 @@ export function createPusher(deps: EventsDeps): {
       return undefined;
     }
 
+    // A client whose tokens are all revoked, expired or rotated away has lost its access.
+    if (sub !== undefined) {
+      const at = new Date(clock.now()).toISOString();
+      const live = db
+        .prepare(
+          `SELECT 1 FROM mcp_tokens
+             WHERE scope = 'dot' AND subject = ? AND revoked_at IS NULL AND expires_at > ?
+           UNION ALL
+           SELECT 1 FROM mcp_oauth_refresh
+             WHERE client_id = ? AND revoked_at IS NULL AND used_at IS NULL AND expires_at > ?`,
+        )
+        .get(sub.client_id, at, sub.client_id, at);
+
+      if (live === undefined) {
+        remove(id);
+        return undefined;
+      }
+    }
+
     return sub;
   };
 

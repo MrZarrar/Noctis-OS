@@ -204,6 +204,23 @@ describe("MCP Events on the Dot server", () => {
 });
 
 describe("pushing a feed item", () => {
+  it("skips and deletes a subscription whose client has no live token", async () => {
+    for (const kill of [
+      `UPDATE mcp_tokens SET revoked_at = '2000-01-01T00:00:00.000Z'`,
+      `UPDATE mcp_tokens SET expires_at = '2000-01-01T00:00:00.000Z'`,
+    ]) {
+      const t = await setup();
+      await t.subscribe();
+      t.calls.length = 0;
+      t.kernel.db.prepare(kill).run();
+      t.pusher.push([item()]);
+      await t.pusher.idle();
+
+      expect(t.calls).toHaveLength(0);
+      expect(rows(t)).toHaveLength(0);
+    }
+  });
+
   it("signs a one-event delivery the Standard Webhooks way", async () => {
     const t = await setup();
     await t.subscribe();

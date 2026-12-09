@@ -391,4 +391,30 @@ describe("the Dot connector OAuth", () => {
     expect(verifyMcpToken(t.kernel.db, next.access_token, t.kernel.clock.now())).toBeUndefined();
     expect((await refresh(next.refresh_token)).status).toBe(400);
   });
+
+  it("removes the client's event subscriptions when a used refresh token comes back", async () => {
+    const t = await setup();
+    const flow = await t.approved();
+    const first = (await (await grant(t, flow).exchange()).json()) as { refresh_token: string };
+    const refresh = () =>
+      t.token({
+        grant_type: "refresh_token",
+        client_id: flow.client.client_id,
+        refresh_token: first.refresh_token,
+      });
+    const add = (id: string, clientId: string) =>
+      t.kernel.db
+        .prepare(
+          `INSERT INTO dot_subscriptions (id, client_id, url, secret, kinds_json, verified_at, expires_at, created_at)
+           VALUES (?, ?, 'https://api.openai.com/x', 's', '[]', '2026-12-09T00:00:00.000Z', '2099-01-01T00:00:00.000Z', '2026-12-09T00:00:00.000Z')`,
+        )
+        .run(id, clientId);
+    add("mine", flow.client.client_id);
+    add("other", "someone-else");
+
+    expect((await refresh()).status).toBe(200);
+    expect((await refresh()).status).toBe(400);
+    const left = t.kernel.db.prepare(`SELECT id FROM dot_subscriptions`).all();
+    expect(left).toEqual([{ id: "other" }]);
+  });
 });

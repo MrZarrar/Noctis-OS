@@ -148,6 +148,9 @@ class Provider implements OAuthServerProvider {
                                      WHERE scope = 'dot' AND revoked_at IS NULL AND expires_at > ?)`,
         )
         .run(cutoff, live, live);
+      this.db
+        .prepare(`DELETE FROM dot_subscriptions WHERE client_id NOT IN (SELECT client_id FROM mcp_oauth_clients)`)
+        .run();
 
       const count = (
         this.db.prepare(`SELECT COUNT(*) AS n FROM mcp_oauth_clients`).get() as { n: number }
@@ -385,6 +388,7 @@ class Provider implements OAuthServerProvider {
       .prepare(`UPDATE mcp_oauth_refresh SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL`)
       .run(at, clientId);
     revokeMcpTokens(this.db, "dot", clientId, this.now());
+    this.db.prepare(`DELETE FROM dot_subscriptions WHERE client_id = ?`).run(clientId);
   }
 
   exchangeRefreshToken(
