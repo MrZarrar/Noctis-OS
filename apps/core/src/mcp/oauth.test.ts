@@ -182,6 +182,9 @@ describe("the Dot connector OAuth", () => {
     const t = await setup();
     const client = (await (await t.register()).json()) as { client_id: string };
     const page = await fetch(t.authorizeUrl(client.client_id, t.pkce().challenge));
+    // "no-referrer" makes the browser send `Origin: null` with the Approve form,
+    // which the origin gate refuses; same-origin still hides it from other sites.
+    expect(page.headers.get("referrer-policy")).toBe("same-origin");
     const html = await page.text();
     expect(html).not.toContain('name="request"');
     expect(html).toContain("Sign in");
