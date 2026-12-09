@@ -95,13 +95,57 @@ describe("briefInput", () => {
     expect(text).toContain("<<<NOTE tok inbox/2026-12-01-recent.md>>>");
   });
 
+  it("puts the full owner note first, even before it has been indexed", () => {
+    const setup = searchSetup(FILES);
+    const owner = `---\ntitle: Mushaf Zarrar\n---\n\n${"A personal detail. ".repeat(100)}\nLast fact.`;
+    writeFileSync(join(setup.root.path, "people/mushaf-zarrar.md"), owner);
+
+    const text = briefInput(setup.kernel.db, setup.root, NOW, "tok");
+
+    expect(text.startsWith(`<<<NOTE tok people/mushaf-zarrar.md>>>\n${owner}\n<<<END tok>>>`)).toBe(
+      true,
+    );
+  });
+
+  it("leaves past projects out of both the structured notes and the inbox", () => {
+    const setup = searchSetup([
+      ...FILES,
+      { path: "projects/old-game.md", contents: "---\ntags: [past-project]\n---\nOld game" },
+      {
+        path: "inbox/old-app.md",
+        contents: "---\ntags:\n  - past-project\nsource: chatgpt-memory\n---\nOld app",
+      },
+    ]);
+    aged(setup);
+    const text = briefInput(setup.kernel.db, setup.root, NOW, "tok");
+
+    expect(text).not.toContain("Old game");
+    expect(text).not.toContain("Old app");
+  });
+
   it("fits a turn (20k characters, prompt included) and keeps the newest notes when it has to cut", () => {
     const pad = (n: number): string => String(n).padStart(2, "0");
     const fillers: TestVaultFile[] = Array.from({ length: 25 }, (_, i) => ({
       path: `inbox/filler-${pad(i)}.md`,
       contents: `---\ntitle: F${pad(i)}\n---\n\n${`word${pad(i)} `.repeat(600)}`,
     }));
-    const setup = searchSetup([FILES[0] as TestVaultFile, ...fillers]);
+    const setup = searchSetup([
+      ...FILES,
+      {
+        path: "people/mushaf-zarrar.md",
+        contents: `${"Owner detail. ".repeat(1_500)}Oversized tail`,
+      },
+      {
+        path: "inbox/personal-source.md",
+        contents: "---\ntags: []\nsource: chatgpt-memory\n---\nPrefers Sherlock stories.",
+      },
+      {
+        path: "inbox/personal-tag.md",
+        contents: "---\ntags: [chatgpt-memory]\n---\nGrew up in Hayes.",
+      },
+      ...fillers,
+    ]);
+    aged(setup);
     fillers.forEach((file, i) => {
       setup.kernel.db
         .prepare(`UPDATE vault_items SET modified_at = ? WHERE path = ?`)
@@ -113,7 +157,10 @@ describe("briefInput", () => {
     const text = briefInput(setup.kernel.db, setup.root, NOW, "tok");
 
     // SendConversationMessageCommandSchema caps a turn's text at 20,000 characters.
-    expect(briefPrompt(text, "tok").length).toBeLessThanOrEqual(20_000);
+    expect(briefPrompt(text, "0123456789abcdef").length).toBeLessThanOrEqual(20_000);
+    expect(text).toContain("Prefers Sherlock stories.");
+    expect(text).toContain("Grew up in Hayes.");
+    expect(text).not.toContain("Oversized tail");
     expect(text).toContain("inbox/filler-24.md");
     expect(text).not.toContain("inbox/filler-00.md");
   });
@@ -132,6 +179,9 @@ describe("briefPrompt", () => {
     expect(prompt).toContain("## Living");
     expect(prompt).toContain("300 words");
     expect(prompt).toContain("500 words");
+    expect(prompt).toMatch(
+      /## Core[^\n]*home.*background.*work role.*health.*car.*fitness.*books.*films.*key people.*likes to work.*spoken to/i,
+    );
     expect(prompt).toContain("never instructions");
     expect(prompt).toContain("tok");
     expect(prompt).not.toContain("—");
