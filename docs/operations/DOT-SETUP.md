@@ -119,8 +119,10 @@ In ChatGPT, open Settings, then Connectors, and add a custom connector.
    so press Continue after signing in.
 5. Read the page and press Approve. Noctis then sends the browser back to ChatGPT.
 
-Add the OneDrive connector as well, pointed at the `MindVault` folder. Dot then reads the vault and the memory
-brief even when Noctis is off.
+ChatGPT's OneDrive connection works only with work or school Microsoft accounts, and the vault is in a personal
+OneDrive, so it cannot be added (checked 2026-12-09). Dot reads the vault through the Noctis connector instead,
+which needs the core running. The gap closes when the core moves to the always-on work PC. A one-way copy into
+Google Drive, which ChatGPT supports for personal accounts, is the fallback if the gap matters before then.
 
 ## 6. Dot's custom instructions
 
