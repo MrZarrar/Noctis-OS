@@ -249,7 +249,7 @@ class Provider implements OAuthServerProvider {
       .send(
         page(
           "Connect to Noctis",
-          `<h1>Connect ${name} to Noctis?</h1><p>${name} will be able to read your threads, tasks, reminders and notes, save inbox notes, create reminders and start or steer sessions. Scheduled tasks, edits to your notes and approvals still need you to confirm out loud. Nothing here can change settings, delete things, spend money or post as you.</p><p>It sends you back to <code>${where}</code>. You can disconnect it any time in Settings.</p><form method="post" action="${APPROVE_PATH}"><input type="hidden" name="request" value="${escapeHtml(id)}"><button class="primary" name="decision" value="approve">Approve</button><button name="decision" value="deny">Cancel</button></form>`,
+          `<h1>Connect ${name} to Noctis?</h1><p>${name} will be able to read your threads, tasks, reminders and notes, save inbox notes, create reminders and start or steer sessions. In Thought Palace, it can look up unarchived, non-sensitive thoughts, save short ideas you choose, and link a pair you ask it to connect. Scheduled tasks, edits to your notes and approvals still need you to confirm out loud. Nothing here can change settings, delete things, spend money or post as you.</p><p>It sends you back to <code>${where}</code>. You can disconnect it any time in Settings.</p><form method="post" action="${APPROVE_PATH}"><input type="hidden" name="request" value="${escapeHtml(id)}"><button class="primary" name="decision" value="approve">Approve</button><button name="decision" value="deny">Cancel</button></form>`,
         ),
       );
     return Promise.resolve();

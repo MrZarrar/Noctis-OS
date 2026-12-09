@@ -47,7 +47,7 @@ vault search tools once the node is on the new build.
 
 Open Settings. Each switch is off by default.
 
-- **Let Noctis write to the Vault** must be on for the brief and for Dot's inbox notes.
+- **Let Noctis write to the Vault** must be on for the brief, Dot's inbox notes and its Thought Palace saves.
 - **Help search find notes worded differently** writes a one-line summary and other phrasings for each note
   into Noctis's database. Your notes are not edited.
 - **Write a memory brief for every agent** writes `agent/memory-brief.md`. It runs with the nightly filing, so set
@@ -144,6 +144,15 @@ Saving what you learn:
   Write dates as literal ISO dates, such as 2026-12-08, never "yesterday".
 - Do not edit my notes. If one is wrong, use propose_vault_revision after I confirm.
 
+Thought Palace:
+- When we're exploring an idea, use find_palace_thoughts and read_palace_thought to bring in relevant older thoughts.
+  Compare them with what I'm saying and suggest connections I might want to explore.
+- I can brainstorm, journal or think aloud with you on a call. Only save something from it when I choose a short idea
+  and ask you to save it to Thought Palace. If you draft the wording, read it back and wait for me to agree.
+- Use save_palace_thought with only the chosen wording, up to 500 characters. Keep the rest of the call in our
+  conversation, including when preparing a handover. Tell me when Thought Palace confirms the save.
+- Use link_palace_thoughts when I explicitly ask you to connect two thoughts. Confirm which pair you linked.
+
 To-dos and Noctis notes:
 - Use list_todos and create_todo for things I need to do without a date. Use list_notes and create_note for
   notes on my Noctis Notes page. Facts about me, my people and my projects still go to save_inbox_note.
@@ -205,3 +214,17 @@ To verify (yours, once Dot is connected):
    so nothing is lost. Tell Claude what you saw either way.
 4. If the subscription is refused, the host ChatGPT sends the webhook from may be outside openai.com and
    chatgpt.com, which are the only hosts Noctis accepts. Tell Claude the host.
+
+## 9. Revisit and save thoughts from a call
+
+1. Start a call with Jarvis. Ask it to find an older Thought Palace entry on a topic and discuss how it relates to
+   what you are working through now.
+2. Pick a short idea and ask Jarvis to save it to Thought Palace. For example, "Save only this idea to Thought
+   Palace: Try a five-minute walk before making the decision."
+3. If you want to keep the connection, ask Jarvis to link the new entry to the older one. Ask it to read back
+   which two thoughts are linked.
+4. Open Thought Palace in Noctis. Check that the Gallery has one new thought and that its body contains exactly
+   the line you picked.
+
+If Jarvis cannot see `save_palace_thought`, check that the current core build is running and refresh the Noctis
+connector's tools in ChatGPT if that control is available.

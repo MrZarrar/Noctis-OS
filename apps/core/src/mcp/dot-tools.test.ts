@@ -4,12 +4,13 @@ import type { Server } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { ok } from "@noctis/domain";
+import { ok, serializePalaceEntry } from "@noctis/domain";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { listPalaceEntries, readPalaceEntry, savePalaceEntry } from "../palace/service.js";
 import { searchSetup } from "../vault/search-fixture.js";
 import { registerDotTools } from "./dot-tools.js";
 import type { DotDeps } from "./dot-tools.js";
@@ -30,7 +31,7 @@ afterEach(() => {
   servers = [];
 });
 
-async function setup(options: { dotEnabled?: boolean } = {}) {
+async function setup(options: { dotEnabled?: boolean; vaultWrites?: boolean } = {}) {
   const fixture = searchSetup([
     { path: "reference/note.md", contents: "# Note\n\nWe settled on the blue plan.\n" },
   ]);
@@ -38,7 +39,7 @@ async function setup(options: { dotEnabled?: boolean } = {}) {
   const dotDeps: DotDeps = {
     kernel: fixture.kernel,
     vaultRoot: fixture.root,
-    vaultEnv: () => ({ NOCTIS_VAULT_ALLOW_WRITES: "true" }),
+    vaultEnv: () => ({ NOCTIS_VAULT_ALLOW_WRITES: String(options.vaultWrites ?? true) }),
     isConnected: () => true,
     folders: () => [
       {
@@ -145,6 +146,10 @@ describe("the Dot scope", () => {
         "list_approvals",
         "list_folders",
         "save_inbox_note",
+        "save_palace_thought",
+        "find_palace_thoughts",
+        "read_palace_thought",
+        "link_palace_thoughts",
         "create_reminder",
         "create_todo",
         "create_note",
@@ -161,6 +166,8 @@ describe("the Dot scope", () => {
     }
     for (const name of [
       "save_inbox_note",
+      "save_palace_thought",
+      "link_palace_thoughts",
       "create_reminder",
       "create_todo",
       "create_note",
@@ -169,9 +176,128 @@ describe("the Dot scope", () => {
     ]) {
       expect(byName.get(name)).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     }
-    for (const name of ["list_threads", "list_todos", "list_notes", "noctis_updates"]) {
+    for (const name of [
+      "list_threads",
+      "list_todos",
+      "list_notes",
+      "noctis_updates",
+      "find_palace_thoughts",
+      "read_palace_thought",
+    ]) {
       expect(byName.get(name)).toMatchObject({ readOnlyHint: true });
     }
+  });
+
+  it("saves only the chosen idea as a new thought visible in the Palace gallery", async () => {
+    const t = await setup();
+    const client = await t.connect("dot");
+    const idea = "Try a five-minute walk before making the decision.";
+    for (const args of [{ idea: " " }, { idea: "x".repeat(501) }, { idea, transcript: "Full call" }]) {
+      const invalid = await client.callTool({ name: "save_palace_thought", arguments: args });
+      expect(invalid.isError).toBe(true);
+    }
+    const result = await client.callTool({ name: "save_palace_thought", arguments: { idea } });
+    expect(result.isError).not.toBe(true);
+    const { entryId } = JSON.parse(text(result)) as { entryId: string };
+    const { entries } = listPalaceEntries(
+      { kernel: t.kernel, root: t.root, env: {}, principal: "owner" },
+      { room: "gallery", archived: "false", limit: 100 },
+    );
+    expect(entries).toEqual([expect.objectContaining({ id: entryId, kind: "thought", body: idea })]);
+  });
+
+  it("refuses to save a Palace thought when Vault writes are off", async () => {
+    const t = await setup({ vaultWrites: false });
+    const client = await t.connect("dot");
+    const result = await client.callTool({
+      name: "save_palace_thought",
+      arguments: { idea: "One idea" },
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/vault writes are disabled/i);
+    expect(readdirSync(t.root.path)).not.toContain("palace");
+  });
+
+  it("recalls older thoughts and links a chosen pair without changing their writing", async () => {
+    const t = await setup();
+    const client = await t.connect("dot");
+    const palace = {
+      kernel: t.kernel,
+      root: t.root,
+      env: { NOCTIS_VAULT_ALLOW_WRITES: "true" },
+      principal: "owner",
+    };
+    const contents = {
+      kind: "thought" as const,
+      title: "Thinking outdoors",
+      body: "Go for a walk when an idea gets stuck.",
+      tags: ["brainstorming"],
+      sensitive: false,
+      archived: false,
+      connections: [],
+    };
+    const sourceId = t.kernel.ids.nextId();
+    const targetId = t.kernel.ids.nextId();
+    const context = { correlationId: sourceId, actorType: "user" as const, actorId: "owner" };
+    expect(
+      savePalaceEntry(palace, context, { idempotencyKey: sourceId, entryId: sourceId, contents }).ok,
+    ).toBe(true);
+    expect(
+      savePalaceEntry(palace, context, {
+        idempotencyKey: targetId,
+        entryId: targetId,
+        contents: { ...contents, title: "Moving before a decision", body: "Try moving before a difficult decision." },
+      }).ok,
+    ).toBe(true);
+    const targetBefore = readPalaceEntry(palace, targetId);
+    const privateId = t.kernel.ids.nextId();
+    const archiveId = t.kernel.ids.nextId();
+    const at = new Date(t.kernel.clock.now()).toISOString();
+    for (const [id, sensitive, archived] of [
+      [privateId, true, false],
+      [archiveId, false, true],
+    ] as const) {
+      writeFileSync(
+        join(t.root.path, "palace", "entries", `${id}.md`),
+        serializePalaceEntry({
+          ...contents, id, sensitive, archived, createdAt: at, updatedAt: at, contentHash: "0".repeat(64),
+        }),
+      );
+    }
+
+    const found = await client.callTool({ name: "find_palace_thoughts", arguments: { query: "walk" } });
+    expect(JSON.parse(text(found))).toMatchObject({
+      entries: [expect.objectContaining({ entryId: sourceId })],
+    });
+    for (const entryId of [privateId, archiveId]) {
+      const hidden = await client.callTool({ name: "read_palace_thought", arguments: { entryId } });
+      expect(hidden.isError).toBe(true);
+      const refused = await client.callTool({
+        name: "link_palace_thoughts",
+        arguments: { sourceId, targetId: entryId },
+      });
+      expect(refused.isError).toBe(true);
+    }
+    const selfLink = await client.callTool({
+      name: "link_palace_thoughts",
+      arguments: { sourceId, targetId: sourceId },
+    });
+    expect(selfLink.isError).toBe(true);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const linked = await client.callTool({
+        name: "link_palace_thoughts",
+        arguments: { sourceId, targetId },
+      });
+      expect(linked.isError).not.toBe(true);
+    }
+    const expected = { ...contents, connections: [{ relationship: "related", targetId }] };
+    const recalled = await client.callTool({ name: "read_palace_thought", arguments: { entryId: sourceId } });
+    expect(JSON.parse(text(recalled))).toMatchObject({
+      body: contents.body,
+      connections: expected.connections,
+    });
+    expect(readPalaceEntry(palace, sourceId)).toMatchObject(expected);
+    expect(readPalaceEntry(palace, targetId)).toEqual(targetBefore);
   });
 
   it("noctis_updates reads the feed per client and leaves seq out", async () => {
