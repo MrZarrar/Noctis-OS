@@ -357,7 +357,7 @@ describe("the Dot scope", () => {
     });
     const path = (JSON.parse(text(saved)) as { saved: string }).saved;
     expect(path).toMatch(/^inbox\/2.*plan\.md$/);
-    expect(readFileSync(join(t.root.path, path), "utf8")).toContain("source: noctis-dot");
+    expect(readFileSync(join(t.root.path, path), "utf8")).toContain("\nsource: dot\n");
     expect(readdirSync(join(t.root.path, "inbox")).length).toBe(1);
 
     const found = text(

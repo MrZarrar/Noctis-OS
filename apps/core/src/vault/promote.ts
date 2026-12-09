@@ -357,7 +357,7 @@ export function captureToInbox(
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 60) || "note";
-  const contents = `---\ntitle: ${JSON.stringify(input.title)}\ntags: []\ncreated: ${date}\nsource: noctis-${input.identityId}\n---\n\n${input.body.trim()}\n`;
+  const contents = `---\ntitle: ${JSON.stringify(input.title)}\ntags: []\ncreated: ${date}\nsource: ${input.identityId === "dot" ? "dot" : `noctis-${input.identityId}`}\n---\n\n${input.body.trim()}\n`;
 
   for (let n = 1; n <= 20; n += 1) {
     const path = `inbox/${date}-${slug}${n === 1 ? "" : `-${String(n)}`}.md`;

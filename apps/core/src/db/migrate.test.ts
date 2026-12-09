@@ -261,7 +261,7 @@ describe("migrate", () => {
       ]),
     );
     expect(runtimeSessions).toEqual(expect.arrayContaining(["fork_pending", "root_grant_id"]));
-    expect(version.v).toBe(29);
+    expect(version.v).toBe(30);
     expect(tables).toEqual(
       expect.arrayContaining(["health_report", "health_runs", "place_events"]),
     );

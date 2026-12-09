@@ -23,6 +23,7 @@ import type { CommandContext, Kernel } from "../kernel.js";
 import { runCommand } from "../kernel.js";
 import type { VaultRoot } from "./root.js";
 import { isInsideRoot } from "./root.js";
+import { sourceOf } from "./source.js";
 import { refreshSearchRow, removeSearchRow } from "./search.js";
 
 /** Directories that are never notes. `.obsidian` holds Obsidian's own config. */
@@ -345,6 +346,7 @@ export function indexVault(
 
         const title = titleFor(file.path, file.note);
         const sensitive = isSensitiveNote(file.note) ? 1 : 0;
+        const source = sourceOf(file.note);
         const tags = keysIndex([
           ...new Set(tagsOf(file.note).map((tag) => tag.toLowerCase().replace(/[\s_]+/g, "-"))),
         ]);
@@ -353,8 +355,8 @@ export function indexVault(
           const itemId = kernel.ids.nextId();
 
           tx.prepare(
-            `INSERT INTO vault_items (id, path, title, content_hash, byte_length, modified_at, indexed_at, sensitive, tags)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO vault_items (id, path, title, content_hash, byte_length, modified_at, indexed_at, sensitive, tags, source)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
             itemId,
             file.path,
@@ -365,6 +367,7 @@ export function indexVault(
             now,
             sensitive,
             tags,
+            source,
           );
 
           refreshSearchRow(
@@ -381,8 +384,8 @@ export function indexVault(
           // Rows indexed before migrations 0014 and 0017 learn their flag and
           // tags without a rewrite.
           tx.prepare(
-            `UPDATE vault_items SET sensitive = ?, tags = ? WHERE id = ? AND (sensitive <> ? OR tags <> ?)`,
-          ).run(sensitive, tags, existing.id, sensitive, tags);
+            `UPDATE vault_items SET sensitive = ?, tags = ?, source = ? WHERE id = ? AND (sensitive <> ? OR tags <> ? OR source <> ?)`,
+          ).run(sensitive, tags, source, existing.id, sensitive, tags, source);
           // Rows indexed before migration 0026 get their full-text row here.
           if (!searchable.has(existing.id)) {
             refreshSearchRow(
@@ -397,7 +400,7 @@ export function indexVault(
 
         tx.prepare(
           `UPDATE vault_items SET title = ?, content_hash = ?, byte_length = ?, modified_at = ?, indexed_at = ?,
-                  sensitive = ?, tags = ?
+                  sensitive = ?, tags = ?, source = ?
             WHERE id = ?`,
         ).run(
           title,
@@ -407,6 +410,7 @@ export function indexVault(
           now,
           sensitive,
           tags,
+          source,
           existing.id,
         );
 

@@ -1119,7 +1119,7 @@ export function readGraph(
   const nodes = db
     .prepare(
       `SELECT e.id, e.key, e.name, e.type, e.item_id AS itemId, i.path,
-              l.x, l.y, l.z
+              COALESCE(i.source, '') AS source, l.x, l.y, l.z
          FROM vault_entities e
          LEFT JOIN vault_items i ON i.id = e.item_id
          LEFT JOIN vault_layout l ON l.entity_id = e.id

@@ -17,6 +17,7 @@ import type { CommandContext, Kernel } from "../kernel.js";
 import { runCommand } from "../kernel.js";
 import type { VaultRoot } from "./root.js";
 import { isInsideRoot } from "./root.js";
+import { sourceOf } from "./source.js";
 
 /** How many notes a focused recall may open. Section 7: not a miniature full Vault. */
 const DEFAULT_LIMIT = 8;
@@ -395,7 +396,7 @@ export function readNoteFor(
   root: VaultRoot | undefined,
   entityId: string,
   options: { includeSensitive?: boolean } = {},
-): { path: string; title: string; text: string } | undefined {
+): { path: string; title: string; text: string; source: string } | undefined {
   const row = db
     .prepare(
       `SELECT i.path, i.title, i.sensitive FROM vault_entities e
@@ -419,9 +420,10 @@ export function readNoteFor(
     }
 
     const raw = readFileSync(file, "utf8");
-    const body = raw.slice(parseNote(raw).bodyOffset).trim();
+    const parsed = parseNote(raw);
+    const body = raw.slice(parsed.bodyOffset).trim();
 
-    return { path: row.path, title: row.title, text: body.slice(0, NOTE_MAX) };
+    return { path: row.path, title: row.title, text: body.slice(0, NOTE_MAX), source: sourceOf(parsed) };
   } catch {
     return undefined;
   }
