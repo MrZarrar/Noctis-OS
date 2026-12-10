@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 
 import { businessInfo, LOGO_TYPES } from "../business/config.js";
+import { setBusinessTag } from "../vault/business-tag.js";
 import type { LoadedBusiness } from "../business/config.js";
 import type { HealthService } from "../health/service.js";
 import { revokeDotAccess } from "../mcp/oauth.js";
@@ -75,6 +76,7 @@ import {
   CreateNoteCommandSchema,
   UpdateNoteCommandSchema,
   SetBusinessCommandSchema,
+  SetBusinessTagCommandSchema,
   DeleteNoteCommandSchema,
   CreateTaskCommandSchema,
   UpdateTaskCommandSchema,
@@ -913,6 +915,20 @@ const COMMANDS: Readonly<Record<string, CommandRoute>> = {
         context,
         command.idempotencyKey,
       ),
+    () => undefined,
+  ),
+  "vault.set_business_tag": defineDepsCommand(
+    SetBusinessTagCommandSchema,
+    (deps, _context, command) =>
+      deps.business === undefined || deps.vaultRoot === undefined
+        ? conflict({ kind: "not_found", entity: "business", id: "NOCTIS_BUSINESS_DIR" })
+        : ok(
+            setBusinessTag(
+              { kernel: deps.kernel, root: deps.vaultRoot, env: deps.vaultEnv ?? {} },
+              deps.business.config.vaultTag,
+              command,
+            ),
+          ),
     () => undefined,
   ),
   "vault.undo_edit": defineDepsCommand(

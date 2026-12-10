@@ -1,9 +1,23 @@
 import type { VaultSphereNode } from "@noctis/ui";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
+import type * as ActionButtonModule from "../layout/ActionButton.js";
+import type { CoreTransport } from "../transport/CoreTransport.js";
 import { DotNotes, VaultNote, dotNodeIds, firstDrawnHit } from "./Vault.js";
+
+const captureNoteAction = vi.hoisted(() => vi.fn<(run: () => unknown) => void>());
+vi.mock("../layout/ActionButton.js", async (importOriginal) => {
+  const original = await importOriginal<typeof ActionButtonModule>();
+  return {
+    ...original,
+    ActionButton(props: Parameters<typeof original.ActionButton>[0]) {
+      captureNoteAction(props.onAction);
+      return createElement(original.ActionButton, props);
+    },
+  };
+});
 
 const nodes: VaultSphereNode[] = [
   { id: "agent", name: "Agent", type: "agent" },
@@ -92,4 +106,33 @@ it("finds the entities whose note Dot added", () => {
   expect(
     dotNodeIds([{ id: "a", source: "dot" }, { id: "b", source: "noctis-vesper" }, { id: "c" }]),
   ).toEqual(new Set(["a"]));
+});
+
+it.each([
+  ["Add to business", false],
+  ["Remove from business", true],
+])("%s sends apply: true for the open note", async (label, on) => {
+  const path = "inbox/example-joinery.md";
+  const request = vi.fn<CoreTransport["request"]>().mockResolvedValue({ status: 200, body: [] });
+  const transport: CoreTransport = { request, subscribe: vi.fn() };
+  captureNoteAction.mockClear();
+
+  const markup = renderToStaticMarkup(
+    createElement(VaultNote, {
+      name: "Example Joinery",
+      state: { kind: "note", path, text: "A workshop note." },
+      business: { transport, on, onChanged: () => undefined },
+    }),
+  );
+
+  expect(markup).toContain(label);
+  const run = captureNoteAction.mock.lastCall?.[0];
+  expect(run).toBeTypeOf("function");
+  await run?.();
+  expect(request).toHaveBeenCalledExactlyOnceWith("POST", "/commands/vault.set_business_tag", {
+    idempotencyKey: expect.any(String) as unknown,
+    paths: [path],
+    on: !on,
+    apply: true,
+  });
 });

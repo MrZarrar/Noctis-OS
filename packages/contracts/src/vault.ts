@@ -1,6 +1,15 @@
 import { z } from "zod";
 
-import { UtcTimestampSchema, UuidSchema } from "./primitives.js";
+import { IdempotencyKeySchema, UtcTimestampSchema, UuidSchema } from "./primitives.js";
+
+export const SetBusinessTagCommandSchema = z.strictObject({
+  idempotencyKey: IdempotencyKeySchema,
+  paths: z.array(z.string().min(1)).min(1).max(50),
+  on: z.boolean(),
+  apply: z.boolean(),
+});
+
+export type SetBusinessTagCommand = z.infer<typeof SetBusinessTagCommandSchema>;
 
 /**
  * Section 7: "explicit current/stale/unknown/unavailable status when remembered

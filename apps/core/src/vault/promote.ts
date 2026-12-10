@@ -1,10 +1,11 @@
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
-import { basename } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync, unlinkSync } from "node:fs";
+import { basename, relative, sep } from "node:path";
 
-import { isSensitiveNote, parseNote } from "@noctis/domain";
+import { isSensitiveNote, parseNote, tagsOf } from "@noctis/domain";
 
 import type { NoctisDatabase } from "../db/connection.js";
 import type { Kernel } from "../kernel.js";
+import { normalTag } from "./indexer.js";
 import type { VaultRoot } from "./root.js";
 import {
   VaultConflict,
@@ -24,6 +25,8 @@ import {
 export const FACTS_OPEN = "<!-- noctis:facts -->";
 export const FACTS_CLOSE = "<!-- /noctis:facts -->";
 const ALLOWED = /^(people|reference|projects)\/[^\\:]+\.md$/;
+const NOTE_PATH = /^(?!agent\/)(?!\.)(?!.*\/\.)[^/\\:\p{Cc}]+(?:\/[^/\\:\p{Cc}]+)*\.md$/iu;
+const BUSINESS_TAG_SOURCE = "Business tag";
 
 export type VaultEditStatus = "applied" | "undone" | "pending" | "declined" | "refused";
 export interface VaultEdit {
@@ -121,10 +124,27 @@ export function listEdits(db: NoctisDatabase, limit: number): VaultEdit[] {
 }
 
 /** Why a write may not happen, before any bytes are read. */
-function refusalFor(deps: PromoteDeps, path: string): string | undefined {
+function refusalFor(deps: PromoteDeps, path: string, businessTag = false): string | undefined {
   if (deps.root === undefined) return "no_vault";
   if (!writesEnabled(deps.env)) return "writes_disabled";
-  if (!ALLOWED.test(path) || path.split("/").includes("..")) return "path_not_allowed";
+  if (
+    !(businessTag ? NOTE_PATH : ALLOWED).test(path) ||
+    (businessTag && path.trim() !== path) ||
+    path.split("/").includes("..")
+  )
+    return "path_not_allowed";
+  if (businessTag) {
+    const file = resolveWritePath(deps.root, path);
+    if (existsSync(file)) {
+      const resolved = realpathSync(file);
+      if (
+        relative(deps.root.path, resolved).split(sep).join("/") !== path ||
+        !statSync(resolved).isFile()
+      ) {
+        return "path_not_allowed";
+      }
+    }
+  }
   return undefined;
 }
 
@@ -134,9 +154,14 @@ function write(
   path: string,
   contents: string,
   expectedHash: string | undefined,
+  businessTag = false,
 ): string | undefined {
   try {
     deps.beforeWrite?.();
+    if (businessTag) {
+      const refusal = refusalFor(deps, path, true);
+      if (refusal !== undefined) return refusal;
+    }
     writeNoteAtomically(
       { root: deps.root as VaultRoot, env: deps.env },
       { path, contents, ...(expectedHash === undefined ? {} : { expectedHash }) },
@@ -152,8 +177,12 @@ function write(
 const sourceLink = (source: string): string => `[[${basename(source, ".md")}]]`;
 
 /** The note's text, or why the promoter may not touch it. */
-function readEditable(deps: PromoteDeps, path: string): { raw: string } | { reason: string } {
-  const early = refusalFor(deps, path);
+function readEditable(
+  deps: PromoteDeps,
+  path: string,
+  businessTag = false,
+): { raw: string } | { reason: string } {
+  const early = refusalFor(deps, path, businessTag);
   if (early !== undefined) return { reason: early };
   const file = resolveWritePath(deps.root as VaultRoot, path);
   if (!existsSync(file)) return { reason: "note_missing" };
@@ -241,37 +270,74 @@ export function createNote(
   });
 }
 
+type RevisionText = { find: string; replace: string };
+type RevisionInput = RevisionText & {
+  path: string;
+  reason: string;
+  source: string;
+  turnId?: string;
+};
+type BusinessTagRevision = {
+  path: string;
+  reason: string;
+  businessTag: (raw: string) => RevisionText | { reason: string } | undefined;
+};
+
+export function proposeRevision(deps: PromoteDeps, input: RevisionInput): VaultEdit;
 export function proposeRevision(
   deps: PromoteDeps,
-  input: {
-    path: string;
-    find: string;
-    replace: string;
-    reason: string;
-    source: string;
-    turnId?: string;
-  },
-): VaultEdit {
-  const read = readEditable(deps, input.path);
+  input: BusinessTagRevision,
+): VaultEdit | undefined;
+export function proposeRevision(
+  deps: PromoteDeps,
+  input: RevisionInput | BusinessTagRevision,
+): VaultEdit | undefined {
+  const businessTag = "businessTag" in input;
+  const read = readEditable(deps, input.path, businessTag);
+  const text = businessTag ? ("raw" in read ? input.businessTag(read.raw) : read) : input;
+  if (text === undefined) return undefined;
   const reason =
     "reason" in read
       ? read.reason
-      : read.raw.split(input.find).length !== 2
-        ? "find_not_found"
-        : undefined;
+      : businessTag
+        ? "find" in text
+          ? undefined
+          : text.reason
+        : input.source === BUSINESS_TAG_SOURCE || read.raw.split(input.find).length !== 2
+          ? "find_not_found"
+          : undefined;
 
   return record(deps, {
     kind: "revision",
     path: input.path,
-    source: input.source,
-    text: input.find,
-    replace_text: input.replace,
-    turn_id: input.turnId ?? null,
+    source: businessTag ? BUSINESS_TAG_SOURCE : input.source,
+    text: "find" in text ? text.find : "",
+    replace_text: "replace" in text ? text.replace : null,
+    turn_id: businessTag ? null : (input.turnId ?? null),
     status: reason === undefined ? "pending" : "refused",
     reason: reason ?? input.reason,
     before_contents: null,
     after_hash: null,
   });
+}
+
+function isBusinessTagRevision(row: Row): boolean {
+  return row.kind === "revision" && row.source === BUSINESS_TAG_SOURCE;
+}
+
+export function frontmatterPrefix(raw: string): string {
+  return (
+    /^\uFEFF?---\r?\n(?:[^\n]*\n)*?---(?:\r?\n|$)/.exec(raw)?.[0] ??
+    (raw.startsWith("\uFEFF") ? "\uFEFF" : "")
+  );
+}
+
+function refreshBusinessTags(db: NoctisDatabase, path: string, raw: string): void {
+  const tags = [...new Set(tagsOf(parseNote(raw)).map(normalTag))];
+  db.prepare(`UPDATE vault_items SET tags = ? WHERE path = ?`).run(
+    tags.length === 0 ? "" : `|${tags.join("|")}|`,
+    path,
+  );
 }
 
 function decide(
@@ -296,15 +362,21 @@ export function applyRevision(deps: PromoteDeps, id: string): VaultEdit {
   if (row === undefined || row.status !== "pending" || row.replace_text === null) {
     throw new VaultWriteRefused("Only a pending revision can be applied.");
   }
-  const read = readEditable(deps, row.path);
+  const businessTag = isBusinessTagRevision(row);
+  const read = readEditable(deps, row.path, businessTag);
   if ("reason" in read) return decide(deps, id, "pending", read.reason);
-  if (read.raw.split(row.text).length !== 2) return decide(deps, id, "refused", "find_not_found");
+  const matches = businessTag
+    ? frontmatterPrefix(read.raw) === row.text
+    : read.raw.split(row.text).length === 2;
+  if (!matches) return decide(deps, id, "refused", "find_not_found");
 
-  const next = read.raw.replace(row.text, () => row.replace_text as string);
-  const failed = write(deps, row.path, next, hashOf(read.raw));
-  return failed === undefined
-    ? decide(deps, id, "applied", null, { before: read.raw, after: hashOf(next) })
-    : decide(deps, id, "pending", failed);
+  const next = businessTag
+    ? row.replace_text + read.raw.slice(row.text.length)
+    : read.raw.replace(row.text, () => row.replace_text as string);
+  const failed = write(deps, row.path, next, hashOf(read.raw), businessTag);
+  if (failed !== undefined) return decide(deps, id, "pending", failed);
+  if (businessTag) refreshBusinessTags(deps.kernel.db, row.path, next);
+  return decide(deps, id, "applied", null, { before: read.raw, after: hashOf(next) });
 }
 
 export function declineRevision(deps: PromoteDeps, id: string): VaultEdit {
@@ -320,7 +392,8 @@ export function undoEdit(deps: PromoteDeps, id: string): VaultEdit {
   if (row === undefined || row.status !== "applied" || row.after_hash === null) {
     throw new VaultWriteRefused("Only an applied edit can be undone.");
   }
-  const early = refusalFor(deps, row.path);
+  const businessTag = isBusinessTagRevision(row);
+  const early = refusalFor(deps, row.path, businessTag);
   if (early !== undefined) return decide(deps, id, "applied", early);
 
   const file = resolveWritePath(deps.root as VaultRoot, row.path);
@@ -332,10 +405,10 @@ export function undoEdit(deps: PromoteDeps, id: string): VaultEdit {
     return decide(deps, id, "undone", null);
   }
 
-  const failed = write(deps, row.path, row.before_contents, row.after_hash);
-  return failed === undefined
-    ? decide(deps, id, "undone", null)
-    : decide(deps, id, "applied", failed);
+  const failed = write(deps, row.path, row.before_contents, row.after_hash, businessTag);
+  if (failed !== undefined) return decide(deps, id, "applied", failed);
+  if (businessTag) refreshBusinessTags(deps.kernel.db, row.path, row.before_contents);
+  return decide(deps, id, "undone", null);
 }
 
 /**

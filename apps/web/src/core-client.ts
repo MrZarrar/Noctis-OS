@@ -1,5 +1,9 @@
-import { BusinessInfoSchema, type BusinessInfo } from "@noctis/contracts";
-import type { CoreTransport } from "./transport/CoreTransport.js";
+import {
+  BusinessInfoSchema,
+  type BusinessInfo,
+  type SetBusinessTagCommand,
+} from "@noctis/contracts";
+import type { CoreResponse, CoreTransport } from "./transport/CoreTransport.js";
 import { BrowserTransport } from "./transport/BrowserTransport.js";
 import { SessionTransport } from "./transport/SessionTransport.js";
 import { tauriTransportFromGlobal } from "./transport/TauriTransport.js";
@@ -83,6 +87,20 @@ export function resolveCoreTransport(csrf?: string): CoreTransport | undefined {
 export async function getBusiness(transport: CoreTransport): Promise<BusinessInfo | undefined> {
   const response = await transport.request("GET", "/business");
   return response.status === 200 ? BusinessInfoSchema.safeParse(response.body).data : undefined;
+}
+
+export function setBusinessTag(
+  transport: CoreTransport,
+  path: string,
+  on: boolean,
+): Promise<CoreResponse> {
+  const command: SetBusinessTagCommand = {
+    idempotencyKey: crypto.randomUUID(),
+    paths: [path],
+    on,
+    apply: true,
+  };
+  return transport.request("POST", "/commands/vault.set_business_tag", command);
 }
 
 export function productivityListPath(

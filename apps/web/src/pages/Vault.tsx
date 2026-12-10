@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { WikiLinkResolver } from "../conversation/Markdown.js";
 import { Markdown } from "../conversation/Markdown.js";
+import { setBusinessTag } from "../core-client.js";
 import { Page, buttonStyle, fieldStyle, glass } from "../layout/Page.js";
 import { ActionButton, usePendingAction } from "../layout/ActionButton.js";
 import type { CoreTransport } from "../transport/CoreTransport.js";
@@ -106,6 +107,8 @@ function nextKey(): string {
 
 export interface VaultProps {
   transport: CoreTransport | undefined;
+  businessAvailable?: boolean;
+  businessMode?: boolean;
   /** Set when arriving from a recall Surface. */
   focusId?: string;
   onReturn?: () => void;
@@ -165,7 +168,14 @@ export function DotNotes({
   );
 }
 
-export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element {
+export function Vault({
+  transport,
+  businessAvailable = false,
+  businessMode = false,
+  focusId,
+  onReturn,
+}: VaultProps): JSX.Element {
+  const scope = businessMode ? "?scope=business" : "";
   const [status, setStatus] = useState<z.infer<typeof StatusSchema>>();
   const [nodes, setNodes] = useState<readonly VaultSphereNode[]>([]);
   const [dotIds, setDotIds] = useState<ReadonlySet<string>>(new Set());
@@ -205,9 +215,9 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
     void (async () => {
       try {
         const [statusResponse, graphResponse, editsResponse] = await Promise.all([
-          transport.request("GET", "/vault"),
-          transport.request("GET", "/vault/graph"),
-          transport.request("GET", "/vault/edits"),
+          transport.request("GET", `/vault${scope}`),
+          transport.request("GET", `/vault/graph${scope}`),
+          businessMode ? undefined : transport.request("GET", "/vault/edits"),
         ]);
 
         if (cancelled) {
@@ -216,11 +226,14 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
 
         const parsedStatus = StatusSchema.safeParse(statusResponse.body);
         const parsedGraph = GraphSchema.safeParse(graphResponse.body);
-        const parsedEdits = EditsSchema.safeParse(editsResponse.body);
+        const parsedEdits = EditsSchema.safeParse(editsResponse?.body);
         // Extra as well: no brief yet is a 404, and the page works without one.
-        const briefResponse = await transport.request("GET", "/vault/brief").catch(() => undefined);
+        const briefResponse = businessMode
+          ? undefined
+          : await transport.request("GET", "/vault/brief").catch(() => undefined);
+        if (cancelled) return;
         const parsedBrief = BriefSchema.safeParse(briefResponse?.body);
-        if (!cancelled) setBrief(parsedBrief.success ? parsedBrief.data : undefined);
+        setBrief(parsedBrief.success ? parsedBrief.data : undefined);
 
         if (!parsedStatus.success || !parsedGraph.success) {
           setError("The core returned a Vault shape that does not match its contract");
@@ -259,7 +272,7 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
     return () => {
       cancelled = true;
     };
-  }, [transport, revision]);
+  }, [transport, revision, scope, businessMode]);
 
   // The note is read from disk by the core each time a node opens, so the page
   // always shows the file as it is now, and nothing of it is stored.
@@ -273,7 +286,7 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
 
     setNote({ kind: "reading" });
     void transport
-      .request("GET", `/vault/notes/${encodeURIComponent(focus)}`)
+      .request("GET", `/vault/notes/${encodeURIComponent(focus)}${scope}`)
       .then((response) => {
         const parsed = NoteSchema.safeParse(response.body);
 
@@ -299,9 +312,9 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
     return () => {
       cancelled = true;
     };
-  }, [transport, focus, revision]);
+  }, [transport, focus, revision, scope]);
 
-  const focusName = nodes.find((node) => node.id === focus)?.name;
+  const focusedNode = nodes.find((node) => node.id === focus);
 
   const editCommand = useCallback(
     async (
@@ -365,7 +378,7 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
     await find(async () => {
       const response = await transport.request(
         "GET",
-        `/vault/recall?query=${encodeURIComponent(query.trim())}&limit=10`,
+        `/vault/recall?query=${encodeURIComponent(query.trim())}&limit=10${businessMode ? "&scope=business" : ""}`,
       );
 
       const parsed = RecallSchema.safeParse(response.body);
@@ -378,7 +391,7 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
         throw new Error("The core returned a recall that does not match its contract");
       }
     });
-  }, [transport, query, nodes, find]);
+  }, [transport, query, nodes, find, businessMode]);
 
   return (
     <Page
@@ -391,13 +404,15 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
               Return to the Objective
             </button>
           )}
-          <ActionButton
-            disabled={transport === undefined || changing}
-            onAction={() => editCommand("promote_now")}
-            pendingLabel="Starting..."
-          >
-            Promote now
-          </ActionButton>
+          {!businessMode && (
+            <ActionButton
+              disabled={transport === undefined || changing}
+              onAction={() => editCommand("promote_now")}
+              pendingLabel="Starting..."
+            >
+              Promote now
+            </ActionButton>
+          )}
           <ActionButton
             disabled={transport === undefined || changing}
             onAction={() => editCommand("reindex")}
@@ -499,24 +514,50 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
         onFocus={setFocus}
       />
 
-      {note !== undefined && focusName !== undefined && (
-        <VaultNote
-          name={focusName}
-          state={note}
-          openLink={(target) => {
-            const key = target.toLowerCase();
-            const node = nodes.find((n) => n.name.toLowerCase() === key);
+      {note !== undefined &&
+        focusedNode !== undefined &&
+        (note.kind !== "note" || note.path === focusedNode.path) && (
+          <VaultNote
+            key={focusedNode.id}
+            name={focusedNode.name}
+            state={note}
+            {...(businessAvailable && transport !== undefined
+              ? {
+                  business: {
+                    transport,
+                    on: businessMode,
+                    disabled: status?.writesEnabled === false || changing,
+                    onChanged: (applied) => {
+                      setNotice(
+                        businessMode
+                          ? "Note removed from business."
+                          : applied
+                            ? "Note added to business."
+                            : "This note is already in business.",
+                      );
+                      if (businessMode) {
+                        setFocus((current) => (current === focusedNode.id ? undefined : current));
+                        setRecall(undefined);
+                      }
+                      setRevision((current) => current + 1);
+                    },
+                  },
+                }
+              : {})}
+            openLink={(target) => {
+              const key = target.toLowerCase();
+              const node = nodes.find((n) => n.name.toLowerCase() === key);
 
-            return node === undefined
-              ? undefined
-              : () => {
-                  setFocus(node.id);
-                };
-          }}
-        />
-      )}
+              return node === undefined
+                ? undefined
+                : () => {
+                    setFocus(node.id);
+                  };
+            }}
+          />
+        )}
 
-      {brief !== undefined && (
+      {!businessMode && brief !== undefined && (
         <MemoryBrief
           brief={brief}
           changed={coreChangedSinceCopy(brief.core, copiedCore)}
@@ -533,13 +574,15 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
         />
       )}
 
-      <VaultEdits
-        edits={edits}
-        disabled={transport === undefined || changing}
-        onUndo={(editId) => editCommand("undo_edit", editId)}
-        onApply={(editId) => editCommand("apply_revision", editId)}
-        onDecline={(editId) => editCommand("decline_revision", editId)}
-      />
+      {!businessMode && (
+        <VaultEdits
+          edits={edits}
+          disabled={transport === undefined || changing}
+          onUndo={(editId) => editCommand("undo_edit", editId)}
+          onApply={(editId) => editCommand("apply_revision", editId)}
+          onDecline={(editId) => editCommand("decline_revision", editId)}
+        />
+      )}
 
       {error !== undefined && (
         <p role="alert" style={{ color: semantic.error, margin: 0 }}>
@@ -554,10 +597,17 @@ export function Vault({ transport, focusId, onReturn }: VaultProps): JSX.Element
 export function VaultNote({
   name,
   state,
+  business,
   openLink,
 }: {
   name: string;
   state: NoteState;
+  business?: {
+    transport: CoreTransport;
+    on: boolean;
+    disabled?: boolean;
+    onChanged: (applied: boolean) => void;
+  };
   openLink?: WikiLinkResolver;
 }): JSX.Element {
   return (
@@ -574,6 +624,28 @@ export function VaultNote({
               </>
             )}
           </p>
+          {business !== undefined && (
+            <ActionButton
+              disabled={business.disabled === true}
+              onAction={async () => {
+                const response = await setBusinessTag(business.transport, state.path, !business.on);
+                if (response.status !== 200) {
+                  const body = response.body as { message?: string } | null;
+                  throw new Error(body?.message ?? "The core refused the Vault change.");
+                }
+                const parsed = VaultEditSchema.array().parse(response.body);
+                const edit = parsed[0];
+                if (edit !== undefined && edit.status !== "applied") {
+                  throw new Error(
+                    `The business tag could not be changed (${edit.reason ?? edit.status}).`,
+                  );
+                }
+                business.onChanged(edit !== undefined);
+              }}
+            >
+              {business.on ? "Remove from business" : "Add to business"}
+            </ActionButton>
+          )}
           <div style={{ maxWidth: typography.measurePx, lineHeight: 1.55 }}>
             <Markdown
               text={state.text}

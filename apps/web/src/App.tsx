@@ -331,7 +331,10 @@ function Workbench({
       case "Vault":
         return (
           <Vault
+            key={businessOn ? "business" : "personal"}
             transport={transport}
+            businessAvailable={business !== undefined}
+            businessMode={businessOn}
             {...(payload.focusId === undefined ? {} : { focusId: payload.focusId })}
           />
         );
@@ -644,7 +647,10 @@ function Workbench({
 
         {active === "Vault" && (
           <Vault
+            key={businessOn ? "business" : "personal"}
             transport={transport}
+            businessAvailable={business !== undefined}
+            businessMode={businessOn}
             {...(handoff === undefined ? {} : { focusId: handoff.entityId })}
             {...(handoff === undefined
               ? {}
