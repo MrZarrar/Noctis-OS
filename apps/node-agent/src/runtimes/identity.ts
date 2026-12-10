@@ -129,7 +129,12 @@ export function withoutPersonalRoots(roots: ResolvedRoots, business: boolean): R
   if (inMindVault(roots.cwd) || vaults.some((vault) => holds(roots.cwd, vault))) {
     throw new AdapterRefused("a business turn cannot run where the MindVault is");
   }
-  return { ...roots, writable: [roots.cwd], readable: [] };
+  // Only ever narrowed: a folder granted read-only does not become writable here.
+  return {
+    ...roots,
+    writable: roots.writable.includes(roots.cwd) ? [roots.cwd] : [],
+    readable: [],
+  };
 }
 
 /** Whether anything, a link included, sits at this path. `existsSync` follows a dangling link to nothing. */

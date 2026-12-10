@@ -31,6 +31,8 @@ export interface McpDeps {
   registerDotTools?(server: McpServer, subject: string): void;
   /** The business's Vault tag: a business turn's Vault tools see only those notes. */
   businessTag?: string;
+  /** Jarvis's business tools, when a business is set up. */
+  registerDotBusiness?(server: McpServer, subject: string): void;
 }
 
 export const MCP_PATH = "/mcp";
@@ -130,7 +132,10 @@ export function createNoctisMcp(deps: McpDeps, scope: McpScope, subject = ""): M
     deps,
     scope === "agent" ? vaultTagForTurn(deps.kernel.db, subject, deps.businessTag) : undefined,
   );
-  if (scope === "dot") deps.registerDotTools?.(server, subject);
+  if (scope === "dot") {
+    deps.registerDotTools?.(server, subject);
+    deps.registerDotBusiness?.(server, subject);
+  }
 
   return server;
 }

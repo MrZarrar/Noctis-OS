@@ -17,6 +17,8 @@ import webpush from "web-push";
 
 import type { ApiDeps } from "./api/http.js";
 import { loadBusiness } from "./business/config.js";
+import { registerDotBusiness } from "./mcp/dot-business.js";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { handleRequest, isScreenUpload } from "./api/http.js";
 import { attachClientSocket, refuseUpgrade } from "./api/ws.js";
 import type { CoreConfig } from "./config/server.js";
@@ -341,7 +343,17 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
           kernel,
           conversations: conversation,
           root: vaultRoot,
-          ...(business === undefined ? {} : { businessTag: business.config.vaultTag }),
+          ...(business === undefined
+            ? {}
+            : {
+                businessTag: business.config.vaultTag,
+                registerDotBusiness: (server: McpServer, subject: string) =>
+                  registerDotBusiness(
+                    server,
+                    { kernel, business, conversations: conversation },
+                    subject,
+                  ),
+              }),
         },
         { correlationId: kernel.ids.nextId(), actorType: "system", actorId: "promoter" },
         `promoter-${day}`,
