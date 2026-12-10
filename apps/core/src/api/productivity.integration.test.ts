@@ -84,9 +84,11 @@ it("authenticates productivity reads and persists revision-checked capture comma
   });
   expect(business.status).toBe(200);
   const businessNotes = async () =>
-    ((await (await fetch(`${base}/notes?scope=business`, { headers })).json()) as {
-      notes: Array<{ title: string }>;
-    }).notes.map((n) => n.title);
+    (
+      (await (await fetch(`${base}/notes?scope=business`, { headers })).json()) as {
+        notes: Array<{ title: string }>;
+      }
+    ).notes.map((n) => n.title);
   expect(await businessNotes()).toEqual(["Price list"]);
   expect((await fetch(`${base}/notes?scope=nope`, { headers })).status).toBe(400);
   expect((await fetch(`${base}/reminders?scope=nope`, { headers })).status).toBe(400);

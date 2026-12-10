@@ -5,7 +5,8 @@ import type { TestVaultFile } from "@noctis/test-kit";
 import { describe, expect, it } from "vitest";
 
 import type { NoctisDatabase } from "../db/connection.js";
-import { neighboursOf, refreshSearchRow, searchVault } from "./search.js";
+import { listVaultItems } from "./indexer.js";
+import { hasTag, neighboursOf, refreshSearchRow, searchVault } from "./search.js";
 import { searchSetup } from "./search-fixture.js";
 
 const itemId = (db: NoctisDatabase, path: string): string =>
@@ -43,7 +44,9 @@ describe("the full-text index", () => {
     const { kernel } = searchSetup([NOTE]);
     const { db } = kernel;
     const id = itemId(db, NOTE.path);
-    const item = db.prepare(`SELECT id, path, content_hash FROM vault_items WHERE id = ?`).get(id) as {
+    const item = db
+      .prepare(`SELECT id, path, content_hash FROM vault_items WHERE id = ?`)
+      .get(id) as {
       id: string;
       path: string;
       content_hash: string;
@@ -61,7 +64,6 @@ describe("the full-text index", () => {
     expect(matchIds(db, "rate")).toEqual([id]);
   });
 });
-
 
 const entityId = (db: NoctisDatabase, path: string): string =>
   (
@@ -193,5 +195,60 @@ describe("neighboursOf", () => {
   it("returns nothing for a path that is not indexed", () => {
     const { kernel } = searchSetup(files);
     expect(neighboursOf(kernel.db, "nope.md")).toEqual([]);
+  });
+});
+
+describe("the business slice", () => {
+  const TAGGED: TestVaultFile = {
+    path: "inbox/joinery-prices.md",
+    contents:
+      "---\ntags: [example-joinery]\n---\n# Joinery prices\n\nOak doors cost more. See [[Kitchen fitting]] and [[Family plans]].\n",
+  };
+  const KITCHEN: TestVaultFile = {
+    path: "inbox/kitchen-fitting.md",
+    contents: "---\ntags:\n  - example-joinery\n---\n# Kitchen fitting\n\nOak worktops.\n",
+  };
+  const PERSONAL: TestVaultFile = {
+    path: "inbox/family-plans.md",
+    contents: "---\ntags: [family]\n---\n# Family plans\n\nOak tree in the garden.\n",
+  };
+  const NEAR_MISS: TestVaultFile = {
+    path: "inbox/old.md",
+    contents: "---\ntags: [example-joinery-old]\n---\n# Old\n\nOak offcuts.\n",
+  };
+
+  it("hasTag matches whole tags only", () => {
+    expect(hasTag("|example-joinery|family|", "example-joinery")).toBe(true);
+    expect(hasTag("|example-joinery-old|", "example-joinery")).toBe(false);
+    expect(hasTag("", "example-joinery")).toBe(false);
+  });
+
+  it("searchVault with onlyTag returns tagged notes only", () => {
+    const { kernel } = searchSetup([TAGGED, KITCHEN, PERSONAL, NEAR_MISS]);
+    const paths = searchVault(kernel.db, "oak", { onlyTag: "example-joinery" }).map((h) => h.path);
+    expect(paths.sort()).toEqual([TAGGED.path, KITCHEN.path]);
+    expect(searchVault(kernel.db, "oak").length).toBe(4);
+  });
+
+  it("neighboursOf with onlyTag drops untagged neighbours", () => {
+    const { kernel, root } = searchSetup([TAGGED, KITCHEN, PERSONAL]);
+    const names = neighboursOf(kernel.db, TAGGED.path, { root, onlyTag: "example-joinery" }).map(
+      (n) => n.name,
+    );
+    expect(names).toEqual(["Kitchen fitting"]);
+    expect(neighboursOf(kernel.db, PERSONAL.path, { root, onlyTag: "example-joinery" })).toEqual(
+      [],
+    );
+  });
+
+  it("listVaultItems with onlyTag still hides sensitive notes", () => {
+    const SECRET: TestVaultFile = {
+      path: "inbox/secret.md",
+      contents: "---\ntags: [example-joinery]\nsensitive: true\n---\n# Secret\n\nOak.\n",
+    };
+    const { kernel } = searchSetup([TAGGED, PERSONAL, SECRET]);
+    expect(listVaultItems(kernel.db, { onlyTag: "example-joinery" }).map((i) => i.path)).toEqual([
+      TAGGED.path,
+    ]);
   });
 });

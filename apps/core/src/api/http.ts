@@ -1115,6 +1115,7 @@ export function readGraph(
   db: NoctisDatabase,
   limit: number,
   includeSensitive = false,
+  onlyTag?: string,
 ): {
   nodes: unknown[];
   edges: unknown[];
@@ -1123,9 +1124,15 @@ export function readGraph(
 } {
   // The brain is the agents' shared notes, read by agents; the sphere is the
   // owner's second brain. Sensitive notes need the passcode.
-  const visible = `e.type <> 'agent'${includeSensitive ? "" : ` AND ${VISIBLE_ENTITY}`}`;
+  // The business slice: only notes carrying the tag, so no bare names that could be personal.
+  const business =
+    onlyTag === undefined
+      ? ""
+      : ` AND e.item_id IN (SELECT id FROM vault_items WHERE instr(tags, '|' || @onlyTag || '|') > 0)`;
+  const visible = `e.type <> 'agent'${includeSensitive ? "" : ` AND ${VISIBLE_ENTITY}`}${business}`;
+  const tagParam = onlyTag === undefined ? {} : { onlyTag };
   const total = (
-    db.prepare(`SELECT COUNT(*) AS count FROM vault_entities e WHERE ${visible}`).get() as {
+    db.prepare(`SELECT COUNT(*) AS count FROM vault_entities e WHERE ${visible}`).get(tagParam) as {
       count: number;
     }
   ).count;
@@ -1139,9 +1146,9 @@ export function readGraph(
          LEFT JOIN vault_layout l ON l.entity_id = e.id
         WHERE ${visible}
         ORDER BY e.key
-        LIMIT ?`,
+        LIMIT @limit`,
     )
-    .all(limit) as Array<{ id: string }>;
+    .all({ ...tagParam, limit }) as Array<{ id: string }>;
 
   // Only edges whose endpoints both survived the cap. The previous read took
   // the first `limit * 4` edges by id, so a truncated graph could hand the
@@ -1323,6 +1330,19 @@ function handleRead(
     };
   }
 
+  // Business scope on the Vault: the business's tag, or 404 when no business is set up.
+  const vaultTag = scope === "business" ? deps.business?.config.vaultTag : undefined;
+  if (scope === "business" && segments[0] === "vault" && vaultTag === undefined)
+    return { status: 404, body: errorBody("not_found", "No business is configured") };
+  const tagged = (entityId: string): boolean =>
+    vaultTag === undefined ||
+    deps.kernel.db
+      .prepare(
+        `SELECT 1 FROM vault_entities e JOIN vault_items i ON i.id = e.item_id
+        WHERE e.id = ? AND instr(i.tags, '|' || ? || '|') > 0`,
+      )
+      .get(entityId, vaultTag) !== undefined;
+
   if (segments.length === 1 && segments[0] === "vault") {
     return {
       status: 200,
@@ -1335,17 +1355,22 @@ function handleRead(
         items:
           deps.vaultRoot === undefined
             ? []
-            : listVaultItems(deps.kernel.db, { includeSensitive: unlocked() }).slice(0, limit),
+            : listVaultItems(deps.kernel.db, {
+                includeSensitive: unlocked(),
+                ...(vaultTag === undefined ? {} : { onlyTag: vaultTag }),
+              }).slice(0, limit),
       },
     };
   }
 
   if (isGraph) {
-    return { status: 200, body: readGraph(deps.kernel.db, limit, unlocked()) };
+    return { status: 200, body: readGraph(deps.kernel.db, limit, unlocked(), vaultTag) };
   }
 
   // A node's own note, read from disk when the Vault page opens it.
   if (segments.length === 3 && segments[0] === "vault" && segments[1] === "notes") {
+    if (!tagged(segments[2] ?? ""))
+      return { status: 404, body: errorBody("not_found", "note not found") };
     const note = readNoteFor(deps.kernel.db, deps.vaultRoot, segments[2] ?? "", {
       includeSensitive: unlocked(),
     });
@@ -1379,13 +1404,21 @@ function handleRead(
     }
 
     // A read, so nothing is recorded. `vault.recall` is the command that audits.
+    const recalled = recallFor(deps.kernel.db, query, {
+      root: deps.vaultRoot,
+      limit,
+      includeSensitive: unlocked(),
+    });
     return {
       status: 200,
-      body: recallFor(deps.kernel.db, query, {
-        root: deps.vaultRoot,
-        limit,
-        includeSensitive: unlocked(),
-      }),
+      body:
+        vaultTag === undefined
+          ? recalled
+          : {
+              ...recalled,
+              entityIds: recalled.entityIds.filter(tagged),
+              evidence: recalled.evidence.filter((e) => tagged(e.entityId)),
+            },
     };
   }
 

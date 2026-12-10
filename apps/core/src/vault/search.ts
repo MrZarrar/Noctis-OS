@@ -20,8 +20,7 @@ export function refreshSearchRow(db: NoctisDatabase, item: SearchableItem, body:
   const title =
     (
       db.prepare(`SELECT title FROM vault_items WHERE id = ?`).get(item.id) as
-        | { title: string }
-        | undefined
+        { title: string } | undefined
     )?.title ?? item.path;
   const enrichment = db
     .prepare(
@@ -126,10 +125,26 @@ function nearItemIds(db: NoctisDatabase, entityIds: readonly string[]): Set<stri
   return new Set(rows.map((row) => row.item_id));
 }
 
+/** Whether a note's stored tags (`|a|b|`) hold this whole tag. */
+export function hasTag(tags: string, tag: string): boolean {
+  return tags.includes(`|${tag}|`);
+}
+
+/** SQL for "the note aliased `alias` carries the tag bound at this position", or always true. */
+export function tagClause(alias: string, onlyTag: string | undefined): string {
+  return onlyTag === undefined ? "1" : `instr(${alias}.tags, '|' || @onlyTag || '|') > 0`;
+}
+
 export function searchVault(
   db: NoctisDatabase,
   query: string,
-  options: { limit?: number; nearEntityIds?: readonly string[]; includeSensitive?: boolean } = {},
+  options: {
+    limit?: number;
+    nearEntityIds?: readonly string[];
+    includeSensitive?: boolean;
+    /** The business slice: only notes carrying this tag. */
+    onlyTag?: string;
+  } = {},
 ): VaultHit[] {
   const match = matchExpression(query);
   if (match === undefined) return [];
@@ -142,11 +157,17 @@ export function searchVault(
               -bm25(vault_fts, 0, 4, 1, 3, 3) AS score
          FROM vault_fts f
          JOIN vault_items i ON i.id = f.item_id
-        WHERE vault_fts MATCH ? AND (? = 1 OR i.sensitive = 0)
+        WHERE vault_fts MATCH @match AND (@sensitive = 1 OR i.sensitive = 0)
+          AND ${tagClause("i", options.onlyTag)}
         ORDER BY score DESC
-        LIMIT ?`,
+        LIMIT @limit`,
     )
-    .all(match, options.includeSensitive === true ? 1 : 0, Math.max(limit * 4, 30)) as Array<{
+    .all({
+      match,
+      sensitive: options.includeSensitive === true ? 1 : 0,
+      limit: Math.max(limit * 4, 30),
+      ...(options.onlyTag === undefined ? {} : { onlyTag: options.onlyTag }),
+    }) as Array<{
     id: string;
     path: string;
     title: string;
@@ -190,7 +211,10 @@ function sentenceAround(raw: string, start: number, end: number): string {
   const after = /[.!?](?=\s|$)/.exec(line.slice(e));
   const to = after === null ? line.length : e + after.index + 1;
 
-  const sentence = line.slice(from, to).replace(/^\s*[-*]\s+/, "").trim();
+  const sentence = line
+    .slice(from, to)
+    .replace(/^\s*[-*]\s+/, "")
+    .trim();
 
   return sentence.length <= QUOTE_MAX ? sentence : `${sentence.slice(0, QUOTE_MAX - 3)}...`;
 }
@@ -198,23 +222,26 @@ function sentenceAround(raw: string, start: number, end: number): string {
 export function neighboursOf(
   db: NoctisDatabase,
   path: string,
-  options: { limit?: number; includeSensitive?: boolean; root?: VaultRoot } = {},
+  options: { limit?: number; includeSensitive?: boolean; root?: VaultRoot; onlyTag?: string } = {},
 ): VaultNeighbour[] {
   const includeSensitive = options.includeSensitive === true;
+  const { onlyTag } = options;
   const self = db
     .prepare(
-      `SELECT e.id AS entity_id, i.sensitive AS sensitive
+      `SELECT e.id AS entity_id, i.sensitive AS sensitive, i.tags AS tags
          FROM vault_items i JOIN vault_entities e ON e.item_id = i.id
         WHERE i.path = ?`,
     )
-    .get(path) as { entity_id: string; sensitive: number } | undefined;
+    .get(path) as { entity_id: string; sensitive: number; tags: string } | undefined;
 
   if (self === undefined || (self.sensitive === 1 && !includeSensitive)) return [];
+  if (onlyTag !== undefined && !hasTag(self.tags, onlyTag)) return [];
 
   const rows = db
     .prepare(
       `SELECT ed.src_entity_id AS src, ed.type AS type,
               other.name AS name, oi.path AS path, oi.sensitive AS other_sensitive,
+              oi.tags AS other_tags, si.tags AS source_tags,
               si.path AS source_path, si.content_hash AS source_hash, si.sensitive AS source_sensitive,
               m.span_start AS span_start, m.span_end AS span_end, m.quote AS quote
          FROM vault_edges ed
@@ -234,6 +261,8 @@ export function neighboursOf(
     name: string;
     path: string | null;
     other_sensitive: number | null;
+    other_tags: string | null;
+    source_tags: string;
     source_path: string;
     source_hash: string;
     source_sensitive: number;
@@ -260,6 +289,13 @@ export function neighboursOf(
   const out: VaultNeighbour[] = [];
   for (const row of rows) {
     if (!includeSensitive && (row.other_sensitive === 1 || row.source_sensitive === 1)) continue;
+    // In the business slice a neighbour is shown only when it is a business note itself,
+    // reached through a business note: a bare name could be a personal one.
+    if (
+      onlyTag !== undefined &&
+      (!hasTag(row.other_tags ?? "", onlyTag) || !hasTag(row.source_tags, onlyTag))
+    )
+      continue;
 
     const raw = current(row.source_path, row.source_hash);
     const quote =

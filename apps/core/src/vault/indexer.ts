@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { tagClause } from "./search.js";
 import { join, posix, relative, sep } from "node:path";
 
 import type { VaultEntityType, VaultItem } from "@noctis/contracts";
@@ -161,14 +162,18 @@ export function getVaultItem(db: NoctisDatabase, id: string): VaultItem | undefi
 /** Sensitive notes are left out unless the caller holds a passcode unlock. */
 export function listVaultItems(
   db: NoctisDatabase,
-  options: { includeSensitive?: boolean } = {},
+  options: { includeSensitive?: boolean; onlyTag?: string } = {},
 ): VaultItem[] {
   const rows = db
     .prepare(
       `SELECT id, path, title, content_hash, byte_length, modified_at, indexed_at
-         FROM vault_items WHERE ? = 1 OR sensitive = 0 ORDER BY path`,
+         FROM vault_items AS i WHERE (@sensitive = 1 OR sensitive = 0)
+          AND ${tagClause("i", options.onlyTag)} ORDER BY path`,
     )
-    .all(options.includeSensitive === true ? 1 : 0) as ItemRow[];
+    .all({
+      sensitive: options.includeSensitive === true ? 1 : 0,
+      ...(options.onlyTag === undefined ? {} : { onlyTag: options.onlyTag }),
+    }) as ItemRow[];
 
   return rows.map(toItem);
 }

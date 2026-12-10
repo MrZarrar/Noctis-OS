@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -67,4 +67,64 @@ it("GET /business returns name, tag and colours, and no paths", async () => {
   const logo = await fetch(`${base}/business/logo`, { headers: owner });
   expect(logo.status).toBe(200);
   expect(logo.headers.get("content-type")).toBe("image/svg+xml");
+});
+
+it("the Vault in business scope shows only business notes", async () => {
+  directory = mkdtempSync(join(tmpdir(), "noctis-business-api-"));
+  const vault = join(directory, "vault");
+  mkdirSync(join(vault, "inbox"), { recursive: true });
+  writeFileSync(
+    join(vault, "inbox", "prices.md"),
+    "---\ntags: [example-joinery]\n---\n# Prices\n\nOak doors. See [[Family plans]].\n",
+  );
+  writeFileSync(join(vault, "inbox", "family-plans.md"), "# Family plans\n\nOak tree.\n");
+  writeFileSync(join(directory, "logo.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+  writeFileSync(
+    join(directory, "business.json"),
+    JSON.stringify({
+      name: "Example Joinery",
+      vaultTag: "example-joinery",
+      brand: { colors, logo: "logo.svg" },
+    }),
+  );
+  const base = await start({ NOCTIS_BUSINESS_DIR: directory, NOCTIS_VAULT_ROOT: vault });
+  const json = { ...owner, "content-type": "application/json" };
+  const reindexed = await fetch(`${base}/commands/vault.reindex`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ idempotencyKey: "reindex" }),
+  });
+  expect(reindexed.status).toBe(200);
+  const get = async (path: string) => fetch(`${base}${path}`, { headers: owner });
+
+  const items = (await (await get("/vault?scope=business")).json()) as {
+    items: Array<{ path: string }>;
+  };
+  expect(items.items.map((i) => i.path)).toEqual(["inbox/prices.md"]);
+
+  const graph = (await (await get("/vault/graph?scope=business")).json()) as {
+    nodes: Array<{ id: string; path: string | null }>;
+    edges: unknown[];
+  };
+  expect(graph.nodes.map((n) => n.path)).toEqual(["inbox/prices.md"]);
+  expect(graph.edges).toEqual([]);
+
+  const all = (await (await get("/vault/graph")).json()) as {
+    nodes: Array<{ id: string; path: string | null }>;
+  };
+  const personal = all.nodes.find((n) => n.path === "inbox/family-plans.md");
+  expect(personal).toBeDefined();
+  expect((await get(`/vault/notes/${personal?.id ?? ""}?scope=business`)).status).toBe(404);
+  expect((await get(`/vault/notes/${personal?.id ?? ""}`)).status).toBe(200);
+
+  const recall = (await (await get("/vault/recall?query=family&scope=business")).json()) as {
+    entityIds: string[];
+  };
+  expect(recall.entityIds).toEqual([]);
+});
+
+it("business scope on the Vault is 404 without a business", async () => {
+  directory = mkdtempSync(join(tmpdir(), "noctis-business-api-"));
+  const base = await start({});
+  expect((await fetch(`${base}/vault?scope=business`, { headers: owner })).status).toBe(404);
 });
