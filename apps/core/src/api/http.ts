@@ -45,6 +45,7 @@ import {
   listReminders,
   createNote,
   updateNote,
+  setBusiness,
   deleteNote,
   getNote,
   listNotes,
@@ -73,6 +74,7 @@ import {
   DeleteReminderCommandSchema,
   CreateNoteCommandSchema,
   UpdateNoteCommandSchema,
+  SetBusinessCommandSchema,
   DeleteNoteCommandSchema,
   CreateTaskCommandSchema,
   UpdateTaskCommandSchema,
@@ -729,6 +731,11 @@ const COMMANDS: Readonly<Record<string, CommandRoute>> = {
   ),
   "note.create": defineCommand(CreateNoteCommandSchema, createNote, getNote),
   "note.update": defineCommand(UpdateNoteCommandSchema, updateNote, getNote),
+  "productivity.set_business": defineCommand(
+    SetBusinessCommandSchema,
+    setBusiness,
+    (db, id) => getReminder(db, id) ?? getNote(db, id),
+  ),
   "note.delete": defineCommand(DeleteNoteCommandSchema, deleteNote, (db, id) =>
     replayDeletion(db, id, "note.deleted.v1"),
   ),
@@ -1193,6 +1200,11 @@ function handleRead(
       : { status: 200, body: businessInfo(deps.business) };
   }
 
+  const rawScope = url.searchParams.get("scope") ?? "all";
+  const scope = rawScope === "all" || rawScope === "business" ? rawScope : undefined;
+  if (scope === undefined)
+    return { status: 400, body: errorBody("invalid_request", "Unknown scope") };
+
   if (segments.length === 1 && segments[0] === "reminders") {
     const rawStatus = url.searchParams.get("status");
     const parsed = rawStatus === null ? undefined : ReminderStatusSchema.safeParse(rawStatus);
@@ -1201,7 +1213,12 @@ function handleRead(
     return {
       status: 200,
       body: {
-        reminders: listReminders(deps.kernel.db, limit, parsed?.success ? parsed.data : undefined),
+        reminders: listReminders(
+          deps.kernel.db,
+          limit,
+          parsed?.success ? parsed.data : undefined,
+          scope,
+        ),
       },
     };
   }
@@ -1209,7 +1226,7 @@ function handleRead(
     const query = url.searchParams.get("query") ?? "";
     if (query.length > 500)
       return { status: 400, body: errorBody("invalid_request", "Note search is too long") };
-    return { status: 200, body: { notes: listNotes(deps.kernel.db, limit, query) } };
+    return { status: 200, body: { notes: listNotes(deps.kernel.db, limit, query, scope) } };
   }
   if (segments.length === 1 && segments[0] === "tasks")
     return { status: 200, body: { tasks: listTasks(deps.kernel.db, limit) } };

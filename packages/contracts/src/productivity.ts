@@ -15,6 +15,8 @@ export type { Trigger } from "./trigger.js";
 const Provenance = {
   identityId: ConversationalIdentityIdSchema.optional(),
   threadId: UuidSchema.optional(),
+  /** Part of the owner's business. Absent: personal. Personal mode shows both. */
+  business: z.literal(true).optional(),
 };
 /** A task always has an agent: the one that runs it. */
 const TaskProvenance = {
@@ -126,6 +128,16 @@ export const UpdateTaskCommandSchema = z.object({ ...TaskMutation, ...TaskFields
 export const PauseTaskCommandSchema = z.object(TaskMutation).strict();
 export const ResumeTaskCommandSchema = z.object(TaskMutation).strict();
 export const RunTaskNowCommandSchema = z.object(TaskMutation).strict();
+/** Moves a reminder, to-do or note between personal and the business. */
+export const SetBusinessCommandSchema = z
+  .object({
+    ...CommandBase,
+    entity: z.enum(["reminder", "note"]),
+    id: UuidSchema,
+    expectedRevision: RevisionSchema,
+    business: z.boolean(),
+  })
+  .strict();
 export const DeleteTaskCommandSchema = z.object(TaskMutation).strict();
 export type Reminder = z.infer<typeof ReminderSchema>;
 export type ReminderStatus = z.infer<typeof ReminderStatusSchema>;
@@ -138,6 +150,8 @@ export type CompleteReminderCommand = z.infer<typeof CompleteReminderCommandSche
 export type SnoozeReminderCommand = z.infer<typeof SnoozeReminderCommandSchema>;
 export type DeleteReminderCommand = z.infer<typeof DeleteReminderCommandSchema>;
 export type CreateNoteCommand = z.infer<typeof CreateNoteCommandSchema>;
+export type SetBusinessCommand = z.infer<typeof SetBusinessCommandSchema>;
+export type ListScope = "all" | "business";
 export type UpdateNoteCommand = z.infer<typeof UpdateNoteCommandSchema>;
 export type DeleteNoteCommand = z.infer<typeof DeleteNoteCommandSchema>;
 export type CreateTaskCommand = z.infer<typeof CreateTaskCommandSchema>;

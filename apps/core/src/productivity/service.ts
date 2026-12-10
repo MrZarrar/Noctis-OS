@@ -9,6 +9,8 @@ import type {
   DeleteNoteCommand,
   Reminder,
   ReminderStatus,
+  SetBusinessCommand,
+  ListScope,
   Note,
   Trigger,
   EventName,
@@ -68,14 +70,20 @@ export function claimTodoAssignment(
     },
   );
 }
+/** Personal mode lists everything; business mode lists the business only. */
+const BUSINESS_ONLY: Record<ListScope, string> = {
+  all: "",
+  business: "AND json_extract(data_json,'$.business') = 1",
+};
 export function listReminders(
   db: NoctisDatabase,
   limit = 200,
   status?: ReminderStatus,
+  scope: ListScope = "all",
 ): Reminder[] {
   const rows = db
     .prepare(
-      "SELECT data_json FROM reminders WHERE (? IS NULL OR json_extract(data_json,'$.status')=?) ORDER BY id DESC LIMIT ?",
+      `SELECT data_json FROM reminders WHERE (? IS NULL OR json_extract(data_json,'$.status')=?) ${BUSINESS_ONLY[scope]} ORDER BY id DESC LIMIT ?`,
     )
     .all(status ?? null, status ?? null, limit) as JsonRow[];
   return rows.map((row) => ReminderSchema.parse(JSON.parse(row.data_json)));
@@ -84,10 +92,15 @@ export function getNote(db: NoctisDatabase, id: string): Note | undefined {
   const row = db.prepare("SELECT data_json FROM notes WHERE id=?").get(id) as JsonRow | undefined;
   return row === undefined ? undefined : NoteSchema.parse(JSON.parse(row.data_json));
 }
-export function listNotes(db: NoctisDatabase, limit = 200, query = ""): Note[] {
+export function listNotes(
+  db: NoctisDatabase,
+  limit = 200,
+  query = "",
+  scope: ListScope = "all",
+): Note[] {
   const rows = db
     .prepare(
-      "SELECT data_json FROM notes WHERE instr(lower(json_extract(data_json,'$.title') || char(10) || json_extract(data_json,'$.body')),lower(?))>0 ORDER BY id DESC LIMIT ?",
+      `SELECT data_json FROM notes WHERE instr(lower(json_extract(data_json,'$.title') || char(10) || json_extract(data_json,'$.body')),lower(?))>0 ${BUSINESS_ONLY[scope]} ORDER BY id DESC LIMIT ?`,
     )
     .all(query, limit) as JsonRow[];
   return rows.map((row) => NoteSchema.parse(JSON.parse(row.data_json)));
@@ -170,6 +183,7 @@ export function createReminder(
         ...(assigned ? { jarvisAssignmentId: kernel.ids.nextId() } : {}),
         identityId: command.identityId,
         ...(command.threadId === undefined ? {} : { threadId: command.threadId }),
+        ...(command.business === true ? { business: true } : {}),
         revision: 0,
         createdAt: now,
         updatedAt: now,
@@ -451,6 +465,7 @@ export function createNote(
         body: command.body,
         identityId: command.identityId,
         ...(command.threadId === undefined ? {} : { threadId: command.threadId }),
+        ...(command.business === true ? { business: true } : {}),
         revision: 0,
         createdAt: now,
         updatedAt: now,
@@ -515,4 +530,44 @@ export function deleteNote(
   command: DeleteNoteCommand,
 ): Result<Note> {
   return mutateNote(kernel, context, command);
+}
+
+function withBusiness<T extends { business?: true | undefined }>(record: T, business: boolean): T {
+  const next = { ...record };
+  delete next.business;
+  return business ? { ...next, business: true } : next;
+}
+/** Moves a reminder, to-do or note between personal and the business, as an ordinary edit. */
+export function setBusiness(
+  kernel: Kernel,
+  context: CommandContext,
+  command: SetBusinessCommand,
+): Result<Reminder | Note> {
+  if (command.entity === "reminder")
+    return mutateReminder(
+      kernel,
+      context,
+      { ...command, reminderId: command.id },
+      "reminder.set_business",
+      "reminder.updated.v1",
+      (current) => ok(withBusiness(current, command.business)),
+    );
+  return runCommand(
+    kernel,
+    { scope: "note.set_business", key: command.idempotencyKey, resultId: command.id },
+    (tx) => {
+      const current = getNote(tx, command.id);
+      if (current === undefined)
+        return conflict({ kind: "not_found", entity: "note", id: command.id });
+      const revision = checkRevision(command.expectedRevision, current.revision);
+      if (!revision.ok) return revision;
+      const record = NoteSchema.parse({
+        ...withBusiness(current, command.business),
+        revision: revision.value,
+        updatedAt: new Date(kernel.clock.now()).toISOString(),
+      });
+      tx.prepare("UPDATE notes SET data_json=? WHERE id=?").run(JSON.stringify(record), record.id);
+      return ok({ value: record, events: [event(kernel, context, record, "note.updated.v1")] });
+    },
+  );
 }

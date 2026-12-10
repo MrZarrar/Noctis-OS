@@ -76,6 +76,30 @@ it("authenticates productivity reads and persists revision-checked capture comma
   expect(await (await fetch(`${base}/notes?query=JASMINE`, { headers })).json()).toMatchObject({
     notes: [{ title: "Idea" }],
   });
+  const business = await send("note.create", {
+    idempotencyKey: "business-note",
+    title: "Price list",
+    body: "",
+    business: true,
+  });
+  expect(business.status).toBe(200);
+  const businessNotes = async () =>
+    ((await (await fetch(`${base}/notes?scope=business`, { headers })).json()) as {
+      notes: Array<{ title: string }>;
+    }).notes.map((n) => n.title);
+  expect(await businessNotes()).toEqual(["Price list"]);
+  expect((await fetch(`${base}/notes?scope=nope`, { headers })).status).toBe(400);
+  expect((await fetch(`${base}/reminders?scope=nope`, { headers })).status).toBe(400);
+  const idea = (await note.json()) as { id: string };
+  const moved = await send("productivity.set_business", {
+    idempotencyKey: "move-idea",
+    entity: "note",
+    id: idea.id,
+    expectedRevision: 0,
+    business: true,
+  });
+  expect(moved.status).toBe(200);
+  expect((await businessNotes()).sort()).toEqual(["Idea", "Price list"]);
   expect(
     (
       await send("reminder.create", {

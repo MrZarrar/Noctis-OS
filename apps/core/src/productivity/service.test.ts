@@ -19,6 +19,7 @@ import {
   updateNote,
   deleteNote,
   listNotes,
+  setBusiness,
 } from "./service.js";
 const context = {
   correlationId: "0199a000-0000-7000-8000-0000000000c1",
@@ -209,5 +210,70 @@ describe("persistent productivity commands", () => {
       }).ok,
     ).toBe(true);
     expect(listNotes(kernel.db)).toEqual([]);
+  });
+});
+
+describe("the business marker", () => {
+  const todo = (key: string, business?: true) =>
+    createReminder(kernel, context, {
+      idempotencyKey: key,
+      text: key,
+      trigger: null,
+      ...(business === undefined ? {} : { business }),
+    });
+
+  it("a reminder created with business: true lists in both scopes", () => {
+    const made = todo("quote the kitchen", true);
+    if (!made.ok) throw Error("create");
+    expect(made.value.business).toBe(true);
+    expect(listReminders(kernel.db, 50, undefined, "business").map((r) => r.text)).toEqual([
+      "quote the kitchen",
+    ]);
+    expect(listReminders(kernel.db, 50).map((r) => r.text)).toContain("quote the kitchen");
+  });
+
+  it("a personal reminder lists only in scope all", () => {
+    todo("buy milk");
+    expect(listReminders(kernel.db, 50, undefined, "business")).toEqual([]);
+    expect(listReminders(kernel.db, 50, undefined, "all")).toHaveLength(1);
+  });
+
+  it("set_business moves a note to business and back, bumping the revision each time", () => {
+    const note = createNote(kernel, context, { idempotencyKey: "n", title: "Prices", body: "" });
+    if (!note.ok) throw Error("note");
+    const moved = setBusiness(kernel, context, {
+      idempotencyKey: "m1",
+      entity: "note",
+      id: note.value.id,
+      expectedRevision: 0,
+      business: true,
+    });
+    if (!moved.ok) throw Error("move");
+    expect(moved.value).toMatchObject({ business: true, revision: 1 });
+    expect(listNotes(kernel.db, 50, "", "business")).toHaveLength(1);
+    const back = setBusiness(kernel, context, {
+      idempotencyKey: "m2",
+      entity: "note",
+      id: note.value.id,
+      expectedRevision: 1,
+      business: false,
+    });
+    if (!back.ok) throw Error("back");
+    expect(back.value.revision).toBe(2);
+    expect("business" in back.value).toBe(false);
+    expect(listNotes(kernel.db, 50, "", "business")).toEqual([]);
+  });
+
+  it("set_business with a stale revision is a conflict", () => {
+    const made = todo("call the plumber");
+    if (!made.ok) throw Error("create");
+    const stale = setBusiness(kernel, context, {
+      idempotencyKey: "s",
+      entity: "reminder",
+      id: made.value.id,
+      expectedRevision: 7,
+      business: true,
+    });
+    expect(stale.ok).toBe(false);
   });
 });
