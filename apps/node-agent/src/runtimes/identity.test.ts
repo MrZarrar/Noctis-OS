@@ -414,3 +414,25 @@ describe("a business turn", () => {
     expect(() => withoutPersonalRoots(roots, true)).toThrow();
   });
 });
+
+describe("a business turn's folders", () => {
+  it("keeps only the folder it was started in", () => {
+    const work = mkdtempSync(join(tmpdir(), "noctis-business-work-"));
+    const other = mkdtempSync(join(tmpdir(), "noctis-other-"));
+    const roots = { cwd: work, writable: [work, other], readable: [other], localOnly: false };
+    expect(withoutPersonalRoots(roots, true)).toEqual({ ...roots, writable: [work], readable: [] });
+  });
+
+  it("refuses a folder that holds the MindVault further down", () => {
+    const parent = mkdtempSync(join(tmpdir(), "noctis-parent-"));
+    mkdirSync(join(parent, "OneDrive", "MindVault", "agent"), { recursive: true });
+    writeFileSync(join(parent, "OneDrive", "MindVault", "agent", "brain.md"), "# Brain");
+    const roots = {
+      cwd: parent,
+      writable: [parent],
+      readable: [join(parent, "OneDrive", "MindVault")],
+      localOnly: false,
+    };
+    expect(() => withoutPersonalRoots(roots, true)).toThrow();
+  });
+});

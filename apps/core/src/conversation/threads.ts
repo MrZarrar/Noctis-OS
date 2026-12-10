@@ -294,9 +294,21 @@ export function createChildThread(
 
   tx.prepare(
     `INSERT INTO identity_threads
-       (id, identity_id, objective_id, parent_thread_id, parent_turn_id, revision, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
-  ).run(id, parent.identityId, parent.objectiveId ?? null, parent.id, parentTurnId, now, now);
+       (id, identity_id, objective_id, parent_thread_id, parent_turn_id, role_id, root_grant_id,
+        revision, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+  ).run(
+    id,
+    parent.identityId,
+    parent.objectiveId ?? null,
+    parent.id,
+    parentTurnId,
+    // A helper a business role starts is the business's too, in the same workspace.
+    parent.roleId ?? null,
+    parent.roleId === undefined ? null : (parent.rootGrantId ?? null),
+    now,
+    now,
+  );
 
   const thread = getThread(tx, id);
 

@@ -115,19 +115,21 @@ function inMindVault(path: string): boolean {
 }
 
 /**
- * A business turn holds nothing personal: every root in the MindVault goes, its inbox
- * included, and a turn that would start inside it is refused.
+ * A business turn holds nothing personal. It keeps only the folder it was started in (the
+ * core pins that to the business workspace), and is refused when that folder is in the
+ * MindVault or holds it further down.
  */
 export function withoutPersonalRoots(roots: ResolvedRoots, business: boolean): ResolvedRoots {
   if (!business) return roots;
-  if (inMindVault(roots.cwd)) {
-    throw new AdapterRefused("a business turn cannot run inside the MindVault");
-  }
-  return {
-    ...roots,
-    writable: roots.writable.filter((root) => !inMindVault(root)),
-    readable: roots.readable.filter((root) => !inMindVault(root)),
+  const vaults = [...roots.writable, ...roots.readable].filter(inMindVault);
+  const holds = (outer: string, inner: string): boolean => {
+    const offset = relative(resolve(outer), resolve(inner));
+    return offset === "" || (!offset.startsWith("..") && !isAbsolute(offset));
   };
+  if (inMindVault(roots.cwd) || vaults.some((vault) => holds(roots.cwd, vault))) {
+    throw new AdapterRefused("a business turn cannot run where the MindVault is");
+  }
+  return { ...roots, writable: [roots.cwd], readable: [] };
 }
 
 /** Whether anything, a link included, sits at this path. `existsSync` follows a dangling link to nothing. */

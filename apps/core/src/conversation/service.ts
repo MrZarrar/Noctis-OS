@@ -612,6 +612,13 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     if (role !== undefined && model.providerId !== "codex") {
       return conflict({ kind: "unavailable", entity: "model", reason: "business_runs_on_chatgpt" });
     }
+    const workspace = deps.business?.config.workspaceGrantId;
+    if (
+      role !== undefined &&
+      (workspace === undefined || (request.rootGrantId ?? workspace) !== workspace)
+    ) {
+      return conflict({ kind: "unavailable", entity: "business", reason: "outside_workspace" });
+    }
 
     // ADR-0030: Jester is Hermes. Its turns never run on another agent, even
     // a local one, because Jester's soul and limits live on Hermes's home.
@@ -625,7 +632,9 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     // the evaluator still makes the actual decision on each ask.
     const objectiveActive = objective?.status === "active";
 
-    const requiredRoots = request.rootGrantId === undefined ? [] : [request.rootGrantId];
+    // A role always runs in the business workspace, never the first folder a PC offers.
+    const rootGrantId = role === undefined ? request.rootGrantId : workspace;
+    const requiredRoots = rootGrantId === undefined ? [] : [rootGrantId];
     const candidates = listRuntimeCandidates(
       tx,
       (nodeId) => dispatcher.isConnected(nodeId),
@@ -661,7 +670,7 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
 
     let selected = decision.selected;
     let reasonCodes = decision.reasonCodes;
-    let primaryRootGrantId = request.rootGrantId;
+    let primaryRootGrantId = rootGrantId;
 
     if (selected !== undefined && primaryRootGrantId === undefined) {
       const chosenNodeId = selected.nodeId;
@@ -1308,6 +1317,10 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
           return conflict({ kind: "not_found", entity: "business_role", id: command.roleId });
         }
         const workspace = deps.business?.config.workspaceGrantId;
+        // No workspace, no role: a role must never fall back to the owner's other folders.
+        if (role !== undefined && workspace === undefined) {
+          return conflict({ kind: "unavailable", entity: "business", reason: "no_workspace" });
+        }
         return ok({
           value: createNamedThread(
             tx,
@@ -1734,6 +1747,10 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
 
         if (thread === undefined) {
           return conflict({ kind: "not_found", entity: "thread", id: delegation.threadId ?? "" });
+        }
+        // Work never crosses between personal and the business.
+        if (thread.roleId !== parentThread.roleId) {
+          return conflict({ kind: "unavailable", entity: "thread", reason: "other_side" });
         }
 
         const available = catalogue(tx, (id) => dispatcher.isConnected(id)).filter(

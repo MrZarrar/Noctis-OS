@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -3240,6 +3240,35 @@ describe("a business role conversation", () => {
     const listed = (await read(core, "/conversations?identityId=vesper&scope=business")).body
       .conversations as Body[];
     expect(listed.map((c) => c.id)).toEqual([thread.body.id]);
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("keeps a role conversation in the business workspace, and refuses a role without one", async () => {
+    const dir = business();
+    const core = await startTestCore(undefined, { NOCTIS_BUSINESS_DIR: dir });
+    const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));
+    await connectFake(core, directory);
+    const thread = await command(core, "conversation.create_thread", {
+      idempotencyKey: "role-pinned",
+      identityId: "vesper",
+      roleId: "bookkeeper",
+    });
+    const elsewhere = await send(core, "elsewhere", {
+      threadId: thread.body.id,
+      rootGrantId: "other",
+    });
+    expect(elsewhere.status).not.toBe(200);
+
+    const config = JSON.parse(readFileSync(join(dir, "business.json"), "utf8")) as Body;
+    delete config.workspaceGrantId;
+    writeFileSync(join(dir, "business.json"), JSON.stringify(config));
+    const bare = await startTestCore(undefined, { NOCTIS_BUSINESS_DIR: dir });
+    const refused = await command(bare, "conversation.create_thread", {
+      idempotencyKey: "role-bare",
+      identityId: "vesper",
+      roleId: "bookkeeper",
+    });
+    expect(refused.status).toBe(503);
     rmSync(directory, { recursive: true, force: true });
   });
 
