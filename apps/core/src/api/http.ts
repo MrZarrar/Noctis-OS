@@ -1,3 +1,8 @@
+import { readFileSync } from "node:fs";
+import { extname } from "node:path";
+
+import { businessInfo, LOGO_TYPES } from "../business/config.js";
+import type { LoadedBusiness } from "../business/config.js";
 import type { HealthService } from "../health/service.js";
 import { revokeDotAccess } from "../mcp/oauth.js";
 import { handleMcpRequest, MCP_PATH } from "../mcp/server.js";
@@ -375,6 +380,8 @@ export interface ApiDeps {
   notifier: Notifier;
   /** Absent when no Vault is configured, which is the default. */
   vaultRoot?: VaultRoot;
+  /** The owner's business, from NOCTIS_BUSINESS_DIR. Absent: business mode is off. */
+  business?: LoadedBusiness;
   /** The environment the Vault write switch is read from. */
   vaultEnv?: Readonly<Record<string, string | undefined>>;
   /** The core's environment: the fallback for every setting the owner has not set. */
@@ -1178,6 +1185,12 @@ function handleRead(
 
   if (segments.length === 1 && segments[0] === "objectives") {
     return { status: 200, body: { objectives: listObjectives(deps.kernel.db, limit) } };
+  }
+
+  if (segments.length === 1 && segments[0] === "business") {
+    return deps.business === undefined
+      ? { status: 404, body: errorBody("not_found", "No business is configured") }
+      : { status: 200, body: businessInfo(deps.business) };
   }
 
   if (segments.length === 1 && segments[0] === "reminders") {
@@ -2611,6 +2624,25 @@ async function handleDexcom(
  * `/node/pair`, which is how a node earns a credential, and `/session/login`,
  * which is how a browser exchanges the token for one.
  */
+function sendBusinessLogo(deps: ApiDeps, res: ServerResponse, correlationId: string): void {
+  if (deps.business === undefined) {
+    send(res, 404, errorBody("not_found", "No business is configured"), correlationId);
+    return;
+  }
+  const { logoPath } = deps.business;
+  const body = readFileSync(logoPath);
+  res.writeHead(200, {
+    "content-type": LOGO_TYPES[extname(logoPath).toLowerCase()] ?? "application/octet-stream",
+    "content-length": body.length,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    // An svg logo is drawn, never run.
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+    "x-correlation-id": correlationId,
+  });
+  res.end(body);
+}
+
 export async function handleRequest(
   deps: ApiDeps,
   req: IncomingMessage,
@@ -3100,6 +3132,11 @@ export async function handleRequest(
       (segments[1] === "list" || segments[1] === "content")
     ) {
       await handleFiles(deps, segments[1], req, res, url, correlationId);
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/business/logo") {
+      sendBusinessLogo(deps, res, correlationId);
       return;
     }
 

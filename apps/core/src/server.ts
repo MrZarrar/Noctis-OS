@@ -16,6 +16,7 @@ import { createIdFactory, systemClock } from "@noctis/domain";
 import webpush from "web-push";
 
 import type { ApiDeps } from "./api/http.js";
+import { loadBusiness } from "./business/config.js";
 import { handleRequest, isScreenUpload } from "./api/http.js";
 import { attachClientSocket, refuseUpgrade } from "./api/ws.js";
 import type { CoreConfig } from "./config/server.js";
@@ -203,6 +204,8 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
   if (vaultRoot !== undefined) {
     logger.log("info", "vault root resolved", { live: vaultRoot.live });
   }
+  // Like the Vault root: a business.json that is there but wrong stops the core.
+  const business = loadBusiness(env);
 
   const runtimeFrames = createRuntimeFrameHub((error) => {
     logger.log("error", "runtime frame subscriber threw", {
@@ -463,6 +466,7 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
     health,
     dexcom,
     ...(vaultRoot === undefined ? {} : { vaultRoot }),
+    ...(business === undefined ? {} : { business }),
     // Read on every use, so turning Vault writes off on the Settings page
     // refuses the very next write.
     get vaultEnv() {
