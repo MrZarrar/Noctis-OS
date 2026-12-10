@@ -904,7 +904,12 @@ const COMMANDS: Readonly<Record<string, CommandRoute>> = {
     PromoteVaultCommandSchema,
     (deps, context, command) =>
       promoteNow(
-        { kernel: deps.kernel, conversations: deps.conversation, root: deps.vaultRoot },
+        {
+          kernel: deps.kernel,
+          conversations: deps.conversation,
+          root: deps.vaultRoot,
+          ...(deps.business === undefined ? {} : { businessTag: deps.business.config.vaultTag }),
+        },
         context,
         command.idempotencyKey,
       ),

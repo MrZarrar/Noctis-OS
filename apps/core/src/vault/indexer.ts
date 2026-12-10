@@ -40,6 +40,11 @@ const TYPE_BY_FOLDER: Readonly<Record<string, VaultEntityType>> = {
   agent: "agent",
 };
 
+/** A frontmatter tag as the index stores it: "Example Joinery" is "example-joinery". */
+export function normalTag(tag: string): string {
+  return tag.toLowerCase().replace(/[\s_]+/g, "-");
+}
+
 export function typeForPath(vaultPath: string): VaultEntityType {
   return TYPE_BY_FOLDER[vaultPath.split("/")[0] ?? ""] ?? "note";
 }
@@ -352,9 +357,7 @@ export function indexVault(
         const title = titleFor(file.path, file.note);
         const sensitive = isSensitiveNote(file.note) ? 1 : 0;
         const source = sourceOf(file.note);
-        const tags = keysIndex([
-          ...new Set(tagsOf(file.note).map((tag) => tag.toLowerCase().replace(/[\s_]+/g, "-"))),
-        ]);
+        const tags = keysIndex([...new Set(tagsOf(file.note).map(normalTag))]);
 
         if (existing === undefined) {
           const itemId = kernel.ids.nextId();

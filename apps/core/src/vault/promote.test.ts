@@ -300,6 +300,19 @@ describe("the promoter's batch", () => {
     expect(nextInboxBatch(deps.kernel.db, root)).toHaveLength(8);
   });
 
+  it("nextInboxBatch skips inbox notes carrying the business tag, also after a reindex", () => {
+    const { deps, root } = setup();
+    const db = deps.kernel.db;
+    writeFileSync(
+      join(root.path, "inbox/joinery-quote.md"),
+      "---\ntags: [Example Joinery]\n---\n# Quote\n\nOak door.\n",
+    );
+    const paths = () =>
+      nextInboxBatch(db, root, undefined, "example-joinery").map((note) => note.path);
+    expect(paths()).toEqual(["inbox/loose-thought.md"]);
+    expect(nextInboxBatch(db, root).map((note) => note.path)).toContain("inbox/joinery-quote.md");
+  });
+
   it("offers a note once, again after a failed run or an edit", () => {
     const { deps, root } = setup();
     const db = deps.kernel.db;

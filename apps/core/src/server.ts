@@ -336,7 +336,12 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
       // One run per day per set time: moving the time re-runs it, a restart does not.
       const day = `${new Date(clock.now()).toISOString().slice(0, 10)}-${readSetting(db, env, "promoterAt") ?? ""}`;
       const outcome = promoteNow(
-        { kernel, conversations: conversation, root: vaultRoot },
+        {
+          kernel,
+          conversations: conversation,
+          root: vaultRoot,
+          ...(business === undefined ? {} : { businessTag: business.config.vaultTag }),
+        },
         { correlationId: kernel.ids.nextId(), actorType: "system", actorId: "promoter" },
         `promoter-${day}`,
       );

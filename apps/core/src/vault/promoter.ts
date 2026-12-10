@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { conflict, isSensitiveNote, ok, parseNote } from "@noctis/domain";
+import { conflict, isSensitiveNote, ok, parseNote, tagsOf } from "@noctis/domain";
 import type { Result } from "@noctis/domain";
 
 import type { ConversationService } from "../conversation/service.js";
 import type { NoctisDatabase } from "../db/connection.js";
 import type { CommandContext, Kernel } from "../kernel.js";
+import { normalTag } from "./indexer.js";
 import type { VaultRoot } from "./root.js";
 import { hashOf } from "./writes.js";
 
@@ -30,7 +31,13 @@ export interface InboxNote {
  * name first. Read from disk rather than the index, so a note captured since
  * the last reindex is still offered.
  */
-export function nextInboxBatch(db: NoctisDatabase, root: VaultRoot, max = BATCH): InboxNote[] {
+export function nextInboxBatch(
+  db: NoctisDatabase,
+  root: VaultRoot,
+  max = BATCH,
+  /** The business tag: business notes stay where they are, untouched by the filer. */
+  skipTag?: string,
+): InboxNote[] {
   const inbox = join(root.path, "inbox");
   if (!existsSync(inbox)) return [];
 
@@ -50,7 +57,9 @@ export function nextInboxBatch(db: NoctisDatabase, root: VaultRoot, max = BATCH)
     const raw = readFileSync(join(inbox, name));
     const text = raw.toString("utf8");
     const hash = hashOf(raw);
-    if (isSensitiveNote(parseNote(text))) continue;
+    const parsed = parseNote(text);
+    if (isSensitiveNote(parsed)) continue;
+    if (skipTag !== undefined && tagsOf(parsed).map(normalTag).includes(skipTag)) continue;
     if (settled.get(path, hash) !== undefined) continue;
     const note = { path, hash, text: text.slice(0, 6000) };
     if (promoterPrompt([...notes, note]).length > PROMPT_BUDGET) break;
@@ -88,6 +97,8 @@ export interface PromoterDeps {
   kernel: Kernel;
   conversations: Pick<ConversationService, "createThread" | "sendMessage">;
   root: VaultRoot | undefined;
+  /** The business tag when a business is set up: its notes are skipped. */
+  businessTag?: string;
 }
 
 export function promoteNow(
@@ -99,7 +110,7 @@ export function promoteNow(
     return conflict({ kind: "unavailable", entity: "vault", reason: "no_vault" });
   }
   const { db } = deps.kernel;
-  const batch = nextInboxBatch(db, deps.root);
+  const batch = nextInboxBatch(db, deps.root, undefined, deps.businessTag);
   if (batch.length === 0) return ok({ notes: 0 });
 
   let threadId = (
