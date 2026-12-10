@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 
 import { businessInfo, LOGO_TYPES } from "../business/config.js";
+import { documentHtml, DocumentUnavailable, renderPdf } from "../business/documents.js";
 import {
   AddBooksEntryCommandSchema,
   BooksRangeSchema,
@@ -2788,13 +2789,6 @@ async function handleDexcom(
   }
 }
 
-/**
- * Single entry point for the REST realm. Order matters: origin, then credential,
- * then routing. A caller that fails either check learns nothing about which
- * paths exist. Two paths sit between the two on purpose and no others:
- * `/node/pair`, which is how a node earns a credential, and `/session/login`,
- * which is how a browser exchanges the token for one.
- */
 function sendBusinessRecords(
   deps: ApiDeps,
   res: ServerResponse,
@@ -2849,6 +2843,42 @@ function sendBusinessRecords(
   }
 }
 
+/** A job's quote or invoice as a branded PDF, rendered on this PC. */
+async function sendBusinessDocument(
+  deps: ApiDeps,
+  res: ServerResponse,
+  jobId: string,
+  file: "quote.pdf" | "invoice.pdf",
+  correlationId: string,
+): Promise<void> {
+  const job = deps.business === undefined ? undefined : getBusinessJob(deps.kernel.db, jobId);
+  if (deps.business === undefined || job === undefined) {
+    send(res, 404, errorBody("not_found", "Business resource not found"), correlationId);
+    return;
+  }
+  const kind = file === "quote.pdf" ? "quote" : "invoice";
+  let html: string;
+  try {
+    const customer =
+      job.customerId === null ? undefined : getCustomer(deps.kernel.db, job.customerId);
+    html = documentHtml(deps.business, kind, job, customer);
+  } catch (error) {
+    if (!(error instanceof DocumentUnavailable)) throw error;
+    send(res, 409, errorBody("unavailable", error.message), correlationId);
+    return;
+  }
+  const pdf = await renderPdf(html);
+  res.writeHead(200, {
+    "content-type": "application/pdf",
+    "content-length": pdf.length,
+    "content-disposition": `inline; filename="${kind}-${jobId.slice(-6)}.pdf"`,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "x-correlation-id": correlationId,
+  });
+  res.end(pdf);
+}
+
 function sendBusinessLogo(deps: ApiDeps, res: ServerResponse, correlationId: string): void {
   if (deps.business === undefined) {
     send(res, 404, errorBody("not_found", "No business is configured"), correlationId);
@@ -2868,6 +2898,13 @@ function sendBusinessLogo(deps: ApiDeps, res: ServerResponse, correlationId: str
   res.end(body);
 }
 
+/**
+ * Single entry point for the REST realm. Order matters: origin, then credential,
+ * then routing. A caller that fails either check learns nothing about which
+ * paths exist. Two paths sit between the two on purpose and no others:
+ * `/node/pair`, which is how a node earns a credential, and `/session/login`,
+ * which is how a browser exchanges the token for one.
+ */
 export async function handleRequest(
   deps: ApiDeps,
   req: IncomingMessage,
@@ -3362,6 +3399,17 @@ export async function handleRequest(
 
     if (req.method === "GET" && url.pathname === "/business/logo") {
       sendBusinessLogo(deps, res, correlationId);
+      return;
+    }
+
+    if (
+      req.method === "GET" &&
+      segments[0] === "business" &&
+      segments[1] === "jobs" &&
+      (segments[3] === "quote.pdf" || segments[3] === "invoice.pdf") &&
+      segments.length === 4
+    ) {
+      await sendBusinessDocument(deps, res, segments[2] ?? "", segments[3], correlationId);
       return;
     }
 
