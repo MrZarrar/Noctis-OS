@@ -9,7 +9,9 @@ import type { RailItem } from "./rail-items.js";
  * is hidden from assistive technology rather than given a second name.
  */
 
-const PATHS: Readonly<Record<RailItem | "More", readonly string[]>> = {
+type NavIconItem = RailItem | "More" | "Business";
+
+const PATHS: Readonly<Record<NavIconItem, readonly string[]>> = {
   Presence: ["M12 3 19 8l-2 10-5 3-5-3L5 8l7-5Z", "M5 8l7 4 7-4M7 18l5-6 5 6M12 3v9"],
   Threads: [
     "M4 5.5h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H8.5L5 17.5v-3H4A1.5 1.5 0 0 1 2.5 13V7A1.5 1.5 0 0 1 4 5.5Z",
@@ -60,16 +62,14 @@ const PATHS: Readonly<Record<RailItem | "More", readonly string[]>> = {
   Books: ["M5 3h14v18H5Z", "M8 3v18m3-13h5m-5 4h5m-5 4h5"],
   Team: ["M12 11a3 3 0 1 0 0-6 3 3 0 1 0 0 6M6 20v-1a6 6 0 0 1 12 0v1M4 7a2 2 0 0 0 0 4m16-4a2 2 0 0 1 0 4M2 18v-1a4 4 0 0 1 2-3m18 4v-1a4 4 0 0 0-2-3"],
   "Thought Palace": ["M3 21h18M5 21V9h14v12M3 9l9-6 9 6M9 12v6M15 12v6"],
+  Business: [
+    "M4.5 7h15A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-10A1.5 1.5 0 0 1 4.5 7Z",
+    "M8.5 7V5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v2M3 12l7 2m4 0 7-2M10 13h4v3h-4Z",
+  ],
   More: ["M6 12h.01M12 12h.01M18 12h.01"],
 };
 
-export function NavIcon({
-  item,
-  size = 22,
-}: {
-  item: RailItem | "More";
-  size?: number;
-}): JSX.Element {
+export function NavIcon({ item, size = 22 }: { item: NavIconItem; size?: number }): JSX.Element {
   return (
     <svg
       aria-hidden="true"

@@ -36,6 +36,12 @@ export type RailItem =
   | (typeof BUSINESS_ITEMS)[number]
   | "Settings";
 
+export interface ModeSwitch {
+  label: string;
+  on: boolean;
+  onToggle: () => void;
+}
+
 export function railItems(allPages: boolean): readonly RailItem[] {
   return allPages ? [...NAV_ITEMS, ...HIDDEN_ITEMS] : NAV_ITEMS;
 }

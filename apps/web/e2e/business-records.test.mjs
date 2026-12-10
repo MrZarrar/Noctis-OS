@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { createServer } from "vite";
 import { createLogger } from "../../core/dist/logging.js";
 import { startCore } from "../../core/dist/server.js";
-import { TOKEN, coreRead, launchOptions } from "./harness.mjs";
+import { TOKEN, coreRead, launchOptions, waitFor } from "./harness.mjs";
 
 test(
   "business navigation, keyboard and drag moves, invoice income and receipt export",
@@ -85,16 +85,65 @@ test(
       ...launchOptions(),
       args: ["--enable-logging=stderr", `--log-file=${join(directory, "chromium.log")}`],
     });
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await context.newPage();
     page.setDefaultTimeout(8_000);
     await page.goto(origin);
     await page.getByLabel("Core token").fill(TOKEN);
     await page.getByRole("button", { name: "Sign in" }).click();
-    const mode = page.getByRole("switch", { name: "Business mode" });
+    const rail = page.getByRole("navigation", { name: "Primary" });
+    const mode = rail.getByRole("switch", { name: "Business", exact: true });
     await mode.waitFor();
+    assert.equal(await mode.getAttribute("aria-checked"), "false");
+    assert.equal((await rail.boundingBox()).width, 84);
     assert.equal(await page.getByRole("button", { name: "Jobs", exact: true }).count(), 0);
-    await mode.click();
+    const shots = process.env.NOCTIS_E2E_BUSINESS_SHOTS;
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      await rail.screenshot({ path: join(shots, "personal-rail.png"), animations: "disabled" });
+    }
+
+    await page.setViewportSize({ width: 1440, height: 820 });
+    const settings = rail.getByRole("button", { name: "Settings", exact: true });
+    await rail.getByRole("button", { name: "Notes", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await mode.evaluate((button) => button === document.activeElement), true);
+    await page.keyboard.press("Tab");
+    assert.equal(await settings.evaluate((button) => button === document.activeElement), true);
+
+    await mode.focus();
+    await page.keyboard.press("Space");
+    await rail.getByRole("switch", { name: "Business", checked: true }).waitFor();
+    assert.equal(await mode.evaluate((button) => button === document.activeElement), true);
+    assert.equal((await rail.boundingBox()).width, 84);
+    const home = rail.getByRole("button", { name: "Home", exact: true });
+    assert.equal(await home.getAttribute("aria-current"), "page");
+    assert.equal(
+      await home.evaluate((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+      true,
+      "Home is visible after switching from the bottom of a scrolled rail",
+    );
+    const logo = rail.getByRole("img", { name: "Example Joinery" });
+    await logo.waitFor();
+    assert.equal(await logo.getAttribute("title"), "Example Joinery");
+    await logo.evaluate((image) => image.decode());
+    if (shots) {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.mouse.click(120, 8);
+      await waitFor(
+        () =>
+          home.locator('span[aria-hidden="true"]').evaluate((marker) => {
+            const button = marker.parentElement.getBoundingClientRect();
+            return Math.abs(marker.getBoundingClientRect().top - button.top) < 1;
+          }),
+        (settled) => settled,
+        "Home's rail marker did not settle",
+      );
+      await rail.screenshot({ path: join(shots, "business-rail.png"), animations: "disabled" });
+    }
     await page.getByRole("button", { name: "Jobs", exact: true }).click();
     await page.locator("[data-core-dock]").waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Add enquiry" }).click();
@@ -168,16 +217,47 @@ test(
     assert.match(readFileSync(await exported.path(), "utf8"), /,expense,1999,Timber,/);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("button", { name: "More", exact: true }).click();
-    await page
-      .getByRole("dialog", { name: "More" })
-      .getByRole("button", { name: "Jobs", exact: true })
-      .click();
-    await page.getByRole("heading", { name: "Jobs board" }).waitFor();
-    await mode.click();
-    await page.getByRole("heading", { name: "Jobs board" }).waitFor({ state: "hidden" });
-    await page.getByRole("button", { name: "More", exact: true }).click();
+    const moreButton = page.getByRole("button", { name: "More", exact: true });
     const more = page.getByRole("dialog", { name: "More" });
+    const mobileMode = more.getByRole("switch", { name: "Business", exact: true });
+    const closeMore = more.getByRole("button", { name: "Close", exact: true });
+    await page.getByRole("banner").getByRole("img", { name: "Example Joinery" }).waitFor();
+    assert.equal(await page.getByRole("banner").getByRole("button").count(), 1);
+    await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).waitFor();
+    assert.equal(await page.getByRole("switch", { name: "Business", exact: true }).count(), 0);
+    await moreButton.click();
+    await more.getByRole("button", { name: "Jobs", exact: true }).click();
+    await page.getByRole("heading", { name: "Jobs board" }).waitFor();
+
+    await moreButton.click();
+    await more.getByRole("switch", { name: "Business", checked: true }).waitFor();
+    if (shots) {
+      await more.screenshot({ path: join(shots, "business-more.png"), animations: "disabled" });
+    }
+    await mobileMode.focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await closeMore.evaluate((button) => button === document.activeElement), true);
+    await mobileMode.click();
+    await more.getByRole("switch", { name: "Business", checked: false }).waitFor();
+    if (shots) {
+      await more.screenshot({ path: join(shots, "personal-more.png"), animations: "disabled" });
+    }
     assert.equal(await more.getByRole("button", { name: /^(Jobs|Books)$/ }).count(), 0);
+    await closeMore.click();
+    await page.getByRole("heading", { name: "Jobs board" }).waitFor({ state: "hidden" });
+    await page.getByRole("banner").getByText("NOCTIS", { exact: true }).waitFor();
+    await moreButton.click();
+    await more.getByRole("button", { name: "Settings", exact: true }).click();
+    await more.waitFor({ state: "hidden" });
+    assert.equal(await moreButton.getAttribute("aria-current"), "page");
+
+    await moreButton.click();
+    await mobileMode.click();
+    await more.getByRole("switch", { name: "Business", checked: true }).waitFor();
+    assert.equal(
+      await more.getByRole("button", { name: "Home", exact: true }).getAttribute("aria-current"),
+      "page",
+    );
+    await closeMore.click();
   },
 );

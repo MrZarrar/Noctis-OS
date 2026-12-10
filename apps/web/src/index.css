@@ -109,115 +109,41 @@ body {
   outline-offset: 2px;
 }
 
-.noctis-workbench,
-.noctis-business-switch {
+.noctis-workbench {
   transition:
     background-color 160ms ease,
     color 160ms ease,
     border-color 160ms ease;
 }
 
-.noctis-mode-rail {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  min-height: 0;
-}
-
-.noctis-mode-rail > nav {
-  flex: 1;
-}
-
-.noctis-mode-rail > .noctis-business-switch {
-  align-self: stretch;
-  width: 84px;
-}
-
-.noctis-business .noctis-mode-rail {
-  width: 9.5rem;
-  background-color: var(--noctis-surface);
-}
-
-.noctis-business .noctis-mode-rail > .noctis-business-switch {
-  width: auto;
-  margin: 0.5rem;
-}
-
-.noctis-business-switch,
-.noctis-business-nav button {
-  min-height: 44px;
-  padding: 4px 8px;
-  border: 1px solid var(--noctis-accent, #5b4fe0);
-  border-radius: 6px;
-  background: var(--noctis-surface, #151321);
-  color: inherit;
-  cursor: pointer;
-}
-
-.noctis-business-switch span {
-  display: block;
-  font-weight: 600;
-}
-
 .noctis-business-brand {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px;
-  font-weight: 600;
-}
-
-.noctis-business-brand img {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   object-fit: contain;
 }
 
-.noctis-business-brand span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+header > .noctis-business-brand {
+  width: 24px;
+  height: 24px;
 }
 
-.noctis-business .noctis-mode-rail .noctis-business-brand {
-  padding: 0.6rem 0.5rem 0.25rem;
-}
-
-.noctis-business .noctis-mode-rail .noctis-business-brand span {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.noctis-business-nav {
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  padding: 0 0.5rem 0.5rem;
-}
-
-.noctis-business-nav button {
-  flex: none;
-  border-color: transparent;
-  text-align: left;
-}
-
-.noctis-business-nav button[aria-current="page"] {
-  border-color: var(--noctis-accent);
+.noctis-more-mode[aria-checked="true"] {
+  box-shadow: inset 2px 0 0 var(--noctis-accent, #8b7cf6);
 }
 
 /* The shared mobile tab bar sets these colours inline. */
-.noctis-business > nav[aria-label="Primary"] {
+.noctis-business > header ~ nav[aria-label="Primary"] {
   background: var(--noctis-surface) !important;
 }
 
-.noctis-business > nav[aria-label="Primary"] > button {
+.noctis-business > header ~ nav[aria-label="Primary"] > button {
   color: var(--noctis-text) !important;
 }
 
 .noctis-business
-  > nav[aria-label="Primary"]
+  > header
+  ~ nav[aria-label="Primary"]
   > button[aria-current="page"]
   > span[aria-hidden="true"] {
   background: transparent !important;

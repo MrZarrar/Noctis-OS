@@ -159,7 +159,7 @@ export function TabBar({ active, onSelect, onMore, counts }: TabBarProps): JSX.E
   // A hidden page has no tab of its own, so More stands in for it: the bar
   // must always show where the owner is.
   const moreActive = (
-    [...NAV_ITEMS.slice(4), ...HIDDEN_ITEMS, ...BUSINESS_ITEMS] as readonly RailItem[]
+    [...NAV_ITEMS.slice(4), ...HIDDEN_ITEMS, ...BUSINESS_ITEMS, "Settings"] as readonly RailItem[]
   ).includes(active);
 
   return (

@@ -19,7 +19,7 @@ import {
   spacing,
   typography,
 } from "@noctis/ui";
-import type { RailItem } from "@noctis/ui";
+import type { ModeSwitch, RailItem } from "@noctis/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { pageFor, pagesFor, useBusinessMode } from "./business/mode.js";
@@ -51,6 +51,7 @@ import { Presence } from "./pages/Presence.js";
 import { Settings } from "./pages/Settings.js";
 import { Team } from "./pages/Team.js";
 import { Threads } from "./pages/Threads.js";
+import { businessRoots } from "./pages/conversations-view.js";
 import { Vault } from "./pages/Vault.js";
 import { ThoughtPalace } from "./pages/ThoughtPalace.js";
 import { usePalaceSession } from "./palace/session.js";
@@ -410,42 +411,34 @@ function Workbench({
     show(item);
   };
 
-  const modeSwitch = business && (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={businessOn}
-      className="noctis-business-switch"
-      onClick={() => {
-        const next = !businessOn;
-        const destination = pageFor(next, next ? undefined : active);
-        if (destination !== active) {
-          setProductivityFocus(undefined);
-          arrive(destination);
-          pushPage(destination, true);
-          setActive(destination);
-        }
-        setBusinessOn(next);
-      }}
-    >
-      Business mode <span aria-hidden="true">{businessOn ? "On" : "Off"}</span>
-    </button>
-  );
+  const modeSwitch: ModeSwitch | undefined = business && {
+    label: "Business",
+    on: businessOn,
+    onToggle: () => {
+      const next = !businessOn;
+      const destination = pageFor(next, next ? undefined : active);
+      if (destination !== active) {
+        setProductivityFocus(undefined);
+        arrive(destination);
+        pushPage(destination, true);
+        setActive(destination);
+      }
+      setBusinessOn(next);
+    },
+  };
   const logo = businessOn ? transport?.contentUrl?.("/business/logo") : undefined;
-  const businessBrand = businessOn && business && (
-    <div className="noctis-business-brand">
-      {logo && (
-        <img
-          src={logo}
-          alt=""
-          onError={(event) => {
-            event.currentTarget.hidden = true;
-          }}
-        />
-      )}
-      <span>{business.name}</span>
-    </div>
-  );
+  const businessBrand =
+    logo && business ? (
+      <img
+        className="noctis-business-brand"
+        src={logo}
+        alt={business.name}
+        title={business.name}
+        onError={(event) => {
+          event.currentTarget.hidden = true;
+        }}
+      />
+    ) : null;
 
   return (
     <div
@@ -482,34 +475,19 @@ function Workbench({
         fontFamily: typography.family,
       }}
     >
-      {!isMobile &&
-        (business ? (
-          <div className="noctis-mode-rail">
-            {businessBrand}
-            {modeSwitch}
-            {businessOn ? (
-              <nav aria-label="Primary" className="noctis-business-nav">
-                {pagesFor(businessOn, [...BUSINESS_ITEMS, ...railItems(allPages), "Settings"]).map(
-                  (item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      aria-current={item === active ? "page" : undefined}
-                      onClick={() => select(item)}
-                    >
-                      {item}
-                      {item === "Approvals" && counts.Approvals > 0 ? ` (${counts.Approvals})` : ""}
-                    </button>
-                  ),
-                )}
-              </nav>
-            ) : (
-              <Rail active={active} onSelect={select} allPages={allPages} counts={counts} />
-            )}
-          </div>
-        ) : (
-          <Rail active={active} onSelect={select} allPages={allPages} counts={counts} />
-        ))}
+      {!isMobile && (
+        <Rail
+          active={active}
+          onSelect={select}
+          allPages={allPages}
+          counts={counts}
+          {...(modeSwitch && { modeSwitch })}
+          {...(businessOn && {
+            items: pagesFor(true, [...BUSINESS_ITEMS, ...railItems(allPages)]),
+            brand: businessBrand,
+          })}
+        />
+      )}
 
       {isMobile && (
         <header
@@ -526,7 +504,9 @@ function Workbench({
             zIndex: elevation.rail,
           }}
         >
-          {businessBrand || (
+          {businessOn ? (
+            businessBrand
+          ) : (
             <>
               <NoctisMark size={24} />
               <span
@@ -540,7 +520,6 @@ function Workbench({
             </>
           )}
           <span style={{ flex: 1 }} />
-          {modeSwitch}
           <button
             type="button"
             aria-label="Settings"
@@ -596,7 +575,16 @@ function Workbench({
             renderPage={renderPage}
             onOpenInVault={openInVault}
             identityId={identityId}
-            conversation={conversation}
+            // In business mode the composer offers the business's folders only.
+            conversation={
+              businessOn
+                ? {
+                    ...conversation,
+                    roots: businessRoots(conversation.roots, business?.folders ?? [], true),
+                  }
+                : conversation
+            }
+            businessMode={businessOn}
             connected={transport !== undefined}
             // Only offered when there is a second thread to go to. Without an
             // active Objective, free chat is the only thread there is.
@@ -793,6 +781,7 @@ function Workbench({
                   ...BUSINESS_ITEMS,
                   ...NAV_ITEMS.slice(4),
                   ...(allPages ? HIDDEN_ITEMS : []),
+                  "Settings",
                 ]).map((item) => (
                   <button
                     key={item}
@@ -804,10 +793,24 @@ function Workbench({
                     }}
                     style={moreButtonStyle}
                   >
-                    {!businessOn && <NavIcon item={item} />}
+                    <NavIcon item={item} />
                     {item}
                   </button>
                 ))}
+
+                {modeSwitch && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={modeSwitch.on}
+                    onClick={modeSwitch.onToggle}
+                    className="noctis-more-mode"
+                    style={moreButtonStyle}
+                  >
+                    <NavIcon item="Business" />
+                    {modeSwitch.label}
+                  </button>
+                )}
 
                 <button
                   type="button"

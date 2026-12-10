@@ -1,3 +1,4 @@
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 import {
   corner,
   depth,
@@ -10,7 +11,7 @@ import {
 import { motion } from "motion/react";
 
 import { NavIcon, NoctisMark } from "./icons.js";
-import type { RailItem } from "./rail-items.js";
+import type { ModeSwitch, RailItem } from "./rail-items.js";
 import { railItems } from "./rail-items.js";
 import { counted } from "./TabBar.js";
 
@@ -21,7 +22,12 @@ export interface RailProps {
   allPages?: boolean;
   /** How many things wait behind a destination: Approvals' count. */
   counts?: Partial<Record<RailItem, number>>;
+  items?: readonly RailItem[];
+  brand?: ReactNode;
+  modeSwitch?: ModeSwitch;
 }
+
+const accent = `var(--noctis-accent, ${identityAccent.vesper.primary})`;
 
 /**
  * The navigation where there is width for a column. Plain `<button>` elements:
@@ -29,20 +35,27 @@ export interface RailProps {
  * visible focus ring, which is the "keyboard navigation, visible focus"
  * requirement in Section 5.2 without any hand-rolled key handling.
  */
-export function Rail({ active, onSelect, allPages = false, counts }: RailProps): JSX.Element {
-  const item = (name: RailItem): JSX.Element => {
-    const isActive = name === active;
-    const { props, badge } = counted(name, counts?.[name]);
-
+export function Rail({
+  active,
+  onSelect,
+  allPages = false,
+  counts,
+  items = railItems(allPages),
+  brand = <NoctisMark size={30} />,
+  modeSwitch,
+}: RailProps): JSX.Element {
+  const button = (
+    icon: RailItem | "Business",
+    label: string,
+    lit: boolean,
+    props: ButtonHTMLAttributes<HTMLButtonElement>,
+    badge?: ReactNode,
+  ): JSX.Element => {
     return (
       <button
-        key={name}
+        key={icon}
         type="button"
-        aria-current={isActive ? "page" : undefined}
         {...props}
-        onClick={() => {
-          onSelect(name);
-        }}
         style={{
           position: "relative",
           display: "grid",
@@ -53,7 +66,7 @@ export function Rail({ active, onSelect, allPages = false, counts }: RailProps):
           flexShrink: 0,
           font: `${String(typography.scale.xs)}px ${typography.family}`,
           letterSpacing: typography.tracking.wide,
-          color: isActive ? identityAccent.vesper.primary : typography.color.muted,
+          color: lit ? accent : `var(--noctis-text, ${typography.color.muted})`,
           background: "transparent",
           // The marker sits behind the icon and label without leaving the button.
           isolation: "isolate",
@@ -64,11 +77,9 @@ export function Rail({ active, onSelect, allPages = false, counts }: RailProps):
           cursor: "pointer",
         }}
       >
-        {isActive && (
-          // One marker that travels to the page chosen, rather than one lighting
-          // up as another goes dark.
+        {lit && (
           <motion.span
-            layoutId="noctis-rail-current"
+            layoutId={icon === "Business" ? "noctis-rail-business" : "noctis-rail-current"}
             aria-hidden="true"
             style={{
               position: "absolute",
@@ -76,13 +87,11 @@ export function Rail({ active, onSelect, allPages = false, counts }: RailProps):
               zIndex: -1,
               borderRadius: corner.md,
               background: material.fillElevated,
-              // The lit edge is the one place the rail spends any glow, so the eye
-              // finds where it is without the column turning into a light strip.
-              boxShadow: `inset 2px 0 0 ${identityAccent.vesper.primary}, -6px 0 14px -6px ${identityAccent.vesper.primary}`,
+              boxShadow: `inset 2px 0 0 ${accent}, -6px 0 14px -6px ${accent}`,
             }}
           />
         )}
-        <NavIcon item={name} />
+        <NavIcon item={icon} />
         <span
           style={{
             maxWidth: "100%",
@@ -91,10 +100,28 @@ export function Rail({ active, onSelect, allPages = false, counts }: RailProps):
             whiteSpace: "nowrap",
           }}
         >
-          {name}
+          {label}
         </span>
         {badge}
       </button>
+    );
+  };
+
+  const item = (name: RailItem): JSX.Element => {
+    const isActive = name === active;
+    const { props, badge } = counted(name, counts?.[name]);
+    return button(
+      name,
+      name,
+      isActive,
+      {
+        ...props,
+        "aria-current": isActive ? "page" : undefined,
+        onClick: () => {
+          onSelect(name);
+        },
+      },
+      badge,
     );
   };
 
@@ -104,27 +131,52 @@ export function Rail({ active, onSelect, allPages = false, counts }: RailProps):
       style={{
         display: "flex",
         flexDirection: "column",
-        overflowY: "auto",
-        // Sideways scroll, or a scrollbar taking room from the column, both push
-        // the icons off centre. The column still scrolls; it shows no bar.
-        overflowX: "hidden",
-        scrollbarWidth: "none",
         minHeight: 0,
         gap: spacing.xs,
         width: 84,
         flexShrink: 0,
         boxSizing: "border-box",
         padding: spacing.sm,
-        background: `linear-gradient(180deg, ${depth.layers[0]}, ${depth.floor})`,
+        background: `var(--noctis-surface, linear-gradient(180deg, ${depth.layers[0]}, ${depth.floor}))`,
         borderRight: `1px solid ${material.border}`,
         zIndex: elevation.rail,
       }}
     >
-      <div style={{ display: "grid", placeItems: "center", height: 56, marginBottom: spacing.md }}>
-        <NoctisMark size={30} />
+      <div
+        style={{
+          display: "grid",
+          placeItems: "center",
+          height: 56,
+          flexShrink: 0,
+          marginBottom: spacing.md,
+        }}
+      >
+        {brand}
       </div>
-      {railItems(allPages).map(item)}
-      <span style={{ flex: 1 }} />
+      <div
+        key={modeSwitch?.on ? "business" : "personal"}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: spacing.xs,
+          overflowY: "auto",
+          overflowX: "hidden",
+          scrollbarWidth: "none",
+          // Room for the focus ring around items in the scrolling list.
+          padding: spacing.xs,
+          marginInline: -spacing.xs,
+        }}
+      >
+        {items.map(item)}
+      </div>
+      {modeSwitch &&
+        button("Business", modeSwitch.label, modeSwitch.on, {
+          role: "switch",
+          "aria-checked": modeSwitch.on,
+          onClick: modeSwitch.onToggle,
+        })}
       {item("Settings")}
     </nav>
   );

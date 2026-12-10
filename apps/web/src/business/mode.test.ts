@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BusinessInfo } from "@noctis/contracts";
+import { BUSINESS_ITEMS, railItems } from "@noctis/ui";
 import type { CoreTransport } from "../transport/CoreTransport.js";
 import {
   getBusiness,
@@ -15,6 +16,7 @@ const anyKey: unknown = expect.any(String);
 const business: BusinessInfo = {
   name: "Example Joinery",
   vaultTag: "example-joinery",
+  folders: [],
   roles: [],
   brand: {
     colors: { background: "#112233", surface: "#223344", text: "#eeddcc", accent: "#aabbcc" },
@@ -65,6 +67,24 @@ describe("business mode", () => {
     expect(pageFor(true, "Health")).toBe("Home");
     expect(pageFor(true, "Team")).toBe("Team");
     expect(pageFor(false, "Home")).toBe("Presence");
+  });
+
+  it("puts business destinations first and keeps shared destinations in rail order", () => {
+    expect(pagesFor(true, [...BUSINESS_ITEMS, ...railItems(false)])).toEqual([
+      "Home",
+      "Jobs",
+      "Books",
+      "Team",
+      "Presence",
+      "Threads",
+      "Files",
+      "Nodes",
+      "Approvals",
+      "Vault",
+      "Reminders",
+      "To-dos",
+      "Notes",
+    ]);
   });
 });
 
