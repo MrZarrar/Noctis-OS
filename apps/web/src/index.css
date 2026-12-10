@@ -181,6 +181,15 @@ body {
   white-space: nowrap;
 }
 
+.noctis-business .noctis-mode-rail .noctis-business-brand {
+  padding: 0.6rem 0.5rem 0.25rem;
+}
+
+.noctis-business .noctis-mode-rail .noctis-business-brand span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .noctis-business-nav {
   display: flex;
   flex-direction: column;

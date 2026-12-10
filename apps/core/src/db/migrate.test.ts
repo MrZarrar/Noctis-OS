@@ -171,7 +171,7 @@ describe("migrate", () => {
     db.close();
   });
 
-  it("applies every migration and creates all 73 tables", () => {
+  it("applies every migration and creates all 77 tables", () => {
     const db = openDatabase(":memory:");
 
     migrate(db, { directory: "apps/core/migrations", clock });
@@ -199,7 +199,7 @@ describe("migrate", () => {
     };
     db.close();
 
-    expect(row.c).toBe(73);
+    expect(row.c).toBe(77);
     expect(tables).toEqual(
       expect.arrayContaining([
         "identity_message_content",
@@ -222,6 +222,10 @@ describe("migrate", () => {
         "vault_edits",
         "vault_promotions",
         "vault_promoter",
+        "customers",
+        "tradespeople",
+        "jobs",
+        "books_entries",
       ]),
     );
     expect(indexes).toEqual(
@@ -239,6 +243,8 @@ describe("migrate", () => {
         "idx_task_runs_active_task",
         "idx_task_runs_active_node",
         "idx_permissions_task",
+        "idx_jobs_customer",
+        "idx_books_date",
       ]),
     );
     expect(approvals).toEqual(
@@ -258,12 +264,18 @@ describe("migrate", () => {
         "provider_id",
         "adopted_session_ref",
         "archived_at",
+        "role_id",
       ]),
     );
     expect(runtimeSessions).toEqual(expect.arrayContaining(["fork_pending", "root_grant_id"]));
-    expect(version.v).toBe(34);
+    expect(version.v).toBe(36);
     expect(tables).toEqual(
-      expect.arrayContaining(["health_report", "health_period_metrics", "health_runs", "place_events"]),
+      expect.arrayContaining([
+        "health_report",
+        "health_period_metrics",
+        "health_runs",
+        "place_events",
+      ]),
     );
     expect(vaultItems).toContain("sensitive");
     expect(vaultItems).toContain("tags");

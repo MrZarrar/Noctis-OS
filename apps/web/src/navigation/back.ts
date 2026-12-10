@@ -1,4 +1,4 @@
-import { HIDDEN_ITEMS, NAV_ITEMS, type RailItem } from "@noctis/ui";
+import { BUSINESS_ITEMS, HIDDEN_ITEMS, NAV_ITEMS, type RailItem } from "@noctis/ui";
 import { useEffect, useRef } from "react";
 
 /**
@@ -13,7 +13,7 @@ export interface HistoryEntry {
   outlivesPage?: true;
 }
 
-const PAGES: readonly string[] = [...NAV_ITEMS, ...HIDDEN_ITEMS, "Settings"];
+const PAGES: readonly string[] = [...NAV_ITEMS, ...HIDDEN_ITEMS, ...BUSINESS_ITEMS, "Settings"];
 
 export function entryPage(state: unknown): RailItem | undefined {
   const page = (state as { page?: unknown } | null)?.page;

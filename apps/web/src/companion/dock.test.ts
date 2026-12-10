@@ -43,6 +43,15 @@ describe("where the one core sits", () => {
     }
   });
 
+  it("keeps the board and ledger clear while retaining the approval signal", () => {
+    for (const page of ["Jobs", "Books"] as const) {
+      for (const state of STATES) {
+        const anchor = state === "waiting_for_approval" ? "corner" : "hidden";
+        expect(dockFor(page, state, false).anchor).toBe(anchor);
+      }
+    }
+  });
+
   it("never hides an approval", () => {
     for (const page of ["Presence", "Threads", "Files", "Vault", "Settings"] as const) {
       for (const mobile of [false, true]) {

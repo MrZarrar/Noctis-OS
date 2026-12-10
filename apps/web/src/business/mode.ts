@@ -1,11 +1,13 @@
 import type { BusinessInfo } from "@noctis/contracts";
 import type { RailItem as Page } from "@noctis/ui";
+import { BUSINESS_ITEMS } from "@noctis/ui";
 import { useEffect, useState } from "react";
 import { getBusiness } from "../core-client.js";
 import type { CoreTransport } from "../transport/CoreTransport.js";
 
 const KEY = "noctis.businessMode";
 const PERSONAL_PAGES: readonly Page[] = ["Health", "Lights", "Thought Palace"];
+const BUSINESS_PAGES: readonly Page[] = BUSINESS_ITEMS;
 
 function prefersBusinessMode(storage?: Pick<Storage, "getItem">): boolean {
   try {
@@ -36,7 +38,7 @@ export function storeBusinessMode(
 }
 
 export function pagesFor<T extends Page>(on: boolean, pages: readonly T[]): T[] {
-  return pages.filter((page) => !on || !PERSONAL_PAGES.includes(page));
+  return pages.filter((page) => !(on ? PERSONAL_PAGES : BUSINESS_PAGES).includes(page));
 }
 
 export function themeVars({ colors }: BusinessInfo["brand"]): Record<string, string> {

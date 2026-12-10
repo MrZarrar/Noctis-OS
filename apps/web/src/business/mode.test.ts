@@ -50,6 +50,12 @@ describe("business mode", () => {
       "--noctis-accent": "#aabbcc",
     });
   });
+
+  it("shows Jobs and Books only in business mode", () => {
+    const pages = ["Presence", "Jobs", "Books", "Settings"] as const;
+    expect(pagesFor(true, pages)).toEqual(pages);
+    expect(pagesFor(false, pages)).toEqual(["Presence", "Settings"]);
+  });
 });
 
 describe("business API", () => {

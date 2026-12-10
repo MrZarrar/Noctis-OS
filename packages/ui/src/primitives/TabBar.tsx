@@ -13,7 +13,7 @@ import {
 import { motion } from "motion/react";
 
 import { NavIcon } from "./icons.js";
-import type { RailItem } from "./rail-items.js";
+import { BUSINESS_ITEMS, type RailItem } from "./rail-items.js";
 import { HIDDEN_ITEMS, NAV_ITEMS } from "./rail-items.js";
 
 /**
@@ -158,9 +158,9 @@ function TabMarker(): JSX.Element {
 export function TabBar({ active, onSelect, onMore, counts }: TabBarProps): JSX.Element {
   // A hidden page has no tab of its own, so More stands in for it: the bar
   // must always show where the owner is.
-  const moreActive = ([...NAV_ITEMS.slice(4), ...HIDDEN_ITEMS] as readonly RailItem[]).includes(
-    active,
-  );
+  const moreActive = (
+    [...NAV_ITEMS.slice(4), ...HIDDEN_ITEMS, ...BUSINESS_ITEMS] as readonly RailItem[]
+  ).includes(active);
 
   return (
     <nav

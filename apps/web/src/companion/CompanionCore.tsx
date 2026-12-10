@@ -254,6 +254,7 @@ export function CompanionCore({
           style={{
             width: "100%",
             height: "100%",
+            ...(page === "Jobs" || page === "Books" ? { filter: "grayscale(1)" } : {}),
             ...(place?.at === "hero" ? {} : { maskImage: ROUND, WebkitMaskImage: ROUND }),
           }}
         >

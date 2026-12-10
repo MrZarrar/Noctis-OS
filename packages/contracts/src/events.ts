@@ -9,6 +9,7 @@ import { SchemaVersionSchema, UtcTimestampSchema, UuidSchema } from "./primitive
  * See ADR-0009 and ADR-0011.
  */
 export const EVENT_NAMES = [
+  "business.record_changed.v1",
   "reminder.created.v1",
   "reminder.updated.v1",
   "reminder.jarvis_assigned.v1",
@@ -106,6 +107,7 @@ export const EVENT_NAMES = [
 export const EventNameSchema = z.enum(EVENT_NAMES);
 
 export const StreamTypeSchema = z.enum([
+  "business",
   "reminder",
   "note",
   "task",

@@ -133,10 +133,62 @@ it("gives Jarvis the business tools, and agents none of them", async () => {
     "create_business_note",
     "list_business_todos",
     "start_role_session",
+    "list_jobs",
+    "read_job",
+    "add_enquiry",
+    "update_job",
+    "move_job",
+    "record_payment",
+    "add_expense",
+    "books_summary",
+    "list_customers",
+    "add_customer",
+    "list_tradespeople",
+    "add_tradesperson",
   ])
     expect(names).toContain(name);
+  expect(names).not.toContain("delete_customer");
   const agent = await t.connect("agent");
   expect((await agent.listTools()).tools.map((tool) => tool.name)).not.toContain("business_status");
+});
+
+it("keeps contacts out of job summaries and records a received payment once", async () => {
+  const t = await setup();
+  const dot = await t.connect("dot");
+  const customer = JSON.parse(
+    text(
+      await call(dot, "add_customer", {
+        name: "Sam Example",
+        email: "sam@example.test",
+        phone: "07700 900123",
+        idempotencyKey: "customer",
+      }),
+    ),
+  ) as { id: string };
+  const job = JSON.parse(
+    text(
+      await call(dot, "add_enquiry", {
+        idempotencyKey: "job",
+        customerId: customer.id,
+        title: "Oak door",
+        trade: "Joinery",
+        source: "phone",
+        invoice: { number: "1", amount: 25000, issuedAt: "2026-12-01" },
+      }),
+    ),
+  ) as { id: string };
+  expect(text(await call(dot, "list_jobs"))).toContain("Oak door");
+  expect(text(await call(dot, "list_jobs"))).not.toContain("sam@example.test");
+  expect(text(await call(dot, "read_job", { jobId: job.id }))).toContain("sam@example.test");
+  const payment = {
+    jobId: job.id,
+    idempotencyKey: "payment",
+    expectedRevision: 0,
+    paidAt: "2026-12-08",
+  };
+  expect((await call(dot, "record_payment", payment)).isError).toBeFalsy();
+  expect((await call(dot, "record_payment", payment)).isError).toBeFalsy();
+  expect(JSON.parse(text(await call(dot, "books_summary")))).toMatchObject({ income: 25000 });
 });
 
 it("hands Jarvis a role's skill to run on his own quota", async () => {

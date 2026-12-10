@@ -40,6 +40,13 @@ it("GET /business is 404 without a business", async () => {
   const base = await start({});
   expect((await fetch(`${base}/business`, { headers: owner })).status).toBe(404);
   expect((await fetch(`${base}/business/logo`, { headers: owner })).status).toBe(404);
+  for (const path of ["jobs", "jobs/missing", "customers", "tradespeople", "books", "books.csv"]) {
+    expect((await fetch(`${base}/business/${path}`, { headers: owner })).status).toBe(404);
+  }
+  expect(
+    (await fetch(`${base}/commands/business.job.create`, { method: "POST", headers: owner }))
+      .status,
+  ).toBe(404);
 });
 
 it("GET /business returns name, tag and colours, and no paths", async () => {
@@ -68,6 +75,61 @@ it("GET /business returns name, tag and colours, and no paths", async () => {
   const logo = await fetch(`${base}/business/logo`, { headers: owner });
   expect(logo.status).toBe(200);
   expect(logo.headers.get("content-type")).toBe("image/svg+xml");
+});
+
+it("takes an enquiry through payment and exports the resulting ledger", async () => {
+  directory = mkdtempSync(join(tmpdir(), "noctis-business-api-"));
+  writeFileSync(join(directory, "logo.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+  writeFileSync(
+    join(directory, "business.json"),
+    JSON.stringify({
+      name: "Example Joinery",
+      vaultTag: "example-joinery",
+      brand: { colors, logo: "logo.svg" },
+    }),
+  );
+  const base = await start({ NOCTIS_BUSINESS_DIR: directory });
+  const send = (name: string, body: object) =>
+    fetch(`${base}/commands/business.${name}`, {
+      method: "POST",
+      headers: { ...owner, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const made = await send("customer.create", { idempotencyKey: "customer", name: "Sam Example" });
+  expect(made.status).toBe(200);
+  const { id: customerId } = (await made.json()) as { id: string };
+  const enquiry = {
+    idempotencyKey: "enquiry",
+    customerId,
+    title: "Oak door",
+    trade: "Joinery",
+    source: "phone",
+    invoice: { number: "1", amount: 25000, issuedAt: "2026-12-01" },
+  };
+  const job = await send("job.create", enquiry);
+  expect(job.status).toBe(200);
+  const { id } = (await job.json()) as { id: string };
+  expect(await (await send("job.create", enquiry)).json()).toMatchObject({ id });
+  expect(
+    (
+      await send("job.move", {
+        idempotencyKey: "pay",
+        jobId: id,
+        stage: "paid",
+        expectedRevision: 0,
+      })
+    ).status,
+  ).toBe(200);
+  const get = (path: string) => fetch(`${base}/business/${path}`, { headers: owner });
+  expect(await (await get(`jobs/${id}`)).json()).toMatchObject({ id, stage: "paid" });
+  expect(await (await get("jobs")).json()).toMatchObject({ jobs: [{ id }] });
+  expect(await (await get("books")).json()).toMatchObject({
+    summary: { income: 25000, profit: 25000 },
+  });
+  expect((await get("books?from=2026-12-03&to=2026-12-01")).status).toBe(400);
+  const csv = await get("books.csv");
+  expect(csv.headers.get("content-type")).toContain("text/csv");
+  expect(await csv.text()).toContain(",income,25000,");
 });
 
 it("the Vault in business scope shows only business notes", async () => {

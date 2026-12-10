@@ -2,6 +2,7 @@ import type { ConversationalIdentityId } from "@noctis/contracts";
 import { ConversationThreadSchema } from "@noctis/contracts";
 import { linkedScreen, linkedThread } from "./navigation/thread-link.js";
 import {
+  BUSINESS_ITEMS,
   HIDDEN_ITEMS,
   NAV_ITEMS,
   NavIcon,
@@ -34,6 +35,8 @@ import type { HistoryEntry } from "./navigation/back.js";
 import { entryPage, pushPage, useBackLayer } from "./navigation/back.js";
 import { Productivity } from "./pages/Productivity.js";
 import { Approvals } from "./pages/Approvals.js";
+import { Books } from "./pages/Books.js";
+import { Jobs } from "./pages/Jobs.js";
 import { Health } from "./pages/Health.js";
 import { Lights } from "./pages/Lights.js";
 import { useHealth } from "./health/useHealth.js";
@@ -481,17 +484,19 @@ function Workbench({
             {modeSwitch}
             {businessOn ? (
               <nav aria-label="Primary" className="noctis-business-nav">
-                {pagesFor(businessOn, [...railItems(allPages), "Settings"]).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    aria-current={item === active ? "page" : undefined}
-                    onClick={() => select(item)}
-                  >
-                    {item}
-                    {item === "Approvals" && counts.Approvals > 0 ? ` (${counts.Approvals})` : ""}
-                  </button>
-                ))}
+                {pagesFor(businessOn, [...BUSINESS_ITEMS, ...railItems(allPages), "Settings"]).map(
+                  (item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      aria-current={item === active ? "page" : undefined}
+                      onClick={() => select(item)}
+                    >
+                      {item}
+                      {item === "Approvals" && counts.Approvals > 0 ? ` (${counts.Approvals})` : ""}
+                    </button>
+                  ),
+                )}
               </nav>
             ) : (
               <Rail active={active} onSelect={select} allPages={allPages} counts={counts} />
@@ -632,6 +637,22 @@ function Workbench({
 
         {active === "Approvals" && <Approvals transport={transport} />}
 
+        {businessOn && active === "Jobs" && (
+          <Jobs
+            transport={transport}
+            version={conversation.businessRevision ?? 0}
+            onOpenTodo={(id) => {
+              setProductivityFocus({ id, task: false });
+              show("To-dos");
+            }}
+            onOpenThread={openTaskThread}
+          />
+        )}
+
+        {businessOn && active === "Books" && (
+          <Books transport={transport} version={conversation.businessRevision ?? 0} />
+        )}
+
         {active === "Health" && <Health transport={transport} />}
 
         {active === "Lights" && <Lights transport={transport} />}
@@ -723,6 +744,8 @@ function Workbench({
               style={{
                 margin: "auto auto 0",
                 width: "min(100%, 480px)",
+                maxHeight: "calc(100dvh - 28px)",
+                overflowY: "auto",
                 border: `1px solid ${material.border}`,
                 borderRadius: `${String(corner.lg)}px ${String(corner.lg)}px 0 0`,
                 background: `var(--noctis-surface, ${depth.layers[1]})`,
@@ -734,6 +757,7 @@ function Workbench({
             >
               <div style={{ display: "grid", gap: spacing.xs }}>
                 {pagesFor(businessOn, [
+                  ...BUSINESS_ITEMS,
                   ...NAV_ITEMS.slice(4),
                   ...(allPages ? HIDDEN_ITEMS : []),
                 ]).map((item) => (

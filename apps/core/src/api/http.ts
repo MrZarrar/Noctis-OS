@@ -2,6 +2,45 @@ import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 
 import { businessInfo, LOGO_TYPES } from "../business/config.js";
+import {
+  AddBooksEntryCommandSchema,
+  BooksRangeSchema,
+  CreateCustomerCommandSchema,
+  CreateJobCommandSchema,
+  CreateTradespersonCommandSchema,
+  DeleteBooksEntryCommandSchema,
+  DeleteCustomerCommandSchema,
+  DeleteJobCommandSchema,
+  DeleteTradespersonCommandSchema,
+  MoveJobCommandSchema,
+  UpdateCustomerCommandSchema,
+  UpdateJobCommandSchema,
+  UpdateTradespersonCommandSchema,
+} from "@noctis/contracts";
+import {
+  addBooksEntry,
+  booksCsv,
+  createCustomer,
+  createJob as createBusinessJob,
+  createTradesperson,
+  deleteBooksEntry,
+  deleteCustomer,
+  deleteJob as deleteBusinessJob,
+  deleteTradesperson,
+  getBooksEntry,
+  getCustomer,
+  getJob as getBusinessJob,
+  getTradesperson,
+  listBooksEntries,
+  listCustomers,
+  listJobs as listBusinessJobs,
+  listTradespeople,
+  moveJob as moveBusinessJob,
+  summariseEntries,
+  updateCustomer,
+  updateJob as updateBusinessJob,
+  updateTradesperson,
+} from "../business/jobs.js";
 import { setBusinessTag } from "../vault/business-tag.js";
 import type { LoadedBusiness } from "../business/config.js";
 import type { HealthService } from "../health/service.js";
@@ -602,6 +641,22 @@ function defineCommand<S extends z.ZodType>(
   );
 }
 
+function businessCommand<S extends z.ZodType>(
+  schema: S,
+  run: (kernel: Kernel, context: CommandContext, command: z.infer<S>) => Result<unknown>,
+  replay: Replay,
+): CommandRoute {
+  const route = defineCommand(schema, run, replay);
+  return {
+    handle: (deps, context, body) => {
+      const result = route.handle(deps, context, body);
+      return result.status === 503 ? { ...result, status: 409 } : result;
+    },
+  };
+}
+
+const deletedBusinessRecord: Replay = (_db, id) => ({ id });
+
 /**
  * The remote desktop as it stands now: the hosts the owner saved on the
  * Settings page, else the start-up allowlist. Without the start-up key there is
@@ -721,6 +776,50 @@ function replayDeletion(db: NoctisDatabase, id: string, type: string): unknown {
 }
 
 const COMMANDS: Readonly<Record<string, CommandRoute>> = {
+  "business.job.create": businessCommand(CreateJobCommandSchema, createBusinessJob, getBusinessJob),
+  "business.job.update": businessCommand(UpdateJobCommandSchema, updateBusinessJob, getBusinessJob),
+  "business.job.move": businessCommand(MoveJobCommandSchema, moveBusinessJob, getBusinessJob),
+  "business.job.delete": businessCommand(
+    DeleteJobCommandSchema,
+    deleteBusinessJob,
+    deletedBusinessRecord,
+  ),
+  "business.customer.create": businessCommand(
+    CreateCustomerCommandSchema,
+    createCustomer,
+    getCustomer,
+  ),
+  "business.customer.update": businessCommand(
+    UpdateCustomerCommandSchema,
+    updateCustomer,
+    getCustomer,
+  ),
+  "business.customer.delete": businessCommand(
+    DeleteCustomerCommandSchema,
+    deleteCustomer,
+    deletedBusinessRecord,
+  ),
+  "business.tradesperson.create": businessCommand(
+    CreateTradespersonCommandSchema,
+    createTradesperson,
+    getTradesperson,
+  ),
+  "business.tradesperson.update": businessCommand(
+    UpdateTradespersonCommandSchema,
+    updateTradesperson,
+    getTradesperson,
+  ),
+  "business.tradesperson.delete": businessCommand(
+    DeleteTradespersonCommandSchema,
+    deleteTradesperson,
+    deletedBusinessRecord,
+  ),
+  "business.books.add": businessCommand(AddBooksEntryCommandSchema, addBooksEntry, getBooksEntry),
+  "business.books.delete": businessCommand(
+    DeleteBooksEntryCommandSchema,
+    deleteBooksEntry,
+    deletedBusinessRecord,
+  ),
   "palace.save": palaceCommand(SavePalaceCommandSchema, savePalaceEntry),
   "palace.archive": palaceCommand(ArchivePalaceCommandSchema, archivePalaceEntry),
   "palace.restore": palaceCommand(ArchivePalaceCommandSchema, restorePalaceEntry),
@@ -2696,6 +2795,60 @@ async function handleDexcom(
  * `/node/pair`, which is how a node earns a credential, and `/session/login`,
  * which is how a browser exchanges the token for one.
  */
+function sendBusinessRecords(
+  deps: ApiDeps,
+  res: ServerResponse,
+  path: readonly string[],
+  url: URL,
+  correlationId: string,
+): void {
+  const [resource, id, extra] = path;
+  const { db } = deps.kernel;
+  const notFound = () =>
+    send(res, 404, errorBody("not_found", "Business resource not found"), correlationId);
+  if (!deps.business || extra !== undefined) return notFound();
+  if (resource === "jobs" && id !== undefined) {
+    const job = getBusinessJob(db, id);
+    return job ? send(res, 200, job, correlationId) : notFound();
+  }
+  if (id !== undefined) return notFound();
+  switch (resource) {
+    case "jobs":
+      return send(res, 200, { jobs: listBusinessJobs(db) }, correlationId);
+    case "customers":
+      return send(res, 200, { customers: listCustomers(db) }, correlationId);
+    case "tradespeople":
+      return send(res, 200, { tradespeople: listTradespeople(db) }, correlationId);
+    case "books":
+    case "books.csv": {
+      const range = BooksRangeSchema.safeParse({
+        from: url.searchParams.get("from") ?? undefined,
+        to: url.searchParams.get("to") ?? undefined,
+      });
+      if (!range.success)
+        return send(
+          res,
+          400,
+          errorBody("invalid_request", "Use dates in YYYY-MM-DD order, with From on or before To."),
+          correlationId,
+        );
+      const entries = listBooksEntries(db, range.data);
+      if (resource === "books")
+        return send(res, 200, { entries, summary: summariseEntries(entries) }, correlationId);
+      res.writeHead(200, {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": 'attachment; filename="books.csv"',
+        "cache-control": "no-store",
+        "x-correlation-id": correlationId,
+      });
+      res.end(booksCsv(entries));
+      return;
+    }
+    default:
+      return notFound();
+  }
+}
+
 function sendBusinessLogo(deps: ApiDeps, res: ServerResponse, correlationId: string): void {
   if (deps.business === undefined) {
     send(res, 404, errorBody("not_found", "No business is configured"), correlationId);
@@ -3212,6 +3365,11 @@ export async function handleRequest(
       return;
     }
 
+    if (req.method === "GET" && segments[0] === "business" && segments.length > 1) {
+      sendBusinessRecords(deps, res, segments.slice(1), url, correlationId);
+      return;
+    }
+
     if (req.method === "GET" && url.pathname === "/visuals/content") {
       await handleVisual(deps, res, url, correlationId);
       return;
@@ -3302,6 +3460,10 @@ export async function handleRequest(
     }
 
     const name = segments[1] ?? "";
+    if (isCommand && name.startsWith("business.") && !deps.business) {
+      send(res, 404, errorBody("not_found", "No such command"), correlationId);
+      return;
+    }
     const route =
       isPair || isSession || pushAction !== undefined
         ? undefined

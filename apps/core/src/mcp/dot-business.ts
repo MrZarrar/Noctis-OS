@@ -1,11 +1,42 @@
-import { randomUUID } from "node:crypto";
+﻿import { randomUUID } from "node:crypto";
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { UtcTimestampSchema } from "@noctis/contracts";
+import {
+  AddBooksEntryCommandSchema,
+  BooksRangeSchema,
+  CreateCustomerCommandSchema,
+  CreateJobCommandSchema,
+  CreateTradespersonCommandSchema,
+  JobStageSchema,
+  MoveJobCommandSchema,
+  RecordPaymentCommandSchema,
+  UpdateJobCommandSchema,
+  UtcTimestampSchema,
+  UuidSchema,
+} from "@noctis/contracts";
+import type { Result } from "@noctis/domain";
 import { z } from "zod";
 
 import type { LoadedBusiness } from "../business/config.js";
 import { businessCard, businessInfo, findRole } from "../business/config.js";
+import {
+  addBooksEntry,
+  booksSummary,
+  createCustomer,
+  createJob,
+  createTradesperson,
+  getBooksEntry,
+  getCustomer,
+  getJob,
+  getTradesperson,
+  jobSummary,
+  listCustomers,
+  listJobs,
+  listTradespeople,
+  moveJob,
+  recordPayment,
+  updateJob,
+} from "../business/jobs.js";
 import type { ConversationService } from "../conversation/service.js";
 import type { CommandContext, Kernel } from "../kernel.js";
 import { createNote, createReminder, listNotes, listReminders } from "../productivity/service.js";
@@ -19,6 +50,11 @@ export interface DotBusinessDeps {
 
 // ChatGPT may attach transport metadata to tool arguments. It is ignored, not authorization.
 const dotTransportMetadata = z.unknown().optional();
+function withoutTransport<T extends { dot?: unknown }>(input: T): Omit<T, "dot"> {
+  const fields = { ...input };
+  delete fields.dot;
+  return fields;
+}
 const text = (value: unknown) => ({
   content: [
     { type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) },
@@ -49,6 +85,202 @@ export function registerDotBusiness(
     actorId: "dot",
   });
   const name = business.config.name;
+
+  function written<T>(
+    made: Result<T>,
+    replay: (id: string) => T | undefined,
+    show: (value: T) => unknown = (value) => value,
+  ) {
+    if (made.ok) return text(show(made.value));
+    if (made.conflict.kind === "idempotent_replay") {
+      const value = replay(made.conflict.existingId);
+      if (value !== undefined) return text(show(value));
+    }
+    if (made.conflict.kind === "unavailable") return failure(made.conflict.reason);
+    if (made.conflict.kind === "revision_conflict")
+      return failure("The record changed. Read it again before updating.");
+    return failure(`Change refused: ${made.conflict.kind}.`);
+  }
+
+  server.registerTool(
+    "list_jobs",
+    {
+      description: "List job summaries, optionally filtered by stage. Contact details are omitted.",
+      inputSchema: { stage: JobStageSchema.optional(), dot: dotTransportMetadata },
+      annotations: READ,
+    },
+    ({ stage }) =>
+      text(
+        listJobs(db)
+          .filter((job) => !stage || job.stage === stage)
+          .map(jobSummary),
+      ),
+  );
+
+  server.registerTool(
+    "read_job",
+    {
+      description: "Read a job including its customer, quote, visits, invoice, costs and timeline.",
+      inputSchema: { jobId: UuidSchema, dot: dotTransportMetadata },
+      annotations: READ,
+    },
+    ({ jobId }) => {
+      const job = getJob(db, jobId);
+      return job
+        ? text({ job, customer: job.customerId && getCustomer(db, job.customerId) })
+        : failure("Job not found.");
+    },
+  );
+
+  const findJob = (id: string) => getJob(db, id);
+  const enquiry = CreateJobCommandSchema.omit({ stage: true }).shape;
+  server.registerTool(
+    "add_enquiry",
+    {
+      description:
+        "Capture a new enquiry. Use the customer ID from list_customers or add_customer. Use a stable idempotency key on retries. Amounts are in pence.",
+      inputSchema: { ...enquiry, dot: dotTransportMetadata },
+      annotations: WRITE,
+    },
+    (input) =>
+      written(
+        createJob(kernel, context(), { ...withoutTransport(input), stage: "enquiry" }),
+        findJob,
+        jobSummary,
+      ),
+  );
+
+  server.registerTool(
+    "update_job",
+    {
+      description:
+        "Update job details with a patch and the revision from read_job. Amounts are in pence. Saving a quote or invoice here does not send it.",
+      inputSchema: { ...UpdateJobCommandSchema.shape, dot: dotTransportMetadata },
+      annotations: WRITE,
+    },
+    (input) => written(updateJob(kernel, context(), withoutTransport(input)), findJob, jobSummary),
+  );
+
+  server.registerTool(
+    "move_job",
+    {
+      description:
+        "Move a job to a new stage using its current revision. Only move to Paid when payment was received. Paid records the invoice in Books.",
+      inputSchema: { ...MoveJobCommandSchema.shape, dot: dotTransportMetadata },
+      annotations: WRITE,
+    },
+    (input) => written(moveJob(kernel, context(), withoutTransport(input)), findJob, jobSummary),
+  );
+
+  server.registerTool(
+    "record_payment",
+    {
+      description:
+        "Record money already received for a job invoice. This marks the job Paid and adds income to Books without sending or transferring money.",
+      inputSchema: { ...RecordPaymentCommandSchema.shape, dot: dotTransportMetadata },
+      annotations: WRITE,
+    },
+    (input) =>
+      written(recordPayment(kernel, context(), withoutTransport(input)), findJob, jobSummary),
+  );
+
+  server.registerTool(
+    "add_expense",
+    {
+      description:
+        "Record an expense or trade payment that already happened. Use integer pence and a date in YYYY-MM-DD.",
+      inputSchema: {
+        ...AddBooksEntryCommandSchema.shape,
+        kind: z.enum(["expense", "trade_payment"]).default("expense"),
+        dot: dotTransportMetadata,
+      },
+      annotations: WRITE,
+    },
+    (input) =>
+      written(
+        addBooksEntry(kernel, context(), withoutTransport(input)),
+        (id) => getBooksEntry(db, id),
+        ({ id, revision }) => ({ id, revision }),
+      ),
+  );
+
+  server.registerTool(
+    "books_summary",
+    {
+      description:
+        "Total income, expenses, trade payments and profit in pence. Optional dates are inclusive and use YYYY-MM-DD.",
+      inputSchema: { ...BooksRangeSchema.shape, dot: dotTransportMetadata },
+      annotations: READ,
+    },
+    ({ from, to }) => {
+      const range = BooksRangeSchema.safeParse({ from, to });
+      return range.success
+        ? text(booksSummary(db, range.data))
+        : failure("From date must be on or before to date.");
+    },
+  );
+
+  server.registerTool(
+    "list_customers",
+    {
+      description:
+        "List customers with their contact details. Use personal data only for the business task requested.",
+      inputSchema: { dot: dotTransportMetadata },
+      annotations: READ,
+    },
+    () => text(listCustomers(db)),
+  );
+
+  server.registerTool(
+    "add_customer",
+    {
+      description: "Add a customer and return the ID for a job enquiry.",
+      inputSchema: { ...CreateCustomerCommandSchema.shape, dot: dotTransportMetadata },
+      annotations: WRITE,
+    },
+    (input) =>
+      written(
+        createCustomer(kernel, context(), withoutTransport(input)),
+        (id) => getCustomer(db, id),
+        ({ id, revision }) => ({ id, revision }),
+      ),
+  );
+
+  server.registerTool(
+    "list_tradespeople",
+    {
+      description:
+        "List tradespeople and their trades, insurance expiry and IDs for job assignments.",
+      inputSchema: { dot: dotTransportMetadata },
+      annotations: READ,
+    },
+    () =>
+      text(
+        listTradespeople(db).map(({ id, name, trades, insuranceExpiry, revision }) => ({
+          id,
+          name,
+          trades,
+          insuranceExpiry,
+          revision,
+        })),
+      ),
+  );
+
+  server.registerTool(
+    "add_tradesperson",
+    {
+      description:
+        "Add a tradesperson to the business records and return their ID for assignments.",
+      inputSchema: { ...CreateTradespersonCommandSchema.shape, dot: dotTransportMetadata },
+      annotations: WRITE,
+    },
+    (input) =>
+      written(
+        createTradesperson(kernel, context(), withoutTransport(input)),
+        (id) => getTradesperson(db, id),
+        ({ id, revision }) => ({ id, revision }),
+      ),
+  );
 
   server.registerTool(
     "business_status",

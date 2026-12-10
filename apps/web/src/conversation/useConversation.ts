@@ -122,6 +122,8 @@ const PENDING_OUTCOMES: ReadonlySet<string> = new Set([
 
 export interface ConversationSnapshot {
   panelsRevision: number;
+  /** Last business change on the existing workbench subscription. */
+  businessRevision?: number;
   /** Presence's panels belong to no thread, so they refresh on a signal of their own. */
   presencePanelsRevision: number;
   thread: ConversationThread | undefined;
@@ -537,6 +539,9 @@ export function createConversation(
     const threadId = state.thread?.id;
 
     switch (event.type) {
+      case "business.record_changed.v1":
+        set({ businessRevision: event.sequence });
+        return;
       case "identity.message_added.v1": {
         if (event.streamId !== threadId) {
           return;
