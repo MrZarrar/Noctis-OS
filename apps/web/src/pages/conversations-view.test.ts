@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { ago, conversationLabel, pinnedTo } from "./conversations-view.js";
+import {
+  ago,
+  businessRoots,
+  conversationLabel,
+  conversationsQuery,
+  pinnedTo,
+} from "./conversations-view.js";
 
 const NOW = Date.parse("2026-10-08T18:00:00.000Z");
 
@@ -46,5 +52,43 @@ describe("pinnedTo", () => {
 
   it("is nothing for a thread that runs wherever the message says", () => {
     expect(pinnedTo({}, roots)).toBe(undefined);
+  });
+});
+
+describe("conversationsQuery", () => {
+  it("asks for the business's conversations only in business mode", () => {
+    expect(conversationsQuery({ identityId: "vesper", businessMode: true })).toBe(
+      "identityId=vesper&scope=business",
+    );
+    expect(conversationsQuery({ identityId: "vesper", businessMode: false })).toBe(
+      "identityId=vesper",
+    );
+  });
+
+  it("keeps the archive and search choices beside the scope", () => {
+    const query = new URLSearchParams(
+      conversationsQuery({
+        identityId: "vesper",
+        archived: true,
+        search: " oak ",
+        businessMode: true,
+      }),
+    );
+    expect(Object.fromEntries(query)).toEqual({
+      identityId: "vesper",
+      archived: "1",
+      q: "oak",
+      scope: "business",
+    });
+  });
+});
+
+describe("businessRoots", () => {
+  const roots = [{ grantId: "example-site" }, { grantId: "personal" }];
+  it("keeps only the business's folders in business mode", () => {
+    expect(businessRoots(roots, ["example-site"], true)).toEqual([{ grantId: "example-site" }]);
+  });
+  it("leaves every folder in personal mode", () => {
+    expect(businessRoots(roots, ["example-site"], false)).toBe(roots);
   });
 });

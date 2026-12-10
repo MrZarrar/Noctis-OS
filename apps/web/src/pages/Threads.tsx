@@ -90,6 +90,8 @@ export interface ThreadsProps {
   /** The Threads tab was pressed: show the list, then say so, so it is shown once per press. */
   openList?: boolean;
   onListOpened?: () => void;
+  /** Business mode: the conversation list shows the business's conversations only. */
+  businessMode?: boolean;
 }
 
 /**
@@ -524,6 +526,7 @@ export function Threads({
   renderPage,
   openList,
   onListOpened,
+  businessMode = false,
 }: ThreadsProps): JSX.Element {
   const mobile = useIsMobile();
   const panels = useThreadPanels(transport, conversation, onOpenInVault, onOpenFile, renderPage);
@@ -736,6 +739,7 @@ export function Threads({
           currentThreadId={thread?.kind === "named" ? thread.id : undefined}
           onOpen={onOpenThread}
           onClose={list.dismiss}
+          businessMode={businessMode}
         />
       ) : (
         <div

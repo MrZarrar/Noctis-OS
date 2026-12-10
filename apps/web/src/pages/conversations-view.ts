@@ -101,3 +101,28 @@ export function pinnedTo(
 
   return root === undefined ? agent : `${agent} · ${folderName(root.path)} on ${root.hostId}`;
 }
+
+/** The query for `GET /conversations`. Business mode asks for the business's conversations only. */
+export function conversationsQuery(options: {
+  identityId: string;
+  archived?: boolean;
+  search?: string;
+  businessMode?: boolean;
+}): string {
+  const query = new URLSearchParams({ identityId: options.identityId });
+
+  if (options.archived === true) query.set("archived", "1");
+  if ((options.search ?? "").trim() !== "") query.set("q", (options.search ?? "").trim());
+  if (options.businessMode === true) query.set("scope", "business");
+
+  return query.toString();
+}
+
+/** In business mode only the business's folders are offered; in personal mode, all of them. */
+export function businessRoots<T extends { grantId: string }>(
+  roots: readonly T[],
+  businessFolders: readonly string[],
+  businessMode: boolean,
+): readonly T[] {
+  return businessMode ? roots.filter((root) => businessFolders.includes(root.grantId)) : roots;
+}

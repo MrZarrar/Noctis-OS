@@ -15,6 +15,7 @@ import {
   ago,
   conversationGroups,
   conversationLabel,
+  conversationsQuery,
   pinnedTo,
 } from "./conversations-view.js";
 
@@ -85,10 +86,13 @@ export function Conversations({
   currentThreadId,
   onOpen,
   onClose,
+  businessMode = false,
 }: {
   transport: CoreTransport;
   identityId: ConversationalIdentityId;
   roots: readonly RuntimeRootOption[];
+  /** Business mode lists the business's conversations only. */
+  businessMode?: boolean;
   currentThreadId: string | undefined;
   /** A thread to show; `undefined` is the free chat. */
   onOpen: (threadId: string | undefined) => void;
@@ -108,16 +112,13 @@ export function Conversations({
 
   useEffect(() => {
     let live = true;
-    const query = new URLSearchParams({ identityId });
-
-    if (archived) query.set("archived", "1");
-    if (search.trim() !== "") query.set("q", search.trim());
+    const query = conversationsQuery({ identityId, archived, search, businessMode });
 
     // Typing waits a moment so each key is not a request; the list stays until the answer.
     const timer = setTimeout(
       () =>
         void transport
-          .request("GET", `/conversations?${query.toString()}`)
+          .request("GET", `/conversations?${query}`)
           .then((response) => {
             const parsed = ListSchema.safeParse(response.body);
 
@@ -141,7 +142,7 @@ export function Conversations({
       live = false;
       clearTimeout(timer);
     };
-  }, [transport, identityId, archived, changes, search]);
+  }, [transport, identityId, archived, changes, search, businessMode]);
 
   useEffect(() => {
     if (step.kind !== "sessions") {
