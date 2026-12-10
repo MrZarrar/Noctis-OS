@@ -631,3 +631,11 @@
     transition-duration: 0s !important;
   }
 }
+
+.business-link {
+  display: inline-block;
+  margin-top: 12px;
+  color: var(--noctis-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

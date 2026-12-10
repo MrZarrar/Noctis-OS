@@ -22,7 +22,7 @@ import {
 import type { RailItem } from "@noctis/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { pagesFor, useBusinessMode } from "./business/mode.js";
+import { pageFor, pagesFor, useBusinessMode } from "./business/mode.js";
 import { CompanionCore, useComposerFocus } from "./companion/CompanionCore.js";
 import { guardStrayFileDrops } from "./conversation/file-drops.js";
 import type { RuntimeRootOption } from "./conversation/useConversation.js";
@@ -36,6 +36,7 @@ import { entryPage, pushPage, useBackLayer } from "./navigation/back.js";
 import { Productivity } from "./pages/Productivity.js";
 import { Approvals } from "./pages/Approvals.js";
 import { Books } from "./pages/Books.js";
+import { BusinessHome } from "./pages/BusinessHome.js";
 import { Jobs } from "./pages/Jobs.js";
 import { Health } from "./pages/Health.js";
 import { Lights } from "./pages/Lights.js";
@@ -48,6 +49,7 @@ import { Missions } from "./pages/Missions.js";
 import { Nodes } from "./pages/Nodes.js";
 import { Presence } from "./pages/Presence.js";
 import { Settings } from "./pages/Settings.js";
+import { Team } from "./pages/Team.js";
 import { Threads } from "./pages/Threads.js";
 import { Vault } from "./pages/Vault.js";
 import { ThoughtPalace } from "./pages/ThoughtPalace.js";
@@ -171,9 +173,9 @@ function Workbench({
 }): JSX.Element {
   const [productivityFocus, setProductivityFocus] = useState<{ id: string; task: boolean }>();
   usePalaceSession(transport);
-  const initialPage = useRef<RailItem>(linkedScreen(window.location.href) ?? "Presence");
+  const initialPage = useRef(pageFor(businessOn, linkedScreen(window.location.href)));
   const [requestedPage, setActive] = useState<RailItem>(initialPage.current);
-  const active = pagesFor(businessOn, [requestedPage])[0] ?? "Presence";
+  const active = pageFor(businessOn, requestedPage);
   const initialThreadLink = useRef(linkedThread(window.location.href));
   const [linkError, setLinkError] = useState<string>();
   const [handoff, setHandoff] = useState<VaultHandoff>();
@@ -416,9 +418,12 @@ function Workbench({
       className="noctis-business-switch"
       onClick={() => {
         const next = !businessOn;
-        if (pagesFor(next, [active]).length === 0) {
-          arrive("Presence");
-          show("Presence", true);
+        const destination = pageFor(next, next ? undefined : active);
+        if (destination !== active) {
+          setProductivityFocus(undefined);
+          arrive(destination);
+          pushPage(destination, true);
+          setActive(destination);
         }
         setBusinessOn(next);
       }}
@@ -637,6 +642,32 @@ function Workbench({
 
         {active === "Approvals" && <Approvals transport={transport} />}
 
+        {businessOn && business && active === "Home" && (
+          <BusinessHome
+            business={business}
+            transport={transport}
+            version={conversation.businessRevision ?? 0}
+            onOpen={select}
+            onOpenReminder={(id) => {
+              setProductivityFocus({ id, task: false });
+              show("Reminders");
+            }}
+          />
+        )}
+
+        {businessOn && business && active === "Team" && (
+          <Team
+            roles={business.roles}
+            transport={transport}
+            version={conversation.businessRevision ?? 0}
+            onOpenTodo={(id) => {
+              setProductivityFocus({ id, task: false });
+              show("To-dos");
+            }}
+            onOpenThread={openTaskThread}
+          />
+        )}
+
         {businessOn && active === "Jobs" && (
           <Jobs
             transport={transport}
@@ -708,21 +739,23 @@ function Workbench({
         )}
       </main>
 
-      <CompanionCore
-        page={active}
-        identityId={identityId}
-        protocolIds={identity.protocolIds}
-        conversation={conversation}
-        listening={listening}
-        mobile={isMobile}
-        onOpenThreads={() => {
-          if (active === "Threads") {
-            history.back();
-          } else {
-            select("Threads", false);
-          }
-        }}
-      />
+      {active !== "Home" && active !== "Team" && (
+        <CompanionCore
+          page={active}
+          identityId={identityId}
+          protocolIds={identity.protocolIds}
+          conversation={conversation}
+          listening={listening}
+          mobile={isMobile}
+          onOpenThreads={() => {
+            if (active === "Threads") {
+              history.back();
+            } else {
+              select("Threads", false);
+            }
+          }}
+        />
+      )}
 
       {/* After the pages in source order, never before them: a bottom bar that
           comes first is the first thing a screen reader announces on every

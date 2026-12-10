@@ -1,0 +1,243 @@
+.business-dashboard {
+  max-width: 80rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.business-dashboard h2 {
+  margin: 0 0 0.6rem;
+  font: 400 clamp(1.65rem, 3vw, 2.35rem)/1.12 var(--business-heading);
+  letter-spacing: -0.03em;
+}
+
+.business-dashboard h3,
+.business-dashboard p {
+  margin: 0;
+}
+
+.business-dashboard h3 {
+  font-size: 0.925rem;
+  font-weight: 600;
+}
+
+.business-dashboard p {
+  color: var(--business-muted);
+  line-height: 1.55;
+}
+
+.business-dashboard-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.business-text-button {
+  display: inline-block;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--noctis-text);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--business-line);
+  text-underline-offset: 0.25em;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.business-text-button:hover {
+  text-decoration-color: var(--noctis-accent);
+}
+
+.business-home {
+  display: grid;
+  gap: clamp(26px, 5vw, 58px);
+  padding-block: 8px;
+}
+
+.business-agenda {
+  padding: clamp(16px, 3.3vw, 40px);
+  background: var(--noctis-surface);
+  border: 1px solid var(--business-line);
+  border-top: 2px solid var(--noctis-accent);
+  border-radius: 12px;
+}
+
+.business-agenda h2 {
+  margin-bottom: clamp(16px, 3vw, 27px);
+}
+
+.business-agenda-row {
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 1fr) 2.5rem minmax(0, 2.3fr);
+  align-items: baseline;
+  gap: 8px 16px;
+  padding-block: 13px;
+  border-top: 1px solid var(--business-line);
+}
+
+.business-agenda-row:last-child {
+  padding-bottom: 0;
+}
+
+.business-agenda-count {
+  font: 400 1.55rem/1 var(--business-heading);
+  color: var(--business-muted);
+  text-align: center;
+}
+
+.business-agenda-row[data-attention="true"] .business-agenda-count {
+  color: var(--noctis-text);
+}
+
+.business-agenda-row ul,
+.business-home-team,
+.business-role-work {
+  color: var(--business-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.business-agenda-row time,
+.business-agenda-value {
+  display: inline-block;
+  margin-inline-end: 8px;
+  color: var(--noctis-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.business-pipeline-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  margin: 18px 0 0;
+  padding: 0;
+  border-block: 1px solid var(--business-line);
+  list-style: none;
+}
+
+.business-pipeline-summary button {
+  display: grid;
+  width: 100%;
+  gap: 10px;
+  padding: 16px 12px;
+  border: 0;
+  border-top: 2px solid transparent;
+  background: transparent;
+  color: var(--business-muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.business-pipeline-summary button:hover {
+  border-top-color: var(--noctis-accent);
+  background: var(--noctis-surface);
+}
+
+.business-pipeline-summary strong {
+  color: var(--noctis-text);
+  font: 400 2rem/1 var(--business-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.business-home-team li {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr);
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--business-line);
+}
+
+.business-home-team button {
+  font-weight: 600;
+  justify-self: start;
+}
+
+.business-role {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+  align-items: start;
+  gap: clamp(18px, 3vw, 42px);
+  padding-block: clamp(22px, 4vw, 50px);
+  border-bottom: 1px solid var(--business-line);
+}
+
+.business-role header p {
+  max-width: 36ch;
+}
+
+.business-role-form {
+  padding: clamp(14px, 2.5vw, 24px);
+  background: var(--noctis-surface);
+  border: 1px solid var(--business-line);
+  border-radius: 10px;
+}
+
+.business-role-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.business-role-controls label {
+  flex-grow: 1;
+}
+
+.business-role-form .business-actions {
+  justify-content: flex-start;
+}
+
+.business-role-work {
+  display: grid;
+  grid-column: 2;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(15px, 3vw, 28px);
+}
+
+.business-role-work h3 {
+  margin-bottom: 8px;
+  color: var(--noctis-text);
+}
+
+.business-conversation-link time {
+  display: inline-block;
+  margin-inline-start: 8px;
+  font-size: 0.8rem;
+}
+
+.business-conversation-link > span {
+  display: block;
+}
+
+@media (max-width: 800px) {
+  .business-role {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .business-role-work {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 580px) {
+  .business-agenda-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .business-agenda-row ul {
+    grid-column: 1 / -1;
+  }
+
+  .business-home-team li,
+  .business-role-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

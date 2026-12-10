@@ -35,6 +35,9 @@ export function JobDetails({
       .join(", ");
   const invoice = job.invoice;
   const quote = job.quote;
+  // The branded PDF, rendered on the PC that runs Noctis. Absent where the transport cannot link files.
+  const pdf = (kind: "quote" | "invoice") =>
+    transport.contentUrl?.(`/business/jobs/${encodeURIComponent(job.id)}/${kind}.pdf`);
 
   return (
     <BusinessDialog
@@ -186,6 +189,11 @@ export function JobDetails({
                     </div>
                   )}
                 </dl>
+                {pdf("quote") && (
+                  <a className="business-link" href={pdf("quote")} target="_blank" rel="noreferrer">
+                    Open quote PDF
+                  </a>
+                )}
               </>
             ) : (
               <p className="business-muted">No quote yet.</p>
@@ -242,6 +250,11 @@ export function JobDetails({
               </dl>
             ) : (
               <p className="business-muted">No invoice yet.</p>
+            )}
+            {invoice && pdf("invoice") && (
+              <a className="business-link" href={pdf("invoice")} target="_blank" rel="noreferrer">
+                Open invoice PDF
+              </a>
             )}
           </section>
           <section className="business-detail-section">

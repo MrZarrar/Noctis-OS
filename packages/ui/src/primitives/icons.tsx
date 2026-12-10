@@ -55,8 +55,10 @@ const PATHS: Readonly<Record<RailItem | "More", readonly string[]>> = {
   Reminders: ["M12 3a6 6 0 0 0-6 6v5l-2 3h16l-2-3V9a6 6 0 0 0-6-6", "M10 21h4"],
   "To-dos": ["M9 6h12M9 12h12M9 18h12", "m2 5 2 2 3-3m-5 7 2 2 3-3m-5 7 2 2 3-3"],
   Notes: ["M5 3h14v18H5Z", "M8 8h8M8 12h8M8 16h5"],
+  Home: ["m3 10 9-7 9 7M5 9v12h14V9M10 21v-7h4v7"],
   Jobs: ["M4 5h16v14H4Z", "M9 5v14m6-14v14M6.5 8h.1M11.5 8h.1M17.5 8h.1"],
   Books: ["M5 3h14v18H5Z", "M8 3v18m3-13h5m-5 4h5m-5 4h5"],
+  Team: ["M12 11a3 3 0 1 0 0-6 3 3 0 1 0 0 6M6 20v-1a6 6 0 0 1 12 0v1M4 7a2 2 0 0 0 0 4m16-4a2 2 0 0 1 0 4M2 18v-1a4 4 0 0 1 2-3m18 4v-1a4 4 0 0 0-2-3"],
   "Thought Palace": ["M3 21h18M5 21V9h14v12M3 9l9-6 9 6M9 12v6M15 12v6"],
   More: ["M6 12h.01M12 12h.01M18 12h.01"],
 };

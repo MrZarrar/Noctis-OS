@@ -27,7 +27,7 @@ export const NAV_ITEMS = [
  * working, offered only when the all-pages flag is set.
  */
 export const HIDDEN_ITEMS = ["Missions", "Artifacts", "Automations"] as const;
-export const BUSINESS_ITEMS = ["Jobs", "Books"] as const;
+export const BUSINESS_ITEMS = ["Home", "Jobs", "Books", "Team"] as const;
 
 /** Settings is a page too, but it has its own control rather than a slot. */
 export type RailItem =

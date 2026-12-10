@@ -41,6 +41,11 @@ export function pagesFor<T extends Page>(on: boolean, pages: readonly T[]): T[] 
   return pages.filter((page) => !(on ? PERSONAL_PAGES : BUSINESS_PAGES).includes(page));
 }
 
+export function pageFor(on: boolean, requested?: Page): Page {
+  const page = requested === undefined ? undefined : pagesFor(on, [requested])[0];
+  return page ?? (on ? "Home" : "Presence");
+}
+
 export function themeVars({ colors }: BusinessInfo["brand"]): Record<string, string> {
   return {
     "--noctis-background": colors.background,

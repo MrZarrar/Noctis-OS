@@ -1,0 +1,175 @@
+import {
+  ApprovalRecordSchema,
+  ConversationSummarySchema,
+  JobSchema,
+  ReminderSchema,
+  UuidSchema,
+  businessDate,
+  type BusinessRole,
+  type JobStage,
+} from "@noctis/contracts";
+import { z } from "zod";
+import { productivityCommand } from "../core-client.js";
+import { isWaiting } from "../pages/waiting.js";
+import type { CoreTransport } from "../transport/CoreTransport.js";
+import { readBusiness } from "./records.js";
+
+const Reminders = z.object({ reminders: z.array(ReminderSchema) });
+const Conversations = z.object({ conversations: z.array(ConversationSummarySchema) });
+const Jobs = z.object({ jobs: z.array(JobSchema) });
+const Approvals = z.object({
+  approvals: z.array(
+    ApprovalRecordSchema.pick({
+      id: true,
+      consequenceSummary: true,
+      outcome: true,
+      confirmedAt: true,
+      executedAt: true,
+      declinedAt: true,
+      nodeJobId: true,
+    }).strip(),
+  ),
+});
+
+export async function loadTeam(transport: CoreTransport) {
+  const [{ reminders }, { conversations }] = await Promise.all([
+    readBusiness(transport, "/reminders?scope=business&limit=200", Reminders),
+    readBusiness(transport, "/conversations?identityId=vesper&scope=business", Conversations),
+  ]);
+  return {
+    todos: reminders.filter(
+      ({ business, trigger, status }) => business && trigger === null && status !== "done",
+    ),
+    conversations: conversations.toSorted(
+      (first, second) => Date.parse(second.lastActiveAt) - Date.parse(first.lastActiveAt),
+    ),
+  };
+}
+
+export function roleWork(role: BusinessRole, data: Awaited<ReturnType<typeof loadTeam>>) {
+  const prefix = `${role.name}: `;
+  return {
+    todos: data.todos
+      .filter(({ text }) => text.startsWith(prefix))
+      .map(({ id, text }) => ({ id, text: text.slice(prefix.length) })),
+    conversations: data.conversations.filter(({ roleId }) => roleId === role.id).slice(0, 5),
+  };
+}
+
+export const roleModels = {
+  "gpt-6.1-terra": "GPT-6.1 Terra",
+  "gpt-6.1-sol": "GPT-6.1 Sol",
+} as const;
+
+export type RoleModel = keyof typeof roleModels;
+
+function isRoleModel(model: string | null): model is RoleModel {
+  return model !== null && Object.hasOwn(roleModels, model);
+}
+
+export function roleModel(role: BusinessRole, storage?: Pick<Storage, "getItem">): RoleModel {
+  try {
+    const saved = (storage ?? globalThis.localStorage)?.getItem(`noctis.roleModel.${role.id}`);
+    if (saved !== undefined && isRoleModel(saved)) return saved;
+  } catch {
+    // The configured model still works when the browser blocks storage.
+  }
+  return isRoleModel(role.model) ? role.model : "gpt-6.1-terra";
+}
+
+export function storeRoleModel(
+  roleId: string,
+  model: RoleModel,
+  storage?: Pick<Storage, "setItem">,
+): void {
+  try {
+    (storage ?? globalThis.localStorage)?.setItem(`noctis.roleModel.${roleId}`, model);
+  } catch {
+    // The current choice is still usable for this visit.
+  }
+}
+
+export function giveToJarvis(
+  transport: CoreTransport,
+  role: BusinessRole,
+  text: string,
+  idempotencyKey: string,
+): Promise<void> {
+  return productivityCommand(
+    transport,
+    "reminder.create",
+    { idempotencyKey, text: `${role.name}: ${text}`, trigger: null, assignToJarvis: true },
+    true,
+  );
+}
+
+const ThreadId = z.object({ id: UuidSchema });
+const CommandError = z.object({ message: z.string().optional() });
+
+export async function runInNoctis(
+  transport: CoreTransport,
+  roleId: string,
+  text: string,
+  model: RoleModel,
+  keys: { create: string; send: string },
+): Promise<string> {
+  const created = await transport.request("POST", "/commands/conversation.create_thread", {
+    idempotencyKey: keys.create,
+    identityId: "vesper",
+    roleId,
+  });
+  const thread = ThreadId.safeParse(created.body);
+  if (created.status !== 200 || !thread.success) {
+    throw new Error(
+      CommandError.safeParse(created.body).data?.message ??
+        "Could not start the conversation. Try again.",
+    );
+  }
+  const sent = await transport.request("POST", "/commands/conversation.send", {
+    idempotencyKey: keys.send,
+    identityId: "vesper",
+    threadId: thread.data.id,
+    text,
+    model: { providerId: "codex", model },
+  });
+  if (sent.status !== 200) {
+    throw new Error(
+      CommandError.safeParse(sent.body).data?.message ??
+        "Could not send the first message. Try again.",
+    );
+  }
+  return thread.data.id;
+}
+
+export async function loadBusinessHome(transport: CoreTransport, now = new Date()) {
+  const [{ approvals }, { jobs }, { reminders }] = await Promise.all([
+    readBusiness(transport, "/approvals", Approvals),
+    readBusiness(transport, "/business/jobs", Jobs),
+    readBusiness(transport, "/reminders?scope=business", Reminders),
+  ]);
+  const today = businessDate(now);
+  const pipeline: Record<JobStage, number> = {
+    enquiry: 0,
+    quoted: 0,
+    booked: 0,
+    done: 0,
+    paid: 0,
+    lost: 0,
+  };
+  for (const job of jobs) pipeline[job.stage] += 1;
+
+  return {
+    today,
+    approvals: approvals.filter(isWaiting),
+    visits: jobs
+      .flatMap((job) => job.visits.map((visit) => ({ ...visit, jobId: job.id, title: job.title })))
+      .filter(({ at }) => businessDate(new Date(at)) === today)
+      .toSorted((first, second) => Date.parse(first.at) - Date.parse(second.at)),
+    enquiries: jobs.filter(({ stage }) => stage === "enquiry"),
+    invoices: jobs.flatMap(({ id, title, invoice }) =>
+      invoice && !invoice.paidAt ? [{ ...invoice, jobId: id, title }] : [],
+    ),
+    reminders: reminders.filter(({ business, status }) => business && status === "due"),
+    pipeline,
+  };
+}

@@ -7,7 +7,7 @@ import {
   productivityListPath,
   setBusiness,
 } from "../core-client.js";
-import { businessModeEnabled, pagesFor, storeBusinessMode, themeVars } from "./mode.js";
+import { businessModeEnabled, pageFor, pagesFor, storeBusinessMode, themeVars } from "./mode.js";
 
 /** Any idempotency key: each call makes a fresh one. Typed, so the matcher is not `any`. */
 const anyKey: unknown = expect.any(String);
@@ -55,6 +55,16 @@ describe("business mode", () => {
     const pages = ["Presence", "Jobs", "Books", "Settings"] as const;
     expect(pagesFor(true, pages)).toEqual(pages);
     expect(pagesFor(false, pages)).toEqual(["Presence", "Settings"]);
+  });
+
+  it("offers Home and Team only in business mode and uses Home as its landing page", () => {
+    const pages = ["Home", "Team", "Presence"] as const;
+    expect(pagesFor(true, pages)).toEqual(pages);
+    expect(pagesFor(false, pages)).toEqual(["Presence"]);
+    expect(pageFor(true)).toBe("Home");
+    expect(pageFor(true, "Health")).toBe("Home");
+    expect(pageFor(true, "Team")).toBe("Team");
+    expect(pageFor(false, "Home")).toBe("Presence");
   });
 });
 
