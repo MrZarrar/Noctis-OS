@@ -3191,6 +3191,7 @@ describe("a business role conversation", () => {
           logo: "logo.svg",
         },
         workspaceGrantId: "d",
+        folders: ["example-site"],
         roles: [
           {
             id: "bookkeeper",
@@ -3270,6 +3271,48 @@ describe("a business role conversation", () => {
     });
     expect(refused.status).toBe(503);
     rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("lists a role conversation, and one in a business folder, but never a personal one", async () => {
+    const core = await startTestCore(undefined, { NOCTIS_BUSINESS_DIR: business() });
+    const personal = await command(core, "conversation.create_thread", {
+      idempotencyKey: "scope-personal",
+      identityId: "vesper",
+      title: "Holiday plans",
+    });
+    const pinned = await command(core, "conversation.create_thread", {
+      idempotencyKey: "scope-pinned",
+      identityId: "vesper",
+      title: "Site work",
+    });
+    const ranThere = await command(core, "conversation.create_thread", {
+      idempotencyKey: "scope-ran",
+      identityId: "vesper",
+      title: "Started elsewhere",
+    });
+    const role = await command(core, "conversation.create_thread", {
+      idempotencyKey: "scope-role",
+      identityId: "vesper",
+      roleId: "bookkeeper",
+    });
+    const { db } = core.core.kernel;
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.prepare("UPDATE identity_threads SET root_grant_id = ? WHERE id = ?").run(
+      "example-site",
+      pinned.body.id as string,
+    );
+    db.prepare(
+      `INSERT INTO identity_turns (id, thread_id, user_message_id, provider_id, model_json, root_grant_id, status, items_json, started_at)
+       VALUES ('turn-scope', ?, 'm', 'codex', '{}', 'example-site', 'completed', '[]', ?)`,
+    ).run(ranThere.body.id as string, new Date(START).toISOString());
+
+    const ids = async (path: string) =>
+      ((await read(core, path)).body.conversations as Body[]).map((c) => c.id).sort();
+    expect(await ids("/conversations?identityId=vesper&scope=business")).toEqual(
+      [pinned.body.id, ranThere.body.id, role.body.id].sort(),
+    );
+    expect(await ids("/conversations?identityId=vesper")).toContain(personal.body.id);
+    expect((await read(core, "/business")).body.folders).toEqual(["d", "example-site"]);
   });
 
   it("refuses a business conversation on Claude", async () => {

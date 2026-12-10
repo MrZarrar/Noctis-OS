@@ -33,6 +33,8 @@ export const BusinessConfigSchema = z.object({
   brand: BusinessBrandSchema,
   /** The shared folder role sessions work in: outside git, never the business repo. */
   workspaceGrantId: z.string().trim().min(1).max(128).optional(),
+  /** More shared folders that belong to the business: its repos. Work in them is the business's. */
+  folders: z.array(z.string().trim().min(1).max(128)).max(20).default([]),
   roles: z.array(BusinessRoleSchema).max(40).default([]),
 });
 
@@ -43,6 +45,8 @@ export const BusinessInfoSchema = z
     vaultTag: z.string(),
     brand: z.object({ colors: BusinessBrandSchema.shape.colors }).strict(),
     roles: z.array(BusinessRoleSchema).default([]),
+    /** Grant ids of the business's folders (its workspace and repos), for filtering conversations and folder pickers. */
+    folders: z.array(z.string()).default([]),
   })
   .strict();
 

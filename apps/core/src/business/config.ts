@@ -71,7 +71,18 @@ export function businessInfo({ config }: LoadedBusiness): BusinessInfo {
     vaultTag: config.vaultTag,
     brand: { colors: config.brand.colors },
     roles: config.roles,
+    folders: businessFolders({ config }),
   };
+}
+
+/** The grant ids of every folder that is the business's: its workspace first, then its repos. */
+export function businessFolders({ config }: Pick<LoadedBusiness, "config">): string[] {
+  return [
+    ...new Set([
+      ...(config.workspaceGrantId === undefined ? [] : [config.workspaceGrantId]),
+      ...config.folders,
+    ]),
+  ];
 }
 
 export function findRole(business: LoadedBusiness, roleId: string): BusinessRole | undefined {

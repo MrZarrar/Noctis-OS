@@ -78,8 +78,11 @@ export function listConversations(
   identityId: string,
   archived = false,
   search = "",
-  /** Business mode: only conversations that carry a business role. */
-  businessOnly = false,
+  /**
+   * Business mode: the business's folders. Only conversations with a business role, or pinned
+   * to or run in one of these folders, are listed. Absent, everything is.
+   */
+  businessFolders?: readonly string[],
 ): ConversationSummary[] {
   // Case-insensitive substring on the title or anything said in the thread.
   // ponytail: a LIKE scan over every message; an FTS5 index if this gets slow.
@@ -98,7 +101,10 @@ export function listConversations(
          FROM identity_threads t
         WHERE identity_id = ? AND objective_id IS NULL AND parent_thread_id IS NULL
           AND (archived_at IS NOT NULL) = ?
-          AND (? = 0 OR t.role_id IS NOT NULL)
+          AND (? = 0 OR t.role_id IS NOT NULL
+               OR t.root_grant_id IN (SELECT value FROM json_each(?))
+               OR EXISTS (SELECT 1 FROM identity_turns x WHERE x.thread_id = t.id
+                           AND x.root_grant_id IN (SELECT value FROM json_each(?))))
           AND (? = '%%' OR t.title LIKE ? ESCAPE '\\' OR EXISTS (
                 SELECT 1 FROM identity_messages m
                   JOIN identity_message_content c ON c.message_id = m.id
@@ -109,7 +115,9 @@ export function listConversations(
     .all(
       identityId,
       archived ? 1 : 0,
-      businessOnly ? 1 : 0,
+      businessFolders === undefined ? 0 : 1,
+      JSON.stringify(businessFolders ?? []),
+      JSON.stringify(businessFolders ?? []),
       like,
       like,
       like,

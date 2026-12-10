@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 
-import { businessInfo, LOGO_TYPES } from "../business/config.js";
+import { businessFolders, businessInfo, LOGO_TYPES } from "../business/config.js";
 import { documentHtml, DocumentUnavailable, renderPdf } from "../business/documents.js";
 import {
   AddBooksEntryCommandSchema,
@@ -1672,7 +1672,11 @@ function handleRead(
               identityId.data,
               url.searchParams.get("archived") === "1",
               url.searchParams.get("q") ?? "",
-              scope === "business",
+              scope === "business"
+                ? deps.business === undefined
+                  ? []
+                  : businessFolders(deps.business)
+                : undefined,
             ),
           },
         }

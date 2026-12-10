@@ -24,3 +24,7 @@ Personal mode shows everything, business included. Business mode shows the busin
 
 Routes: `GET /business` (name, tag and colours, never a path; 404 when off) and
 `GET /business/logo`. Lists take `scope=business`.
+
+Folders: `workspaceGrantId` names the shared folder role sessions work in, and `folders` lists the grant ids of
+any other shared folders that belong to the business, such as its repos. In business mode the conversation list
+shows conversations that carry a role or run in one of these folders, and the folder picker offers only these.
