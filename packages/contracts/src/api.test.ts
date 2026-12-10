@@ -20,6 +20,8 @@ describe("the core's own paths", () => {
     "/register",
     "/revoke",
     "/oauth/approve",
+    "/business",
+    "/business/logo",
     "/.well-known/oauth-protected-resource/mcp",
   ])("claims %s for the core, not the page", (path) => {
     expect(CORE_PATH_PATTERN.test(path)).toBe(true);

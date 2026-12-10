@@ -6,8 +6,10 @@ import {
   compareReminders,
   reminderDueAt,
   reminderDueLabel,
+  itemsInScope,
+  businessMarker,
 } from "./productivity-view.js";
-import type { Reminder } from "@noctis/contracts";
+import type { Note, Reminder } from "@noctis/contracts";
 
 const reminder = (patch: Partial<Reminder> = {}): Reminder => ({
   id: "00000000-0000-7000-8000-000000000001",
@@ -18,6 +20,32 @@ const reminder = (patch: Partial<Reminder> = {}): Reminder => ({
   trigger: null,
   status: "pending",
   ...patch,
+});
+
+const personalNote: Note = {
+  id: "00000000-0000-7000-8000-000000000002",
+  title: "Reading",
+  body: "Draft",
+  revision: 1,
+  createdAt: "2026-10-16T08:00:00Z",
+  updatedAt: "2026-10-16T08:00:00Z",
+};
+const businessItems = [reminder({ business: true }), { ...personalNote, business: true as const }];
+const personalItems = [reminder({ text: "Call home" }), personalNote];
+const mixedItems = [...businessItems, ...personalItems];
+
+it("personal view shows business items with a marker", () => {
+  expect(itemsInScope(mixedItems, false)).toEqual(mixedItems);
+  expect(mixedItems.map((item) => businessMarker(item, false))).toEqual([
+    "Business",
+    "Business",
+    undefined,
+    undefined,
+  ]);
+});
+
+it("business view shows business items only", () => {
+  expect(itemsInScope(mixedItems, true)).toEqual(businessItems);
 });
 
 describe("reminder agenda", () => {

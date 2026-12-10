@@ -1,4 +1,18 @@
 import type { Trigger, Reminder } from "@noctis/contracts";
+
+type BusinessItem = { business?: true | undefined };
+
+export function itemsInScope<T extends BusinessItem>(
+  items: readonly T[],
+  businessMode: boolean,
+): T[] {
+  return items.filter((item) => !businessMode || item.business === true);
+}
+
+export function businessMarker(item: BusinessItem, businessMode: boolean): string | undefined {
+  return !businessMode && item.business === true ? "Business" : undefined;
+}
+
 export const OWNER_ZONE = "Europe/London";
 export function reminderDueAt(reminder: Reminder): string | undefined {
   if (reminder.status === "paused") return undefined;

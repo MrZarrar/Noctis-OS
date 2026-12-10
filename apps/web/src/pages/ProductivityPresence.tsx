@@ -12,15 +12,18 @@ import type { CoreTransport } from "../transport/CoreTransport.js";
 import { buttonStyle } from "../layout/Page.js";
 import { ActionButton } from "../layout/ActionButton.js";
 import { SnoozeChoices } from "./SnoozeChoices.js";
-import { productivityCommand } from "./Productivity.js";
+import { productivityCommand, productivityListPath } from "../core-client.js";
+import { businessMarker, itemsInScope } from "./productivity-view.js";
 export function ProductivityPresence({
   transport,
   onOpenThread,
   onOpenReminders,
+  businessMode = false,
 }: {
   transport: CoreTransport | undefined;
   onOpenThread?: (id: string) => void;
   onOpenReminders?: () => void;
+  businessMode?: boolean;
 }) {
   const [nodes, setNodes] = useState<{ id: string; hostId: string }[]>([]);
   useEffect(() => {
@@ -49,11 +52,13 @@ export function ProductivityPresence({
     async function read() {
       try {
         const [r, t] = await Promise.all([
-          transport!.request("GET", "/reminders"),
-          transport!.request("GET", "/tasks"),
+          transport!.request("GET", productivityListPath("reminders", businessMode)),
+          businessMode ? undefined : transport!.request("GET", "/tasks"),
         ]);
         const reminders = z.object({ reminders: z.array(ReminderSchema) }).parse(r.body).reminders;
-        const tasks = z.object({ tasks: z.array(ScheduledTaskSchema) }).parse(t.body).tasks;
+        const tasks = t
+          ? z.object({ tasks: z.array(ScheduledTaskSchema) }).parse(t.body).tasks
+          : [];
         const histories = await Promise.all(
           tasks.map(async (task) => {
             const response = await transport!.request("GET", `/tasks/${task.id}/runs`);
@@ -61,7 +66,7 @@ export function ProductivityPresence({
           }),
         );
         if (!cancelled) {
-          setReminders(reminders.filter((r) => r.status === "due"));
+          setReminders(itemsInScope(reminders, businessMode).filter((r) => r.status === "due"));
           setResult(
             histories
               .flat()
@@ -79,7 +84,7 @@ export function ProductivityPresence({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [transport, revision]);
+  }, [transport, revision, businessMode]);
   async function act(
     r: Reminder,
     snooze: false | { until: string } | { atPcNodeId: string } = false,
@@ -117,7 +122,9 @@ export function ProductivityPresence({
             borderBottom: `1px solid ${material.border}`,
           }}
         >
-          <span style={{ flex: "1 1 180px" }}>{r.text}</span>
+          <span style={{ flex: "1 1 180px" }}>
+            {[r.text, businessMarker(r, businessMode)].filter(Boolean).join(" · ")}
+          </span>
           <ActionButton disabled={busy} onAction={() => act(r)} pendingLabel="Saving...">
             Done
           </ActionButton>

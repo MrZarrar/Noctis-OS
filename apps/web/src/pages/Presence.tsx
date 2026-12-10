@@ -30,6 +30,7 @@ import type { DigestView } from "./digest-view.js";
 import { DigestSchema, localMidnight, todayLine } from "./digest-view.js";
 
 export interface PresenceProps {
+  businessMode?: boolean;
   onOpenTaskThread?: (id: string) => void;
   onOpenReminders?: () => void;
   renderPage?: SurfaceContext["renderPage"];
@@ -66,6 +67,7 @@ export function Presence({
   renderPage,
   onOpenTaskThread,
   onOpenReminders,
+  businessMode = false,
 }: PresenceProps): JSX.Element {
   // Only what was said from here, this visit: an exchange from yesterday is
   // history, which Threads keeps, not something to greet the owner with.
@@ -110,7 +112,7 @@ export function Presence({
   // The day so far, re-read as each turn settles and when the day rolls over.
   const [digest, setDigest] = useState<DigestView>();
   useEffect(() => {
-    if (transport === undefined || state !== "idle") {
+    if (transport === undefined || state !== "idle" || businessMode) {
       return;
     }
 
@@ -127,8 +129,8 @@ export function Presence({
       .catch(() => {
         setDigest(undefined);
       });
-  }, [transport, state, clock.day]);
-  const today = todayLine(digest);
+  }, [transport, state, clock.day, businessMode]);
+  const today = businessMode ? undefined : todayLine(digest);
   const error = conversation.error ?? identity.error;
   const accent = identityAccent[identityId].primary;
   const exchange = sent ? lastExchange(conversation) : undefined;
@@ -205,7 +207,7 @@ export function Presence({
           )}
           {!mobile && (
             <span style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
-              <GlucoseBadge transport={transport} compact />
+              {!businessMode && <GlucoseBadge transport={transport} compact />}
               <UsageLimits transport={transport} now={now} mobile={false} />
             </span>
           )}
@@ -254,13 +256,15 @@ export function Presence({
           {/* Under the clock on a phone, so the time stays the first thing seen. */}
           {mobile && (
             <span style={{ display: "flex", alignItems: "center", gap: 16 }}>
-              <GlucoseBadge transport={transport} compact />
+              {!businessMode && <GlucoseBadge transport={transport} compact />}
               <UsageLimits transport={transport} now={now} mobile />
             </span>
           )}
         </div>
         <ProductivityPresence
+          key={String(businessMode)}
           transport={transport}
+          businessMode={businessMode}
           {...(onOpenTaskThread ? { onOpenThread: onOpenTaskThread } : {})}
           {...(onOpenReminders ? { onOpenReminders } : {})}
         />

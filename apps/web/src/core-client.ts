@@ -1,3 +1,4 @@
+import { BusinessInfoSchema, type BusinessInfo } from "@noctis/contracts";
 import type { CoreTransport } from "./transport/CoreTransport.js";
 import { BrowserTransport } from "./transport/BrowserTransport.js";
 import { SessionTransport } from "./transport/SessionTransport.js";
@@ -77,4 +78,60 @@ export function resolveCoreTransport(csrf?: string): CoreTransport | undefined {
   }
 
   return csrf === undefined ? undefined : new SessionTransport({ baseUrl: coreBaseUrl(), csrf });
+}
+
+export async function getBusiness(transport: CoreTransport): Promise<BusinessInfo | undefined> {
+  const response = await transport.request("GET", "/business");
+  return response.status === 200 ? BusinessInfoSchema.safeParse(response.body).data : undefined;
+}
+
+export function productivityListPath(
+  list: "reminders" | "notes" | "tasks",
+  businessMode: boolean,
+): string {
+  return `/${list}${businessMode && list !== "tasks" ? "?scope=business" : ""}`;
+}
+
+async function sendProductivityCommand(
+  transport: CoreTransport | undefined,
+  name: string,
+  payload: object,
+): Promise<void> {
+  if (!transport) throw new Error("Connect to the core to save changes.");
+  const result = await transport.request("POST", `/commands/${name}`, {
+    idempotencyKey: crypto.randomUUID(),
+    ...payload,
+  });
+  if (result.status !== 200) {
+    const body = result.body as { message?: string; error?: string } | null;
+    throw new Error(
+      body?.message ?? body?.error ?? "The change was refused. Refresh and try again.",
+    );
+  }
+}
+
+export function productivityCommand(
+  transport: CoreTransport | undefined,
+  name: string,
+  payload: object,
+  businessMode = false,
+): Promise<void> {
+  const normalized = { ...payload } as Record<string, unknown>;
+  const entity = name.split(".")[0];
+  if ("id" in normalized) {
+    normalized[`${entity}Id`] = normalized.id;
+    delete normalized.id;
+  }
+  if (name === "note.update" || name === "reminder.update" || name === "task.update")
+    delete normalized.identityId;
+  if (businessMode && (name === "note.create" || name === "reminder.create"))
+    normalized.business = true;
+  return sendProductivityCommand(transport, name, normalized);
+}
+
+export function setBusiness(
+  transport: CoreTransport | undefined,
+  payload: { entity: "reminder" | "note"; id: string; expectedRevision: number; business: boolean },
+): Promise<void> {
+  return sendProductivityCommand(transport, "productivity.set_business", payload);
 }

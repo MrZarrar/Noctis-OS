@@ -14,12 +14,14 @@ import {
   elevation,
   identityAccent,
   material,
+  railItems,
   spacing,
   typography,
 } from "@noctis/ui";
 import type { RailItem } from "@noctis/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { pagesFor, useBusinessMode } from "./business/mode.js";
 import { CompanionCore, useComposerFocus } from "./companion/CompanionCore.js";
 import { guardStrayFileDrops } from "./conversation/file-drops.js";
 import type { RuntimeRootOption } from "./conversation/useConversation.js";
@@ -122,6 +124,7 @@ export function App(): JSX.Element {
   // every time. It used to be a module-level `const`, which was maximally
   // stable; this keeps that, keyed on the only thing that can change it.
   const transport = useMemo(() => resolveCoreTransport(csrf), [csrf]);
+  const mode = useBusinessMode(transport);
 
   if (needsLogin() && csrf === undefined) {
     // Nothing but the floor while the core is asked. Drawing the login screen
@@ -133,9 +136,14 @@ export function App(): JSX.Element {
     );
   }
 
+  if (mode.restoring) {
+    return <main style={{ height: "100vh", background: depth.floor }} aria-busy="true" />;
+  }
+
   return (
     <Workbench
       transport={transport}
+      mode={mode}
       {...(needsLogin()
         ? {
             onSignedOut: () => {
@@ -150,16 +158,19 @@ export function App(): JSX.Element {
 
 function Workbench({
   transport,
+  mode: { business, on: businessOn, setOn: setBusinessOn },
   onSignedOut,
 }: {
   transport: CoreTransport | undefined;
+  mode: ReturnType<typeof useBusinessMode>;
   /** Absent for the packaged shell and a token build, which have no session to end. */
   onSignedOut?: () => void;
 }): JSX.Element {
   const [productivityFocus, setProductivityFocus] = useState<{ id: string; task: boolean }>();
   usePalaceSession(transport);
   const initialPage = useRef<RailItem>(linkedScreen(window.location.href) ?? "Presence");
-  const [active, setActive] = useState<RailItem>(initialPage.current);
+  const [requestedPage, setActive] = useState<RailItem>(initialPage.current);
+  const active = pagesFor(businessOn, [requestedPage])[0] ?? "Presence";
   const initialThreadLink = useRef(linkedThread(window.location.href));
   const [linkError, setLinkError] = useState<string>();
   const [handoff, setHandoff] = useState<VaultHandoff>();
@@ -221,12 +232,13 @@ function Workbench({
   /** What waits on the owner, on the Approvals tab wherever they are, and new health suggestions. */
   const counts = {
     Approvals: useWaitingCount(transport),
-    Health: useHealth(transport).status?.proposed ?? 0,
+    Health: useHealth(businessOn ? undefined : transport).status?.proposed ?? 0,
   };
   const allPages = useShowAllPages(transport) ?? ALL_PAGES_AT_BUILD;
 
   // Every move to another page is a history entry, so back lands on the page before.
   const show = (item: RailItem, replace = false): void => {
+    if (pagesFor(businessOn, [item]).length === 0) return;
     if (item !== active) {
       pushPage(item, replace);
     }
@@ -297,6 +309,9 @@ function Workbench({
       );
   };
   const renderPage: NonNullable<SurfaceContext["renderPage"]> = (payload) => {
+    if (pagesFor(businessOn, [payload.page]).length === 0) {
+      return <p>This page is available in personal mode.</p>;
+    }
     switch (payload.page) {
       case "Files": {
         const folder = payload.folder;
@@ -341,6 +356,8 @@ function Workbench({
             roots={conversation.roots}
             models={conversation.models}
             onOpenThread={openTaskThread}
+            businessAvailable={business !== undefined}
+            businessMode={businessOn}
           />
         );
       case "Approvals":
@@ -385,8 +402,43 @@ function Workbench({
     show(item);
   };
 
+  const modeSwitch = business && (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={businessOn}
+      className="noctis-business-switch"
+      onClick={() => {
+        const next = !businessOn;
+        if (pagesFor(next, [active]).length === 0) {
+          arrive("Presence");
+          show("Presence", true);
+        }
+        setBusinessOn(next);
+      }}
+    >
+      Business mode <span aria-hidden="true">{businessOn ? "On" : "Off"}</span>
+    </button>
+  );
+  const logo = businessOn ? transport?.contentUrl?.("/business/logo") : undefined;
+  const businessBrand = businessOn && business && (
+    <div className="noctis-business-brand">
+      {logo && (
+        <img
+          src={logo}
+          alt=""
+          onError={(event) => {
+            event.currentTarget.hidden = true;
+          }}
+        />
+      )}
+      <span>{business.name}</span>
+    </div>
+  );
+
   return (
     <div
+      className={businessOn ? "noctis-workbench noctis-business" : "noctis-workbench"}
       style={{
         display: "flex",
         // Side by side where there is width for it, stacked where there is
@@ -408,12 +460,43 @@ function Workbench({
         // The room the pages sit in. Darkened over the image so every ground
         // stays at the floor's depth and text keeps its contrast; the image
         // only shows through as light at the edges.
-        background: `linear-gradient(180deg, rgba(5, 4, 9, 0.55), rgba(5, 4, 9, 0.78)), url(${isMobile ? BACKDROP_PORTRAIT : BACKDROP_LANDSCAPE}) center / cover no-repeat, ${depth.floor}`,
-        color: typography.color.primary,
+        backgroundImage: businessOn
+          ? "none"
+          : `linear-gradient(180deg, rgba(5, 4, 9, 0.55), rgba(5, 4, 9, 0.78)), url(${isMobile ? BACKDROP_PORTRAIT : BACKDROP_LANDSCAPE})`,
+        backgroundPosition: "center",
+        backgroundSize: "cover",
+        backgroundRepeat: "no-repeat",
+        backgroundColor: `var(--noctis-background, ${depth.floor})`,
+        color: `var(--noctis-text, ${typography.color.primary})`,
         fontFamily: typography.family,
       }}
     >
-      {!isMobile && <Rail active={active} onSelect={select} allPages={allPages} counts={counts} />}
+      {!isMobile &&
+        (business ? (
+          <div className="noctis-mode-rail">
+            {businessBrand}
+            {modeSwitch}
+            {businessOn ? (
+              <nav aria-label="Primary" className="noctis-business-nav">
+                {pagesFor(businessOn, [...railItems(allPages), "Settings"]).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-current={item === active ? "page" : undefined}
+                    onClick={() => select(item)}
+                  >
+                    {item}
+                    {item === "Approvals" && counts.Approvals > 0 ? ` (${counts.Approvals})` : ""}
+                  </button>
+                ))}
+              </nav>
+            ) : (
+              <Rail active={active} onSelect={select} allPages={allPages} counts={counts} />
+            )}
+          </div>
+        ) : (
+          <Rail active={active} onSelect={select} allPages={allPages} counts={counts} />
+        ))}
 
       {isMobile && (
         <header
@@ -424,22 +507,27 @@ function Workbench({
             flexShrink: 0,
             padding: `calc(${String(spacing.xs)}px + env(safe-area-inset-top)) ${String(spacing.sm)}px ${String(spacing.xs)}px ${String(spacing.lg)}px`,
             borderBottom: `1px solid ${material.border}`,
-            background: "rgba(5, 4, 9, 0.6)",
+            background: "var(--noctis-surface, rgba(5, 4, 9, 0.6))",
             backdropFilter: `blur(${String(material.blurPx)}px)`,
             WebkitBackdropFilter: `blur(${String(material.blurPx)}px)`,
             zIndex: elevation.rail,
           }}
         >
-          <NoctisMark size={24} />
-          <span
-            style={{
-              font: `600 ${String(typography.scale.xs)}px ${typography.family}`,
-              letterSpacing: "0.32em",
-            }}
-          >
-            NOCTIS
-          </span>
+          {businessBrand || (
+            <>
+              <NoctisMark size={24} />
+              <span
+                style={{
+                  font: `600 ${String(typography.scale.xs)}px ${typography.family}`,
+                  letterSpacing: "0.32em",
+                }}
+              >
+                NOCTIS
+              </span>
+            </>
+          )}
           <span style={{ flex: 1 }} />
+          {modeSwitch}
           <button
             type="button"
             aria-label="Settings"
@@ -452,7 +540,10 @@ function Workbench({
               placeItems: "center",
               width: 44,
               height: 44,
-              color: active === "Settings" ? identityAccent.vesper.primary : typography.color.muted,
+              color:
+                active === "Settings"
+                  ? `var(--noctis-accent, ${identityAccent.vesper.primary})`
+                  : `var(--noctis-text, ${typography.color.muted})`,
               background: "transparent",
               border: "none",
               borderRadius: corner.md,
@@ -470,6 +561,7 @@ function Workbench({
           <Presence
             onOpenTaskThread={openTaskThread}
             onOpenReminders={() => show("Reminders")}
+            businessMode={businessOn}
             renderPage={renderPage}
             identity={identity}
             transport={transport}
@@ -530,6 +622,8 @@ function Workbench({
             roots={conversation.roots}
             models={conversation.models}
             onOpenThread={openTaskThread}
+            businessAvailable={business !== undefined}
+            businessMode={businessOn}
           />
         )}
 
@@ -625,15 +719,18 @@ function Workbench({
                 width: "min(100%, 480px)",
                 border: `1px solid ${material.border}`,
                 borderRadius: `${String(corner.lg)}px ${String(corner.lg)}px 0 0`,
-                background: depth.layers[1],
-                color: typography.color.primary,
+                background: `var(--noctis-surface, ${depth.layers[1]})`,
+                color: `var(--noctis-text, ${typography.color.primary})`,
                 fontFamily: typography.family,
                 padding: spacing.md,
                 paddingBottom: `calc(${String(spacing.md)}px + env(safe-area-inset-bottom))`,
               }}
             >
               <div style={{ display: "grid", gap: spacing.xs }}>
-                {[...NAV_ITEMS.slice(4), ...(allPages ? HIDDEN_ITEMS : [])].map((item) => (
+                {pagesFor(businessOn, [
+                  ...NAV_ITEMS.slice(4),
+                  ...(allPages ? HIDDEN_ITEMS : []),
+                ]).map((item) => (
                   <button
                     key={item}
                     type="button"
@@ -644,7 +741,7 @@ function Workbench({
                     }}
                     style={moreButtonStyle}
                   >
-                    <NavIcon item={item} />
+                    {!businessOn && <NavIcon item={item} />}
                     {item}
                   </button>
                 ))}

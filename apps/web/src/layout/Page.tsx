@@ -89,7 +89,7 @@ export function Page({
             marginInline: -spacing.sm,
             padding: `${String(compact ? spacing.xs : spacing.lg)}px ${String(spacing.sm)}px ${String(compact ? spacing.xs : spacing.sm)}px`,
             marginTop: -spacing.lg,
-            background: "rgba(5, 4, 9, 0.5)",
+            background: "var(--noctis-surface, rgba(5, 4, 9, 0.5))",
             backdropFilter: `blur(${String(material.blurPx)}px)`,
             WebkitBackdropFilter: `blur(${String(material.blurPx)}px)`,
           }}
@@ -108,7 +108,7 @@ export function Page({
               <p
                 style={{
                   margin: 0,
-                  color: typography.color.muted,
+                  color: `var(--noctis-text, ${typography.color.muted})`,
                   fontSize: compact ? 12 : typography.scale.sm,
                   ...(compact
                     ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
@@ -141,15 +141,20 @@ export function Page({
 }
 
 /** A section heading inside a page, small and spaced like the mockups' labels. */
-export function SectionHeading({ children }: { children: ReactNode }): JSX.Element {
+export function SectionHeading({
+  children,
+  plain = false,
+}: {
+  children: ReactNode;
+  plain?: boolean;
+}): JSX.Element {
   return (
     <h2
       style={{
         margin: 0,
-        font: `600 ${String(typography.scale.xs)}px ${typography.family}`,
-        letterSpacing: "0.12em",
-        textTransform: "uppercase",
-        color: typography.color.muted,
+        font: `600 ${String(plain ? typography.scale.md : typography.scale.xs)}px ${typography.family}`,
+        ...(plain ? {} : { letterSpacing: "0.12em", textTransform: "uppercase" }),
+        color: `var(--noctis-text, ${typography.color.muted})`,
       }}
     >
       {children}
@@ -164,8 +169,8 @@ export const buttonStyle = {
   minHeight: 44,
   boxSizing: "border-box",
   font: `500 ${String(typography.scale.sm)}px ${typography.family}`,
-  color: typography.color.primary,
-  background: material.fillElevated,
+  color: `var(--noctis-text, ${typography.color.primary})`,
+  background: `var(--noctis-surface, ${material.fillElevated})`,
   border: `1px solid ${material.border}`,
   borderRadius: corner.md,
   padding: `0 ${String(spacing.lg)}px`,
@@ -179,7 +184,7 @@ export const fieldStyle = {
   minWidth: 0,
   font: `${String(typography.scale.base)}px ${typography.family}`,
   color: "inherit",
-  background: material.fill,
+  background: `var(--noctis-surface, ${material.fill})`,
   border: `1px solid ${material.border}`,
   borderRadius: corner.md,
   padding: `0 ${String(spacing.md)}px`,

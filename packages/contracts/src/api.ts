@@ -34,6 +34,8 @@ export const API_SEGMENTS = [
   "attachments",
   /** The Dot connector's OAuth: sign-in, approval, tokens, client registration. */
   "authorize",
+  /** Business mode: the configured business and its logo. */
+  "business",
   "commands",
   /** The owner's settings. Not `settings`: that is the Settings page's own address. */
   "configuration",

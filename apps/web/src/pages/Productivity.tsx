@@ -16,6 +16,7 @@ import { material, corner, semantic, spacing, typography, identityAccent } from 
 import { Page, buttonStyle, fieldStyle, glass, SectionHeading } from "../layout/Page.js";
 import { useArrivals, entrance, SETTLED } from "../layout/motion.js";
 import type { CoreTransport } from "../transport/CoreTransport.js";
+import { productivityCommand, productivityListPath, setBusiness } from "../core-client.js";
 import type { RuntimeRootOption } from "../conversation/useConversation.js";
 import { SnoozeChoices } from "./SnoozeChoices.js";
 import { TaskPermissions } from "./TaskPermissions.js";
@@ -27,7 +28,11 @@ import {
   compareReminders,
   reminderDueAt,
   reminderDueLabel,
+  businessMarker,
+  itemsInScope,
 } from "./productivity-view.js";
+
+export { productivityCommand } from "../core-client.js";
 
 export type ProductivityPage = "Reminders" | "To-dos" | "Notes";
 interface Props {
@@ -38,6 +43,8 @@ interface Props {
   roots?: readonly RuntimeRootOption[];
   models?: readonly ModelRef[];
   onOpenThread?: (id: string) => void;
+  businessAvailable?: boolean;
+  businessMode?: boolean;
 }
 const row = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } as const;
 const card = {
@@ -47,12 +54,15 @@ const card = {
   padding: 16,
   border: `1px solid ${material.border}`,
   borderRadius: corner.md,
-  background: material.fill,
+  background: `var(--noctis-surface, ${material.fill})`,
   minWidth: 0,
   overflowWrap: "anywhere",
 } as const;
 const titleStyle = { margin: 0, fontSize: typography.scale.md, fontWeight: 600 } as const;
-const metaStyle = { color: typography.color.muted, fontSize: typography.scale.sm } as const;
+const primaryText = `var(--noctis-text, ${typography.color.primary})`;
+const secondaryText = `var(--noctis-text, ${typography.color.muted})`;
+const accent = `var(--noctis-accent, ${identityAccent.vesper.primary})`;
+const metaStyle = { color: secondaryText, fontSize: typography.scale.sm } as const;
 const previewStyle = {
   margin: 0,
   whiteSpace: "pre-wrap",
@@ -129,9 +139,10 @@ function freshDraft(kind: string): Draft {
         : null,
   };
 }
-function useDraft(transport: CoreTransport | undefined, key: string) {
-  const [value, setValue] = useState<Draft>(() =>
-    transport ? (drafts.get(transport)?.get(key) ?? freshDraft(key)) : freshDraft(key),
+function useDraft(transport: CoreTransport | undefined, kind: string, businessMode: boolean) {
+  const key = businessMode ? `${kind}:business` : kind;
+  const [value, setValue] = useState<Draft>(
+    () => (transport && drafts.get(transport)?.get(key)) ?? freshDraft(kind),
   );
   const set = (next: Draft) => {
     if (transport) {
@@ -145,29 +156,6 @@ function useDraft(transport: CoreTransport | undefined, key: string) {
     setValue(next);
   };
   return [value, set] as const;
-}
-export async function productivityCommand(
-  transport: CoreTransport | undefined,
-  name: string,
-  payload: object,
-): Promise<void> {
-  if (!transport) throw new Error("Connect to the core to save changes.");
-  const normalized = { ...payload } as Record<string, unknown>;
-  const entity = name.split(".")[0];
-  if ("id" in normalized) {
-    normalized[`${entity}Id`] = normalized.id;
-    delete normalized.id;
-  }
-  if (name === "note.update" || name === "reminder.update" || name === "task.update")
-    delete normalized.identityId;
-  const result = await transport.request("POST", `/commands/${name}`, {
-    idempotencyKey: crypto.randomUUID(),
-    ...normalized,
-  });
-  if (result.status !== 200) {
-    const body = result.body as { message?: string; error?: string };
-    throw new Error(body.message ?? body.error ?? "The change was refused. Refresh and try again.");
-  }
 }
 function TriggerFields({
   value,
@@ -360,6 +348,15 @@ const tabStyle = (selected: boolean) =>
     : buttonStyle;
 export function Productivity(props: Props) {
   const [tab, setTab] = useState<"reminders" | "tasks">(props.task ? "tasks" : "reminders");
+  const { businessMode = false } = props;
+  const kind =
+    props.page === "Notes"
+      ? "notes"
+      : props.page === "To-dos"
+        ? "todos"
+        : businessMode
+          ? "reminders"
+          : tab;
   return (
     <Page
       title={props.page}
@@ -372,7 +369,7 @@ export function Productivity(props: Props) {
       }
       maxWidth={860}
     >
-      {props.page === "Reminders" && (
+      {props.page === "Reminders" && !businessMode && (
         <div style={row} role="tablist" aria-label="Reminder views">
           <button
             style={tabStyle(tab === "reminders")}
@@ -392,11 +389,7 @@ export function Productivity(props: Props) {
           </button>
         </div>
       )}
-      <ProductivityContent
-        key={`${props.page}:${tab}`}
-        {...props}
-        kind={props.page === "Notes" ? "notes" : props.page === "To-dos" ? "todos" : tab}
-      />
+      <ProductivityContent key={`${kind}:${businessMode}`} {...props} kind={kind} />
     </Page>
   );
 }
@@ -408,8 +401,10 @@ function ProductivityContent({
   roots = [],
   models = [],
   onOpenThread,
+  businessAvailable = false,
+  businessMode = false,
 }: Props & { kind: "notes" | "todos" | "reminders" | "tasks" }) {
-  const [draft, setDraft] = useDraft(transport, kind);
+  const [draft, setDraft] = useDraft(transport, kind, businessMode);
   const [nodes, setNodes] = useState<readonly { id: string; hostId: string }[]>([]);
   useEffect(() => {
     let cancelled = false;
@@ -485,17 +480,25 @@ function ProductivityContent({
     let cancelled = false;
     if (!transport) return;
     void transport
-      .request("GET", `/${endpoint}`)
+      .request("GET", productivityListPath(endpoint, businessMode))
       .then((response) => {
         if (cancelled) return;
         if (response.status !== 200) throw new Error("Could not load this list.");
         if (endpoint === "notes")
-          setNotes(z.object({ notes: z.array(NoteSchema) }).parse(response.body).notes);
+          setNotes(
+            itemsInScope(
+              z.object({ notes: z.array(NoteSchema) }).parse(response.body).notes,
+              businessMode,
+            ),
+          );
         else if (endpoint === "tasks")
           setTasks(z.object({ tasks: z.array(ScheduledTaskSchema) }).parse(response.body).tasks);
         else
           setReminders(
-            z.object({ reminders: z.array(ReminderSchema) }).parse(response.body).reminders,
+            itemsInScope(
+              z.object({ reminders: z.array(ReminderSchema) }).parse(response.body).reminders,
+              businessMode,
+            ),
           );
         setLoaded(true);
       })
@@ -505,22 +508,52 @@ function ProductivityContent({
     return () => {
       cancelled = true;
     };
-  }, [transport, endpoint, revision]);
-  async function command(name: string, payload: object, reset = false) {
+  }, [transport, endpoint, revision, businessMode]);
+  async function runCommand(send: () => Promise<void>, onSaved?: () => void) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await productivityCommand(transport, name, payload);
-      if (name === "reminder.complete" && "id" in payload && typeof payload.id === "string")
-        setRecentlyCompleted(payload.id);
-      if (reset) setDraft(freshDraft(kind));
+      await send();
+      onSaved?.();
       setRevision((v) => v + 1);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
+  }
+  function command(name: string, payload: object, reset = false) {
+    return runCommand(
+      () => productivityCommand(transport, name, payload, businessMode),
+      () => {
+        if (name === "reminder.complete" && "id" in payload && typeof payload.id === "string")
+          setRecentlyCompleted(payload.id);
+        if (reset) setDraft(freshDraft(kind));
+      },
+    );
+  }
+  function moveButton(entity: "reminder" | "note", record: Reminder | Note) {
+    if (!businessAvailable) return null;
+    return (
+      <button
+        type="button"
+        disabled={busy || draft.id === record.id}
+        style={buttonStyle}
+        onClick={() =>
+          void runCommand(() =>
+            setBusiness(transport, {
+              entity,
+              id: record.id,
+              expectedRevision: record.revision,
+              business: record.business !== true,
+            }),
+          )
+        }
+      >
+        {record.business === true ? "Move to personal" : "Move to business"}
+      </button>
+    );
   }
   const existing = draft.id ? { id: draft.id, expectedRevision: draft.revision } : {};
   const update = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
@@ -584,7 +617,7 @@ function ProductivityContent({
           );
       }}
     >
-      <h2 style={{ ...titleStyle, color: typography.color.muted }}>
+      <h2 style={{ ...titleStyle, color: secondaryText }}>
         {draft.id
           ? "Edit"
           : kind === "tasks"
@@ -803,7 +836,7 @@ function ProductivityContent({
         </label>
       )}
       <div aria-label={`${page} list`} style={{ display: "grid", gap: spacing.md, minWidth: 0 }}>
-        <SectionHeading>
+        <SectionHeading plain={businessMode}>
           {kind === "tasks" ? "Scheduled tasks" : kind === "reminders" ? "Agenda" : page}
         </SectionHeading>
         {kind === "notes"
@@ -814,14 +847,15 @@ function ProductivityContent({
                 animate={SETTLED}
                 style={{
                   ...card,
-                  borderLeft:
-                    draft.id === n.id ? `3px solid ${identityAccent.vesper.primary}` : card.border,
+                  borderLeft: draft.id === n.id ? `3px solid ${accent}` : card.border,
                 }}
               >
                 <h2 style={{ ...titleStyle, fontSize: typography.scale.lg }}>{n.title}</h2>
                 {draft.id !== n.id && <p style={previewStyle}>{n.body}</p>}
                 <small style={metaStyle}>
-                  {n.identityId ?? "You"} · {ownerDate(n.updatedAt)}
+                  {[businessMarker(n, businessMode), n.identityId ?? "You", ownerDate(n.updatedAt)]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </small>
                 {draft.id === n.id ? (
                   editor
@@ -833,6 +867,7 @@ function ProductivityContent({
                     >
                       Edit
                     </button>
+                    {moveButton("note", n)}
                     <button
                       disabled={busy}
                       style={buttonStyle}
@@ -964,10 +999,11 @@ function ProductivityContent({
                 const urgent =
                   dueLabel === "Overdue" || dueLabel === "Due now" || dueLabel === "Due soon";
                 const acknowledged = r.status === "done" && r.id === recentlyCompleted;
+                const marker = businessMarker(r, businessMode);
                 return (
                   <Fragment key={r.id}>
                     {r.status === "done" && agenda[index - 1]?.status !== "done" && (
-                      <SectionHeading>Done</SectionHeading>
+                      <SectionHeading plain={businessMode}>Done</SectionHeading>
                     )}
                     <motion.article
                       key={r.id}
@@ -987,7 +1023,7 @@ function ProductivityContent({
                           ? material.fillElevated
                           : quiet
                             ? "transparent"
-                            : material.fill,
+                            : card.background,
                       }}
                     >
                       {kind !== "todos" && (
@@ -1001,7 +1037,7 @@ function ProductivityContent({
                         >
                           <strong
                             style={{
-                              color: urgent ? semantic.warning : typography.color.primary,
+                              color: urgent ? semantic.warning : primaryText,
                               fontSize: typography.scale.sm,
                             }}
                           >
@@ -1050,10 +1086,7 @@ function ProductivityContent({
                             style={{
                               ...titleStyle,
                               minWidth: 0,
-                              color:
-                                quiet && !acknowledged
-                                  ? typography.color.muted
-                                  : typography.color.primary,
+                              color: quiet && !acknowledged ? secondaryText : primaryText,
                             }}
                           >
                             {r.text}
@@ -1072,6 +1105,7 @@ function ProductivityContent({
                         )}
                         {r.note && <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{r.note}</p>}
                         <small style={metaStyle}>
+                          {marker && `${marker} · `}
                           {r.status} ·{" "}
                           {r.snoozedUntilPcId
                             ? `Next time at ${nodes.find((n) => n.id === r.snoozedUntilPcId)?.hostId ?? r.snoozedUntilPcId}`
@@ -1168,6 +1202,7 @@ function ProductivityContent({
                           >
                             Edit
                           </button>
+                          {moveButton("reminder", r)}
                           <button
                             disabled={busy}
                             style={buttonStyle}
