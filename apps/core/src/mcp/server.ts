@@ -8,8 +8,9 @@ import { z } from "zod";
 import type { Kernel } from "../kernel.js";
 import { readNoteFor } from "../vault/recall.js";
 import type { VaultRoot } from "../vault/root.js";
-import { neighboursOf, searchVault } from "../vault/search.js";
+import { hasTag, neighboursOf, searchVault } from "../vault/search.js";
 import { verifyMcpToken } from "./tokens.js";
+import { vaultTagForTurn } from "./business-scope.js";
 import type { McpScope } from "./tokens.js";
 
 /**
@@ -28,6 +29,8 @@ export interface McpDeps {
   publicUrl?: string;
   /** Extra tools for the `dot` scope. */
   registerDotTools?(server: McpServer, subject: string): void;
+  /** The business's Vault tag: a business turn's Vault tools see only those notes. */
+  businessTag?: string;
 }
 
 export const MCP_PATH = "/mcp";
@@ -56,8 +59,15 @@ function entityIdFor(deps: McpDeps, path: string): string | undefined {
   )?.id;
 }
 
+function isTaggedPath(deps: McpDeps, path: string, tag: string): boolean {
+  const row = deps.kernel.db.prepare(`SELECT tags FROM vault_items WHERE path = ?`).get(path) as
+    { tags: string } | undefined;
+  return row !== undefined && hasTag(row.tags, tag);
+}
+
 /** The three read-only vault tools, shared by both scopes. Sensitive notes never come back. */
-function registerVaultTools(server: McpServer, deps: McpDeps): void {
+function registerVaultTools(server: McpServer, deps: McpDeps, onlyTag?: string): void {
+  const only = onlyTag === undefined ? {} : { onlyTag };
   server.registerTool(
     "vault_search",
     {
@@ -69,7 +79,7 @@ function registerVaultTools(server: McpServer, deps: McpDeps): void {
       },
       annotations: READ_ONLY,
     },
-    ({ query, limit }) => text(searchVault(deps.kernel.db, query, { limit: limit ?? 8 })),
+    ({ query, limit }) => text(searchVault(deps.kernel.db, query, { limit: limit ?? 8, ...only })),
   );
 
   server.registerTool(
@@ -81,7 +91,9 @@ function registerVaultTools(server: McpServer, deps: McpDeps): void {
     },
     ({ path }) => {
       const id = entityIdFor(deps, path);
-      const note = id === undefined ? undefined : readNoteFor(deps.kernel.db, deps.vaultRoot, id);
+      const allowed = onlyTag === undefined || isTaggedPath(deps, path, onlyTag);
+      const note =
+        id === undefined || !allowed ? undefined : readNoteFor(deps.kernel.db, deps.vaultRoot, id);
 
       return note === undefined ? failure("No such note.") : text(note);
     },
@@ -102,6 +114,7 @@ function registerVaultTools(server: McpServer, deps: McpDeps): void {
       text(
         neighboursOf(deps.kernel.db, path, {
           limit: limit ?? 20,
+          ...only,
           ...(deps.vaultRoot === undefined ? {} : { root: deps.vaultRoot }),
         }),
       ),
@@ -111,7 +124,12 @@ function registerVaultTools(server: McpServer, deps: McpDeps): void {
 export function createNoctisMcp(deps: McpDeps, scope: McpScope, subject = ""): McpServer {
   const server = new McpServer({ name: "noctis", version: "1.0.0" });
 
-  registerVaultTools(server, deps);
+  // Jarvis has the whole Vault; a business turn has only the business's notes.
+  registerVaultTools(
+    server,
+    deps,
+    scope === "agent" ? vaultTagForTurn(deps.kernel.db, subject, deps.businessTag) : undefined,
+  );
   if (scope === "dot") deps.registerDotTools?.(server, subject);
 
   return server;

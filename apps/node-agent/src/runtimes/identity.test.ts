@@ -15,6 +15,7 @@ import {
   isOwnerClockBlock,
   mindVaultIn,
   ownerClockBlock,
+  withoutPersonalRoots,
 } from "./identity.js";
 
 it("resolves a fresh owner clock for every turn, independent of a worker's local zone", () => {
@@ -360,5 +361,56 @@ describe("isNewVaultInboxFile", () => {
 
   it("is never true without a MindVault among the readable folders", () => {
     expect(isNewVaultInboxFile(join(vault, "inbox", "draft.md"), [])).toBe(false);
+  });
+});
+
+describe("a business turn", () => {
+  const vault = (): string => {
+    const root = mkdtempSync(join(tmpdir(), "noctis-mindvault-"));
+    mkdirSync(join(root, "agent"), { recursive: true });
+    writeFileSync(join(root, "agent", "brain.md"), "# Brain");
+    mkdirSync(join(root, "inbox"));
+    return root;
+  };
+
+  it("is told who the business is, and nothing about the owner's personal notes", () => {
+    const root = vault();
+    const card = identityCard({
+      identityId: "vesper",
+      runtime: "codex",
+      model: "gpt-6.1-sol",
+      env: {},
+      readable: [root],
+      businessCard: "You are the Bookkeeper for Example Joinery.",
+    });
+    expect(card).toContain("You are the Bookkeeper for Example Joinery.");
+    expect(card).toContain(WRITING_INSTRUCTIONS);
+    expect(card).not.toContain("You are Vesper");
+    expect(card).not.toContain("MindVault is their own Obsidian notes");
+    expect(card).not.toContain(root);
+  });
+
+  it("loses every root inside the MindVault, its inbox included", () => {
+    const root = vault();
+    const work = mkdtempSync(join(tmpdir(), "noctis-business-work-"));
+    const roots = {
+      cwd: work,
+      writable: [work, join(root, "inbox")],
+      readable: [root],
+      localOnly: false,
+    };
+    expect(withoutPersonalRoots(roots, true)).toEqual({ ...roots, writable: [work], readable: [] });
+    expect(withoutPersonalRoots(roots, false)).toBe(roots);
+  });
+
+  it("refuses to start inside the MindVault", () => {
+    const root = vault();
+    const roots = {
+      cwd: join(root, "inbox"),
+      writable: [join(root, "inbox")],
+      readable: [],
+      localOnly: false,
+    };
+    expect(() => withoutPersonalRoots(roots, true)).toThrow();
   });
 });

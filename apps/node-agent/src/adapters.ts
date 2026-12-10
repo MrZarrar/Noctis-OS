@@ -40,6 +40,7 @@ import { AdapterRefused } from "./runtimes/Runtime.js";
 import { promptWithAttachments, stageAttachments } from "./runtimes/attachments.js";
 import { childEnvironment } from "./runtimes/env.js";
 import { resolveRoots } from "./runtimes/roots.js";
+import { withoutPersonalRoots } from "./runtimes/identity.js";
 import { createHealthAdapters } from "./health/glycolens.js";
 import { createLightsAdapters } from "./lights/index.js";
 import { createScreenView } from "./screen/view.js";
@@ -322,7 +323,10 @@ const runtimeWarm: Adapter = async (payload, context) => {
 
 const runtimeTurn: Adapter = async (payload, context) => {
   const request = RuntimeTurnPayloadSchema.parse(payload);
-  const roots = await resolveRoots(context.grants, request.primaryRootGrantId);
+  const roots = withoutPersonalRoots(
+    await resolveRoots(context.grants, request.primaryRootGrantId),
+    request.businessCard !== undefined,
+  );
   const runtime = context.runtimes[request.model.providerId];
 
   if (runtime === undefined) {

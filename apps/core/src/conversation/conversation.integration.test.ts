@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,6 +26,13 @@ const NO_AUTOMATIC_SWEEP_MS = 3_600_000;
 
 const MODEL = { providerId: "codex", model: "gpt-5.6-sol" };
 const CODEX_PROBE = { providerId: "codex", available: true, authMode: "chatgpt", models: [MODEL] };
+const CLAUDE_MODEL = { providerId: "claude", model: "claude-sonnet-5-5" };
+const CLAUDE_PROBE = {
+  providerId: "claude",
+  available: true,
+  authMode: "claude_ai",
+  models: [CLAUDE_MODEL],
+};
 
 interface TestCore {
   core: RunningCore;
@@ -36,7 +43,7 @@ interface TestCore {
 const started: Array<{ core: RunningCore; directory: string }> = [];
 const openSockets: WebSocket[] = [];
 
-async function startTestCore(logs?: string[]): Promise<TestCore> {
+async function startTestCore(logs?: string[], env: Record<string, string> = {}): Promise<TestCore> {
   const directory = mkdtempSync(join(tmpdir(), "noctis-conversation-"));
   const config: CoreConfig = {
     bindAddress: "127.0.0.1",
@@ -62,6 +69,7 @@ async function startTestCore(logs?: string[]): Promise<TestCore> {
       level: logs === undefined ? "error" : "warn",
     }),
     dispatchIntervalMs: NO_AUTOMATIC_SWEEP_MS,
+    env,
   });
 
   started.push({ core, directory });
@@ -3160,6 +3168,95 @@ describe("steering a turn that is still running", () => {
     await waitFor(() => node.jobs().length === 2, "the new turn");
     expect(steers(node)).toHaveLength(0);
 
+    rmSync(directory, { recursive: true, force: true });
+  });
+});
+
+describe("a business role conversation", () => {
+  function business(): string {
+    const dir = mkdtempSync(join(tmpdir(), "noctis-business-"));
+    writeFileSync(join(dir, "logo.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+    mkdirSync(join(dir, "skills", "bookkeeper"), { recursive: true });
+    writeFileSync(
+      join(dir, "skills", "bookkeeper", "SKILL.md"),
+      "---\nname: bookkeeper\ndescription: Keeps the books.\n---\n# Bookkeeper\n\nRecord every receipt.\n",
+    );
+    writeFileSync(
+      join(dir, "business.json"),
+      JSON.stringify({
+        name: "Example Joinery",
+        vaultTag: "example-joinery",
+        brand: {
+          colors: { background: "#101820", surface: "#1b2633", text: "#f4efe6", accent: "#b08d57" },
+          logo: "logo.svg",
+        },
+        workspaceGrantId: "d",
+        roles: [
+          {
+            id: "bookkeeper",
+            name: "Bookkeeper",
+            summary: "The books",
+            runner: "jarvis",
+            model: MODEL.model,
+          },
+        ],
+      }),
+    );
+    return dir;
+  }
+
+  it("carries the role card, leaves out the personal brief and refuses an unknown role", async () => {
+    const core = await startTestCore(undefined, { NOCTIS_BUSINESS_DIR: business() });
+    const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));
+    const node = await connectFake(core, directory);
+    await setDefault(core);
+
+    const unknown = await command(core, "conversation.create_thread", {
+      idempotencyKey: "role-unknown",
+      identityId: "vesper",
+      roleId: "astronaut",
+    });
+    expect(unknown.status).toBe(404);
+
+    const thread = await command(core, "conversation.create_thread", {
+      idempotencyKey: "role-books",
+      identityId: "vesper",
+      roleId: "bookkeeper",
+    });
+    expect(thread.status).toBe(200);
+    expect(thread.body).toMatchObject({
+      roleId: "bookkeeper",
+      title: "Bookkeeper",
+      rootGrantId: "d",
+    });
+
+    expect((await send(core, "books-1", { threadId: thread.body.id })).status).toBe(200);
+    await waitFor(() => node.jobs().length === 1, "the role turn");
+    const { payload } = lastTurnJob(node);
+    expect(payload.businessCard).toContain("Example Joinery");
+    expect(payload.businessCard).toContain("Record every receipt.");
+    expect(payload.prompt).toBe("prompt books-1");
+
+    const listed = (await read(core, "/conversations?identityId=vesper&scope=business")).body
+      .conversations as Body[];
+    expect(listed.map((c) => c.id)).toEqual([thread.body.id]);
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("refuses a business conversation on Claude", async () => {
+    const core = await startTestCore(undefined, { NOCTIS_BUSINESS_DIR: business() });
+    const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));
+    await connectFake(core, directory, { providers: ["claude"], probes: [CLAUDE_PROBE] });
+    const thread = await command(core, "conversation.create_thread", {
+      idempotencyKey: "role-claude",
+      identityId: "vesper",
+      roleId: "bookkeeper",
+    });
+    const sent = await send(core, "claude-1", {
+      threadId: thread.body.id,
+      model: { providerId: "claude", model: "claude-sonnet-5-5" },
+    });
+    expect(sent.status).toBe(503);
     rmSync(directory, { recursive: true, force: true });
   });
 });

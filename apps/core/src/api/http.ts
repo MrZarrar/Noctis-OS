@@ -1556,6 +1556,7 @@ function handleRead(
               identityId.data,
               url.searchParams.get("archived") === "1",
               url.searchParams.get("q") ?? "",
+              scope === "business",
             ),
           },
         }

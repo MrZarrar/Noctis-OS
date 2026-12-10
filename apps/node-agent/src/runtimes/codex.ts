@@ -1156,6 +1156,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions): Runtime {
             env: input.env,
             readable: roots.readable,
             timeZone: payload.ownerTimeZone,
+            businessCard: payload.businessCard,
           });
           // developerInstructions adds to Codex's own prompt; baseInstructions would replace it.
           const thread = {

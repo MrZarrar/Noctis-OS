@@ -1,4 +1,7 @@
+import { businessCard, findRole } from "../business/config.js";
+import type { LoadedBusiness } from "../business/config.js";
 import type {
+  BusinessRole,
   AdoptRuntimeSessionCommand,
   CancelConversationTurnCommand,
   CreateConversationThreadCommand,
@@ -415,6 +418,8 @@ export interface ConversationServiceDeps {
   vaultRoot?: VaultRoot;
   /** Where the Vault write switch is read from. See `vault/writes.ts`. */
   vaultEnv?: Readonly<Record<string, string | undefined>>;
+  /** The owner's business: role conversations run its roles' skills. Absent: off. */
+  business?: LoadedBusiness;
 }
 
 export interface ConversationService {
@@ -573,6 +578,12 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
    * cannot run. Shared by a turn and a wake, so waking readies exactly what the
    * next message will use. Writes nothing.
    */
+  function roleOf(thread: ConversationThread): BusinessRole | undefined {
+    return thread.roleId === undefined || deps.business === undefined
+      ? undefined
+      : findRole(deps.business, thread.roleId);
+  }
+
   function routeTurn(
     tx: NoctisDatabase,
     thread: ConversationThread,
@@ -580,13 +591,26 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     now: number,
   ): Result<TurnRoute> {
     const { identityId, objectiveId } = thread;
+    const role = roleOf(thread);
+    if (thread.roleId !== undefined && role === undefined) {
+      return conflict({ kind: "not_found", entity: "business_role", id: thread.roleId });
+    }
     const model =
       identityId === "jester"
         ? (request.model ?? modelFor(tx, thread.id, identityId, "hermes"))
-        : (request.model ?? defaultModelFor(tx, identityId));
+        : (request.model ??
+          (role === undefined
+            ? defaultModelFor(tx, identityId)
+            : { providerId: "codex" as const, model: role.model }));
 
     if (model === undefined) {
       return conflict({ kind: "unavailable", entity: "model", reason: "no_default_model" });
+    }
+
+    // Business work runs on ChatGPT. Claude here is signed in to an employer's plan,
+    // and the business's customers must never pass through it.
+    if (role !== undefined && model.providerId !== "codex") {
+      return conflict({ kind: "unavailable", entity: "model", reason: "business_runs_on_chatgpt" });
     }
 
     // ADR-0030: Jester is Hermes. Its turns never run on another agent, even
@@ -682,6 +706,7 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     }
 
     const { model, objectiveActive, decision } = routed.value;
+    const businessRole = roleOf(thread);
     const { selected, reasonCodes, primaryRootGrantId } = routed.value;
     // Resolved before anything is written. An id that names no attachment
     // is a client bug, and sending the turn without the file the prompt
@@ -757,12 +782,21 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
         identityId,
         model: selected.model,
         userMessageId,
-        prompt: promptWithRecall(
-          request.text,
-          recallForPrompt(tx, request.text, deps, thread.id),
-          // Upkeep turns read untrusted text and write the brief itself: they never see it.
-          request.toolless === true ? undefined : briefForPrompt(tx, request.text, deps, thread.id),
-        ),
+        // A business turn holds nothing personal: no recalled notes, no memory brief.
+        prompt:
+          businessRole !== undefined
+            ? request.text
+            : promptWithRecall(
+                request.text,
+                recallForPrompt(tx, request.text, deps, thread.id),
+                // Upkeep turns read untrusted text and write the brief itself: they never see it.
+                request.toolless === true
+                  ? undefined
+                  : briefForPrompt(tx, request.text, deps, thread.id),
+              ),
+        ...(businessRole === undefined || deps.business === undefined
+          ? {}
+          : { businessCard: businessCard(deps.business, businessRole) }),
         primaryRootGrantId,
         ...(session === undefined ? {} : { sessionRef: session.sessionRef }),
         ...(session?.forkPending === true ? { forkSession: true } : {}),
@@ -1265,19 +1299,35 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     return runCommand<ConversationThread>(
       kernel,
       { scope: "conversation.create_thread", key: command.idempotencyKey, resultId: threadId },
-      (tx) =>
-        ok({
+      (tx) => {
+        const role =
+          command.roleId === undefined || deps.business === undefined
+            ? undefined
+            : findRole(deps.business, command.roleId);
+        if (command.roleId !== undefined && role === undefined) {
+          return conflict({ kind: "not_found", entity: "business_role", id: command.roleId });
+        }
+        const workspace = deps.business?.config.workspaceGrantId;
+        return ok({
           value: createNamedThread(
             tx,
             kernel,
             {
               identityId: command.identityId,
-              ...(command.title === undefined ? {} : { title: command.title }),
+              ...(command.title === undefined
+                ? role === undefined
+                  ? {}
+                  : { title: role.name }
+                : { title: command.title }),
+              ...(role === undefined ? {} : { roleId: role.id }),
+              // A role works in the business workspace, never the owner's other folders.
+              ...(role === undefined || workspace === undefined ? {} : { rootGrantId: workspace }),
             },
             nowIso(),
           ),
           events: [],
-        }),
+        });
+      },
     );
   }
 

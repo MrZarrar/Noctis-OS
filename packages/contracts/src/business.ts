@@ -8,14 +8,32 @@ export const BusinessBrandSchema = z.object({
   logo: z.string().trim().min(1).max(200),
 });
 
+export const BusinessRoleIdSchema = z.string().regex(/^[a-z0-9-]{2,40}$/);
+
+/** One member of the team: a skill in `skills/<id>/SKILL.md` that any model can run. */
+export const BusinessRoleSchema = z
+  .object({
+    id: BusinessRoleIdSchema,
+    name: z.string().trim().min(1).max(60),
+    summary: z.string().trim().min(1).max(300),
+    /** Where work goes when the owner hands it off: Jarvis, or a Noctis session. */
+    runner: z.enum(["jarvis", "noctis"]),
+    /** The model preselected when the role runs in Noctis. */
+    model: z.string().trim().min(1).max(120),
+  })
+  .strict();
+
 /**
  * The owner's business, from `business.json` in the folder `NOCTIS_BUSINESS_DIR` names.
- * Not strict: roles and folders are read by the parts that use them.
+ * Not strict, so a newer file still loads on an older core.
  */
 export const BusinessConfigSchema = z.object({
   name: z.string().trim().min(1).max(80),
   vaultTag: z.string().regex(/^[a-z0-9-]{2,40}$/),
   brand: BusinessBrandSchema,
+  /** The shared folder role sessions work in: outside git, never the business repo. */
+  workspaceGrantId: z.string().trim().min(1).max(128).optional(),
+  roles: z.array(BusinessRoleSchema).max(40).default([]),
 });
 
 /** What the web app is told: no paths. */
@@ -24,8 +42,10 @@ export const BusinessInfoSchema = z
     name: z.string(),
     vaultTag: z.string(),
     brand: z.object({ colors: BusinessBrandSchema.shape.colors }).strict(),
+    roles: z.array(BusinessRoleSchema).default([]),
   })
   .strict();
 
 export type BusinessConfig = z.infer<typeof BusinessConfigSchema>;
 export type BusinessInfo = z.infer<typeof BusinessInfoSchema>;
+export type BusinessRole = z.infer<typeof BusinessRoleSchema>;

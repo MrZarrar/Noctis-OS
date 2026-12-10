@@ -15,6 +15,7 @@ const anyKey: unknown = expect.any(String);
 const business: BusinessInfo = {
   name: "Example Joinery",
   vaultTag: "example-joinery",
+  roles: [],
   brand: {
     colors: { background: "#112233", surface: "#223344", text: "#eeddcc", accent: "#aabbcc" },
   },

@@ -42,6 +42,11 @@ export const ConversationThreadSchema = z
     autoContinueAt: UtcTimestampSchema.optional(),
     autoContinueWindow: z.enum(["five_hour", "weekly", "other"]).optional(),
     activeObjectiveId: UuidSchema.optional(),
+    /** A business role: the conversation is the business's, and runs that role's skill. */
+    roleId: z
+      .string()
+      .regex(/^[a-z0-9-]{2,40}$/)
+      .optional(),
     revision: RevisionSchema,
     createdAt: UtcTimestampSchema,
     updatedAt: UtcTimestampSchema,

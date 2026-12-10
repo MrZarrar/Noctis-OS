@@ -160,6 +160,11 @@ export const CreateConversationThreadCommandSchema = z
     ...CommandBase,
     identityId: ConversationalIdentityIdSchema,
     title: z.string().trim().min(1).max(200).optional(),
+    /** Opens a business conversation with this role. */
+    roleId: z
+      .string()
+      .regex(/^[a-z0-9-]{2,40}$/)
+      .optional(),
   })
   .strict();
 

@@ -318,6 +318,7 @@ export function createHermesRuntime(options: HermesRuntimeOptions): Runtime {
           env: input.env,
           readable: input.roots.readable,
           timeZone: input.payload.ownerTimeZone,
+          businessCard: input.payload.businessCard,
         });
 
     if (soul === undefined) {

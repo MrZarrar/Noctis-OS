@@ -61,6 +61,7 @@ it("GET /business returns name, tag and colours, and no paths", async () => {
     name: "Example Joinery",
     vaultTag: "example-joinery",
     brand: { colors },
+    roles: [],
   });
 
   expect((await fetch(`${base}/business/logo`)).status).toBe(401);

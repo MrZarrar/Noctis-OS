@@ -919,6 +919,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
       env: input.env,
       readable: roots.readable,
       timeZone: payload.ownerTimeZone,
+      businessCard: payload.businessCard,
     });
     const memoryServer = (lent: { url: string; token: string }) => ({
       type: "http" as const,

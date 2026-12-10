@@ -4,6 +4,8 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { ConversationalIdentityId, RuntimeTargets } from "@noctis/contracts";
 import { ModelRefSchema, PAGE_PANEL_PAGES } from "@noctis/contracts";
 import { lightsAgentsEnabled } from "../lights/config.js";
+import type { ResolvedRoots } from "./Runtime.js";
+import { AdapterRefused } from "./Runtime.js";
 
 export type IdentityRuntime = "claude" | "codex" | "hermes" | "local";
 
@@ -104,6 +106,30 @@ export function mindVaultIn(readable: readonly string[] = []): string | undefine
   return readable.find((root) => existsSync(join(root, "agent", "brain.md")));
 }
 
+/** Whether a path is the MindVault or inside it: some folder on the way up holds the Agent Brain. */
+function inMindVault(path: string): boolean {
+  for (let at = resolve(path); ; at = dirname(at)) {
+    if (existsSync(join(at, "agent", "brain.md"))) return true;
+    if (dirname(at) === at) return false;
+  }
+}
+
+/**
+ * A business turn holds nothing personal: every root in the MindVault goes, its inbox
+ * included, and a turn that would start inside it is refused.
+ */
+export function withoutPersonalRoots(roots: ResolvedRoots, business: boolean): ResolvedRoots {
+  if (!business) return roots;
+  if (inMindVault(roots.cwd)) {
+    throw new AdapterRefused("a business turn cannot run inside the MindVault");
+  }
+  return {
+    ...roots,
+    writable: roots.writable.filter((root) => !inMindVault(root)),
+    readable: roots.readable.filter((root) => !inMindVault(root)),
+  };
+}
+
 /** Whether anything, a link included, sits at this path. `existsSync` follows a dangling link to nothing. */
 function present(path: string): boolean {
   try {
@@ -191,7 +217,18 @@ export function identityCard(input: {
   readable?: readonly string[];
   now?: Date;
   timeZone?: string | undefined;
+  /** A business turn: the business and the role, from the core. Nothing personal follows. */
+  businessCard?: string | undefined;
 }): string | undefined {
+  if (input.businessCard !== undefined) {
+    return `${input.businessCard}
+${WRITING_INSTRUCTIONS}
+${ownerTimeContext(input.now, input.timeZone)}
+${ACTING_INSTRUCTIONS}
+${PRODUCTIVITY_INSTRUCTIONS}
+${EFFICIENCY_INSTRUCTIONS}
+${WORKING_INSTRUCTIONS}`;
+  }
   if (input.env.NOCTIS_IDENTITY_CARDS === "0" || input.identityId !== "vesper") {
     return undefined;
   }

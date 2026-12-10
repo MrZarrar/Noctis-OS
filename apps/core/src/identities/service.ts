@@ -30,6 +30,7 @@ export type ThreadRow = {
   auto_continue: number;
   auto_continue_at: string | null;
   auto_continue_window: string | null;
+  role_id: string | null;
   revision: number;
   created_at: string;
   updated_at: string;
@@ -38,7 +39,7 @@ export type ThreadRow = {
 export const THREAD_COLUMNS = `id, identity_id, objective_id, parent_thread_id, parent_turn_id,
                                active_objective_id, kind, title, node_id, root_grant_id,
                                provider_id, adopted_session_ref, archived_at, auto_continue,
-                               auto_continue_at, auto_continue_window, revision,
+                               auto_continue_at, auto_continue_window, role_id, revision,
                                created_at, updated_at`;
 
 export function toThread(row: ThreadRow): ConversationThread {
@@ -59,6 +60,7 @@ export function toThread(row: ThreadRow): ConversationThread {
     ...(row.auto_continue === 1 ? { autoContinue: true } : {}),
     ...(row.auto_continue_at === null ? {} : { autoContinueAt: row.auto_continue_at }),
     ...(row.auto_continue_window === null ? {} : { autoContinueWindow: row.auto_continue_window }),
+    ...(row.role_id === null ? {} : { roleId: row.role_id }),
     revision: row.revision,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

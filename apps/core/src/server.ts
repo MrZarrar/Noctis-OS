@@ -219,6 +219,7 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
   });
   const conversation = createConversationService({
     kernel,
+    ...(business === undefined ? {} : { business }),
     tasksEnabled: config.tasksEnabled === true,
     dispatcher,
     live,
@@ -439,6 +440,7 @@ export async function startCore(options: StartCoreOptions): Promise<RunningCore>
     ...(publicUrl === undefined ? {} : { publicUrl }),
     dotEnabled,
     registerDotTools: (server, subject) => registerDotTools(server, dotDeps, subject),
+    ...(business === undefined ? {} : { businessTag: business.config.vaultTag }),
   };
   const oauth = createOAuth({
     kernel,

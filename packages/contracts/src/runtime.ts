@@ -178,6 +178,11 @@ export const RuntimeTurnPayloadSchema = z
      */
     memoryToken: z.string().min(1).max(200).optional(),
     targets: RuntimeTargetsSchema.optional(),
+    /**
+     * A business turn: who the business is and the role's skill. It takes the place of the
+     * identity card, and the turn gets nothing personal: no MindVault folder, no brief.
+     */
+    businessCard: z.string().min(1).max(60_000).optional(),
     /** The core's owner clock zone; workers may run in a different zone. */
     ownerTimeZone: z
       .string()
