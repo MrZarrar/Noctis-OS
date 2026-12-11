@@ -64,6 +64,7 @@ import {
 } from "../palace/service.js";
 import type { PalaceDeps } from "../palace/service.js";
 import { VaultConflict } from "../vault/writes.js";
+import { attachFile, readAttachmentFile } from "../vault/attach.js";
 import type { DexcomService } from "../health/dexcom-service.js";
 import {
   AllowHealthCommandSchema,
@@ -163,6 +164,7 @@ import {
   RegisterSourceCommandSchema,
   ReindexVaultCommandSchema,
   RevokeDotAccessCommandSchema,
+  AttachToNoteCommandSchema,
   PromoteVaultCommandSchema,
   VaultEditCommandSchema,
   ReleaseSurfaceOverrideCommandSchema,
@@ -1029,6 +1031,34 @@ const COMMANDS: Readonly<Record<string, CommandRoute>> = {
               command,
             ),
           ),
+    () => undefined,
+  ),
+  "vault.attach": defineDepsCommand(
+    AttachToNoteCommandSchema,
+    (deps, _context, command) => {
+      if (deps.vaultRoot === undefined) return vaultNotConfigured();
+      const record = getAttachment(deps.kernel.db, command.attachmentId);
+      const bytes = readAttachmentBytes(deps.kernel.db, command.attachmentId);
+      if (record === undefined || bytes === undefined) {
+        return conflict({ kind: "not_found", entity: "attachment", id: command.attachmentId });
+      }
+      try {
+        return ok(
+          attachFile(
+            { kernel: deps.kernel, root: deps.vaultRoot, env: deps.vaultEnv ?? {} },
+            { path: command.path, filename: record.filename, bytes },
+          ),
+        );
+      } catch (error) {
+        if (!(error instanceof VaultWriteRefused || error instanceof VaultConflict)) throw error;
+        return conflict({
+          kind: "forbidden_transition",
+          machine: "vault_edit",
+          from: "none",
+          to: "applied",
+        });
+      }
+    },
     () => undefined,
   ),
   "vault.undo_edit": defineDepsCommand(
@@ -3335,6 +3365,51 @@ export async function handleRequest(
         "x-correlation-id": correlationId,
       });
       res.end(bytes);
+      return;
+    }
+
+    // A file attached to a Vault note, for the Vault page. Under `attachments/` only.
+    if (
+      req.method === "GET" &&
+      segments[0] === "vault" &&
+      segments[1] === "files" &&
+      segments.length > 2
+    ) {
+      let relative = "";
+      try {
+        relative = segments.slice(2).map(decodeURIComponent).join("/");
+      } catch {
+        // A bad escape names no file.
+      }
+      // The attachments folder is named once, inside the first segment, so a client
+      // writes `/vault/files/attachments/cv.pdf` exactly as the note's embed reads.
+      const inside = relative.startsWith("attachments/") ? relative.slice("attachments/".length) : "";
+      const file =
+        deps.vaultRoot === undefined || inside === ""
+          ? undefined
+          : readAttachmentFile(deps.vaultRoot, inside);
+
+      if (file === undefined) {
+        send(res, 404, errorBody("not_found", "No such file"), correlationId);
+        return;
+      }
+
+      const mediaType = fileMediaType(file.name);
+      const inline = /^(image|video)\/|^application\/pdf/.test(mediaType);
+
+      res.writeHead(200, {
+        "content-type": mediaType,
+        "content-length": file.bytes.length,
+        "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+        "cache-control": "private, max-age=3600",
+        "x-content-type-options": "nosniff",
+        // A browser's PDF viewer does not run under a sandbox policy; everything else stays inert.
+        ...(mediaType === "application/pdf"
+          ? {}
+          : { "content-security-policy": "sandbox; default-src 'none'" }),
+        "x-correlation-id": correlationId,
+      });
+      res.end(file.bytes);
       return;
     }
 

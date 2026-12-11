@@ -192,7 +192,7 @@ function readEditable(
 
 export function addFact(
   deps: PromoteDeps,
-  input: { path: string; fact: string; source: string; turnId?: string },
+  input: { path: string; fact: string; source: string; turnId?: string; line?: string },
 ): VaultEdit {
   const base = {
     kind: "fact" as const,
@@ -210,7 +210,7 @@ export function addFact(
   const { raw } = read;
 
   const fact = input.fact.trim();
-  const line = `- ${fact} (from ${sourceLink(input.source)})`;
+  const line = input.line ?? `- ${fact} (from ${sourceLink(input.source)})`;
   const open = raw.indexOf(FACTS_OPEN);
   const close = raw.indexOf(FACTS_CLOSE);
   let next: string;

@@ -43,6 +43,12 @@ export const ATTACHMENT_MEDIA_TYPES = [
   "image/heic",
   "image/heif",
   "application/pdf",
+  // Office documents (a CV is usually a .docx). Stored and shown to the owner,
+  // never parsed by the core.
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "application/json",
   "text/csv",
   "text/markdown",

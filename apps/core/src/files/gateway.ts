@@ -61,6 +61,7 @@ export function parseRange(
  */
 const MEDIA_TYPES: Readonly<Record<string, string>> = {
   md: "text/markdown; charset=utf-8",
+  pdf: "application/pdf",
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",

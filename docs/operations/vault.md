@@ -101,6 +101,18 @@ Two paths exist, and only two:
    A refusal is logged with its reason and the turn carries on. A turn that learned something and
    could not write it down is still a turn that did its work.
 
+### Attaching files to notes
+
+The Vault page's "Attach a file" control uploads through `POST /attachments`, then calls the
+`vault.attach` command. The core copies the file into `<vault>\attachments\` (never overwriting: a
+different file with the same name becomes `name-2.ext`) and adds `![[attachments/name.ext]]` to the
+note's `noctis:facts` block, so Obsidian shows it too. Like any promoter edit it needs
+`NOCTIS_VAULT_ALLOW_WRITES`, only works on notes under `people/`, `projects/` and `reference/`, skips
+sensitive notes, appears in the edit list and can be undone. Undo removes the embed and leaves the
+file, since deleting a synced binary is the owner's call. `GET /vault/files/attachments/<name>`
+serves a file back (owner credential, `attachments/` only). Images, PDFs and video open inline;
+everything else downloads.
+
 Grant the `inbox` root, never the Vault root. A writable grant over the whole Vault would make every
 note reachable by every turn, and the conflict check is a safety net for accidents, not a permission
 system.

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   closeSync,
+  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -153,6 +154,38 @@ export function writeNoteAtomically(context: VaultWriteContext, write: AtomicWri
   }
 
   return hashOf(write.contents);
+}
+
+/**
+ * Writes a binary file that must not exist yet (an attachment). Same switch and path rules as a
+ * note, temp file then rename so OneDrive never syncs a half-written file.
+ */
+export function writeNewFile(context: VaultWriteContext, path: string, bytes: Uint8Array): void {
+  if (!writesEnabled(context.env)) {
+    throw new VaultWriteRefused("Vault writes are disabled.");
+  }
+
+  const absolute = resolveWritePath(context.root, path);
+
+  if (existsSync(absolute)) {
+    throw new VaultConflict(path, undefined, hashOf(readFileSync(absolute)));
+  }
+
+  mkdirSync(dirname(absolute), { recursive: true });
+  const temporary = `${absolute}.noctis-${String(process.pid)}-${String(Date.now())}.tmp`;
+
+  try {
+    writeFileSync(temporary, bytes);
+    renameSync(temporary, absolute);
+  } catch (error) {
+    try {
+      unlinkSync(temporary);
+    } catch {
+      // Never created.
+    }
+
+    throw error;
+  }
 }
 
 /** The generated memory brief: the one file besides the Agent Brain the core writes under `agent/`. */

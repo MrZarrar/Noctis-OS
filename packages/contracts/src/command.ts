@@ -412,6 +412,11 @@ export const RecallVaultCommandSchema = z
 /** Give Vesper the next batch of unfiled inbox notes now, not at the nightly time. */
 export const PromoteVaultCommandSchema = z.object({ ...CommandBase }).strict();
 
+/** Attach an already-uploaded file to a note (`path` is the note's Vault path). */
+export const AttachToNoteCommandSchema = z
+  .object({ ...CommandBase, path: z.string().trim().min(1).max(300), attachmentId: UuidSchema })
+  .strict();
+
 /** Undo a promoted edit, or apply or decline a revision that waits for the owner. */
 export const VaultEditCommandSchema = z.object({ ...CommandBase, editId: UuidSchema }).strict();
 
@@ -617,6 +622,7 @@ export const COMMAND_NAMES = [
   "vault.reindex",
   "vault.recall",
   "vault.promote_now",
+  "vault.attach",
   "vault.undo_edit",
   "vault.apply_revision",
   "vault.decline_revision",
@@ -652,6 +658,7 @@ export type ReindexVaultCommand = z.infer<typeof ReindexVaultCommandSchema>;
 export type RecallVaultCommand = z.infer<typeof RecallVaultCommandSchema>;
 export type PromoteVaultCommand = z.infer<typeof PromoteVaultCommandSchema>;
 export type VaultEditCommand = z.infer<typeof VaultEditCommandSchema>;
+export type AttachToNoteCommand = z.infer<typeof AttachToNoteCommandSchema>;
 export type CommandName = z.infer<typeof CommandNameSchema>;
 
 /* -------------------------------------------------------------------------- */

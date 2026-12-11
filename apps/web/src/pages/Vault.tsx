@@ -1,3 +1,8 @@
+import {
+  ATTACHMENT_MEDIA_TYPES,
+  AttachmentRecordSchema,
+  maxAttachmentBytes,
+} from "@noctis/contracts";
 import type { VaultSphereEdge, VaultSphereNode } from "@noctis/ui";
 import { RecallSurface, VaultSphere, semantic, spacing, typography } from "@noctis/ui";
 import type { RecallEvidenceView } from "@noctis/ui";
@@ -21,6 +26,7 @@ import {
   coreChangedSinceCopy,
   coreFingerprint,
 } from "./MemoryBrief.js";
+import { VaultAttachments, attachRefusal, splitAttachments } from "./VaultAttachments.js";
 import { VaultLock } from "./VaultLock.js";
 
 /**
@@ -370,6 +376,56 @@ export function Vault({
     [transport, change],
   );
 
+  // Upload through the existing attachment route, then have the core file it into the Vault
+  // and embed it in the open note. Nothing is stored in the browser.
+  const attach = useCallback(
+    async (file: File, notePath: string) => {
+      if (transport?.upload === undefined) {
+        return;
+      }
+
+      const upload = transport.upload;
+
+      await change(async () => {
+        setNotice(undefined);
+
+        if (!(ATTACHMENT_MEDIA_TYPES as readonly string[]).includes(file.type)) {
+          throw new Error(`${file.name} is a kind of file that cannot be attached.`);
+        }
+
+        if (file.size > maxAttachmentBytes(file.type)) {
+          throw new Error(`${file.name} is larger than a file may be.`);
+        }
+
+        const uploaded = await upload(file);
+        const record = AttachmentRecordSchema.safeParse(uploaded.body);
+
+        if (uploaded.status !== 200 || !record.success) {
+          throw new Error(`${file.name} did not upload (${String(uploaded.status)}).`);
+        }
+
+        const response = await transport.request("POST", "/commands/vault.attach", {
+          idempotencyKey: nextKey(),
+          path: notePath,
+          attachmentId: record.data.id,
+        });
+        const edit = VaultEditSchema.safeParse(response.body);
+
+        if (response.status !== 200 || !edit.success) {
+          throw new Error("The core would not attach the file to that note.");
+        }
+
+        if (edit.data.status !== "applied") {
+          throw new Error(attachRefusal(edit.data.reason ?? edit.data.status));
+        }
+
+        setNotice(`${file.name} attached.`);
+        setRevision((current) => current + 1);
+      });
+    },
+    [transport, change],
+  );
+
   const search = useCallback(async () => {
     if (transport === undefined || query.trim() === "") {
       return;
@@ -521,6 +577,19 @@ export function Vault({
             key={focusedNode.id}
             name={focusedNode.name}
             state={note}
+            {...(transport?.contentUrl === undefined
+              ? {}
+              : {
+                  fileUrl: (path: string) => transport.contentUrl?.(`/vault/files/${path}`) ?? "",
+                })}
+            {...(transport?.upload === undefined || note.kind !== "note"
+              ? {}
+              : {
+                  onAttach: (file: File) => {
+                    void attach(file, note.path);
+                  },
+                  attachDisabled: changing,
+                })}
             {...(businessAvailable && transport !== undefined
               ? {
                   business: {
@@ -599,6 +668,9 @@ export function VaultNote({
   state,
   business,
   openLink,
+  fileUrl,
+  onAttach,
+  attachDisabled,
 }: {
   name: string;
   state: NoteState;
@@ -609,7 +681,14 @@ export function VaultNote({
     onChanged: (applied: boolean) => void;
   };
   openLink?: WikiLinkResolver;
+  /** Where the core serves an attached file; absent when this client cannot show one. */
+  fileUrl?: (path: string) => string;
+  /** Absent when this client cannot upload, which hides the control. */
+  onAttach?: (file: File) => void;
+  attachDisabled?: boolean;
 }): JSX.Element {
+  const attached = state.kind === "note" ? splitAttachments(state.text) : undefined;
+
   return (
     <section aria-label={`Note: ${name}`} style={{ ...glass, padding: spacing.lg, minWidth: 0 }}>
       <h2 style={{ margin: 0, fontSize: typography.scale.md }}>{name}</h2>
@@ -648,10 +727,16 @@ export function VaultNote({
           )}
           <div style={{ maxWidth: typography.measurePx, lineHeight: 1.55 }}>
             <Markdown
-              text={state.text}
+              text={attached?.text ?? state.text}
               {...(openLink === undefined ? {} : { wikiLinks: openLink })}
             />
           </div>
+          <VaultAttachments
+            files={attached?.files ?? []}
+            {...(fileUrl === undefined ? {} : { fileUrl })}
+            {...(onAttach === undefined ? {} : { onAttach })}
+            {...(attachDisabled === undefined ? {} : { disabled: attachDisabled })}
+          />
         </>
       )}
       {state.kind === "reading" && (
