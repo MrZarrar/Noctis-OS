@@ -3242,6 +3242,40 @@ describe("a business role conversation", () => {
     const listed = (await read(core, "/conversations?identityId=vesper&scope=business")).body
       .conversations as Body[];
     expect(listed.map((c) => c.id)).toEqual([thread.body.id]);
+    const activity = async () => (await read(core, "/business/activity")).body.turns;
+    expect(await activity()).toEqual([
+      {
+        roleId: "bookkeeper",
+        threadId: thread.body.id,
+        status: "queued",
+        startedAt: expect.any(String) as unknown,
+        request: "prompt books-1",
+      },
+    ]);
+    const { jobId } = lastTurnJob(node).assignment;
+    node.frame({
+      kind: "stream",
+      jobId,
+      sequence: 0,
+      item: { itemId: "m1", kind: "agent_message", status: "completed", text: "Ready" },
+    });
+    await waitFor(
+      async () => ((await activity()) as Body[])[0]?.status === "running",
+      "working at desk",
+    );
+    node.frame({
+      kind: "result",
+      jobId,
+      outcome: "succeeded",
+      evidence: {
+        model: MODEL,
+        sessionRef: "books",
+        itemCount: 1,
+        finalText: "Ready",
+        stoppedReason: "completed",
+      },
+    });
+    await waitFor(async () => ((await activity()) as Body[]).length === 0, "back to idle");
     rmSync(directory, { recursive: true, force: true });
   });
 

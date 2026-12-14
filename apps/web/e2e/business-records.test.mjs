@@ -177,21 +177,97 @@ test(
       await rail.screenshot({ path: join(shots, "business-rail.png"), animations: "disabled" });
     }
     await page.getByText("Registration pending", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Open office" }).click();
     const office = page.getByRole("region", { name: "Office floor" });
+    const marketing = office.getByRole("button", { name: "Select Example Hero", exact: true });
+    await marketing.click();
     const canvas = office.locator("canvas[data-rendered]");
     await canvas.waitFor({ timeout: 15000 });
-    await office.getByRole("button", { name: "Select marketing", exact: true }).click();
-    assert.equal(await office.getByText("Example Film").count(), 1);
+    const desk = office.getByRole("button", { name: "Desk view", pressed: true });
+    await desk.waitFor();
+    assert.equal(await page.getByText("Example Film").count(), 0);
     assert.equal(
       await office.getByRole("button", { name: "Select manager" }).locator("small, img").count(),
       0,
     );
-    await page.getByRole("article", { name: "marketing" }).getByText("Example Film").waitFor();
+    const sidebar = page.getByRole("article", { name: "marketing" });
+    await sidebar.getByText("Idle", { exact: true }).waitFor();
     await page.waitForFunction(
       () => document.querySelector("canvas[data-models]")?.dataset.models === "1",
     );
-    await office.getByRole("button", { name: "Desk view" }).click();
+    await office.locator('canvas[data-view="desk"]').waitFor();
+    await canvas.click({
+      position: await canvas.evaluate((el) => ({
+        x: el.clientWidth / 2,
+        y: el.clientHeight * 0.68,
+      })),
+    });
+    await office.locator('canvas[data-view="floor"]').waitFor();
+    // The first figure's head sits one bubble offset to the left of its indicator.
+    const manager = office.getByRole("button", { name: "manager · Idle", exact: true });
+    await manager.waitFor();
+    const point = await manager.evaluate((el) => {
+      const board = el.parentElement.querySelector("canvas").getBoundingClientRect();
+      const marker = el.getBoundingClientRect();
+      const next = el.nextElementSibling.getBoundingClientRect();
+      return {
+        x: marker.x + marker.width / 2 - board.x - (next.x - marker.x) * 0.29,
+        y: marker.y + marker.height / 2 - board.y + 5,
+      };
+    });
+    await canvas.click({ position: point });
+    await page.getByRole("article", { name: "manager" }).waitFor();
+    await desk.waitFor();
+    await office.locator('canvas[data-view="desk"]').waitFor();
+    await canvas.click({
+      position: await canvas.evaluate((el) => ({
+        x: el.clientWidth / 2,
+        y: el.clientHeight * 0.41,
+      })),
+    });
+    await office.locator('canvas[data-view="floor"]').waitFor();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await manager.click();
+    await desk.waitFor();
+    await marketing.click();
+    await sidebar.waitFor();
+    await office.locator('canvas[data-view="desk"]').waitFor();
+    assert.equal(await office.locator(".office-bubble:visible").count(), 1);
+    assert.ok(
+      (await sidebar.boundingBox()).y >=
+        (await office.boundingBox()).y + (await office.boundingBox()).height - 1,
+    );
+    assert.ok(
+      await page.locator(".business-page").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
+    const fakeActivity = (route) =>
+      route.fulfill({
+        json: {
+          turns: [
+            {
+              roleId: "marketing",
+              threadId: "0199a000-0000-7000-8000-0000000000f1",
+              status: "running",
+              startedAt: "2026-06-01T10:00:00Z",
+              request: "Prepare the campaign",
+            },
+          ],
+        },
+      });
+    await page.route("**/business/activity", fakeActivity);
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    await refresh.click();
+    await sidebar.getByRole("button", { name: "Prepare the campaign" }).waitFor();
+    await office.getByRole("button", { name: "Example Hero · Working" }).waitFor();
+    await page.unroute("**/business/activity", fakeActivity);
+    await refresh.click();
+    await sidebar.getByText("Idle", { exact: true }).waitFor();
+    await page.setViewportSize({ width: 1440, height: 820 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.keyboard.press("Escape");
+    await desk.waitFor({ state: "hidden" });
+    await marketing.click();
+    await desk.waitFor();
     await office.getByRole("button", { name: "Turn right" }).click();
     await office.getByRole("button", { name: "Floor plan" }).click();
     await page.getByRole("form", { name: "Give work to marketing" }).waitFor();

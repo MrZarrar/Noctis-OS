@@ -347,6 +347,30 @@ describe("createConversation", () => {
     expect(sends[1]?.body).not.toHaveProperty("rootGrantId");
     store.close();
   });
+  it("refreshes the office on other desks' state changes and reminders, once per transition", async () => {
+    const scripted = core();
+    const store = createConversation(scripted.transport, "vesper", undefined);
+    store.start();
+    await vi.waitFor(() => expect(store.getState().thread).toBeDefined());
+    const send = (change: OrchestrationEvent) => {
+      scripted.live().onEvent(change);
+      expect(store.getState().officeRevision).toBe(change.sequence);
+    };
+    const item = () =>
+      event("identity.turn_item.v1", "identity", OBJECTIVE_ID, {
+        turnId: TURN_ID,
+        item: { itemId: "m1", kind: "agent_message", status: "completed", text: "Progress" },
+      });
+    send(event("identity.turn_started.v1", "identity", OBJECTIVE_ID, { turnId: TURN_ID }));
+    const first = item();
+    send(first);
+    scripted.live().onEvent(item());
+    expect(store.getState().officeRevision).toBe(first.sequence);
+    send(event("identity.turn_completed.v1", "identity", OBJECTIVE_ID, { turnId: TURN_ID }));
+    send(event("reminder.done.v1", "reminder", JOB_ID, {}));
+    store.close();
+  });
+
   it("bumps panelsRevision only for the current thread or its Objective", async () => {
     const scripted = core({
       "GET /threads?identityId=vesper": {

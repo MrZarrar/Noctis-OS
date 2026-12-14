@@ -5,6 +5,23 @@ import { listReminders } from "../productivity/service.js";
 import { businessCard, type LoadedBusiness } from "./config.js";
 import { booksSummary, listJobs, listTradespeople } from "./jobs.js";
 
+// Keep active desks independent of the recent conversation limit. Never send tool input or output.
+export function officeActivity(db: NoctisDatabase) {
+  return db
+    .prepare(
+      `
+    SELECT t.role_id AS roleId, x.thread_id AS threadId, x.status,
+           x.started_at AS startedAt, substr(coalesce(c.body, ''), 1, 240) AS request
+      FROM identity_threads t JOIN identity_turns x ON x.thread_id = t.id
+      LEFT JOIN identity_message_content c ON c.message_id = x.user_message_id
+     WHERE t.role_id IS NOT NULL AND t.identity_id = 'vesper'
+       AND x.status IN ('queued', 'running')
+     ORDER BY x.started_at DESC, x.id DESC
+  `,
+    )
+    .all();
+}
+
 function roleReport(db: NoctisDatabase, role: BusinessRole, now: number) {
   const today = businessDate(new Date(now));
   const jobs = listJobs(db);

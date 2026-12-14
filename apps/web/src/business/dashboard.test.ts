@@ -7,6 +7,7 @@ import {
   loadTeam,
   roleModel,
   roleWork,
+  deskActivity,
   runInNoctis,
   storeRoleModel,
 } from "./dashboard.js";
@@ -53,6 +54,25 @@ const job = (number: number, stage: string) => ({
 const reply = (body: unknown) => ({ status: 200, body });
 
 describe("Team", () => {
+  it("shows current work for the right desk and never mistakes open tasks for running sessions", () => {
+    const turn = {
+      roleId: role.id,
+      threadId: id(8),
+      status: "running" as const,
+      startedAt: time,
+      request: "File receipts",
+    };
+    const todos = [{ id: id(2), text: "Reconcile the ledger" }];
+    expect(deskActivity(role, todos, undefined).state).toBe("Unknown");
+    expect(deskActivity(role, [], []).state).toBe("Idle");
+    expect(deskActivity(role, todos, [{ ...turn, roleId: "lawyer" }]).state).toBe("Open");
+    expect(deskActivity(role, todos, [{ ...turn, status: "queued" }]).state).toBe("Queued");
+    expect(deskActivity(role, todos, [{ ...turn, status: "queued" }, turn])).toMatchObject({
+      state: "Working",
+      current: turn,
+      count: 1,
+    });
+  });
   it("groups only open business to-dos by exact role prefix and sorts role conversations by activity", async () => {
     const request = vi.fn<CoreTransport["request"]>().mockImplementation((_method, path) => {
       if (path === "/reminders?scope=business&limit=200") {
@@ -173,7 +193,7 @@ it("loads the owner's agenda and stage counts using the London business date", a
         job(8, "lost"),
       ],
     },
-    "/reminders?scope=business": {
+    "/reminders?scope=business&limit=200": {
       reminders: [reminder(9, "Send the quote", "due"), reminder(10, "Call back", "pending")],
     },
   };

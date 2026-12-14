@@ -124,6 +124,7 @@ export interface ConversationSnapshot {
   panelsRevision: number;
   /** Last business change on the existing workbench subscription. */
   businessRevision?: number;
+  officeRevision?: number;
   /** Presence's panels belong to no thread, so they refresh on a signal of their own. */
   presencePanelsRevision: number;
   thread: ConversationThread | undefined;
@@ -535,8 +536,12 @@ export function createConversation(
     }
   }
 
+  // The first committed item changes a queued turn to running. Subsequent output
+  // should not make the office reload for every tool call.
+  const workingThreads = new Set<string>();
   function onEvent(event: OrchestrationEvent): void {
     const threadId = state.thread?.id;
+    if (event.type.startsWith("reminder.")) set({ officeRevision: event.sequence });
 
     switch (event.type) {
       case "business.record_changed.v1":
@@ -561,6 +566,10 @@ export function createConversation(
       }
       case "identity.turn_item.v1": {
         const payload = TurnItemPayloadSchema.safeParse(event.payload);
+        if (!workingThreads.has(event.streamId)) {
+          workingThreads.add(event.streamId);
+          set({ officeRevision: event.sequence });
+        }
 
         if (event.streamId === threadId && payload.success) {
           applyItem(payload.data.turnId, payload.data.item);
@@ -570,6 +579,8 @@ export function createConversation(
       }
       case "identity.turn_started.v1":
       case "identity.turn_completed.v1":
+        workingThreads.delete(event.streamId);
+        set({ officeRevision: event.sequence });
         if (event.streamId === threadId) {
           void loadTurns(event.streamId);
           void refreshThread();

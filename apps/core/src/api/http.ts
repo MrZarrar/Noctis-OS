@@ -3,6 +3,7 @@ import { extname } from "node:path";
 
 import { businessFolders, businessInfo, LOGO_TYPES, officeModels } from "../business/config.js";
 import { documentHtml, DocumentUnavailable, renderPdf } from "../business/documents.js";
+import { officeActivity } from "../business/role-report.js";
 import {
   AddBooksEntryCommandSchema,
   BooksRangeSchema,
@@ -2850,6 +2851,8 @@ function sendBusinessRecords(
   switch (resource) {
     case "office":
       return send(res, 200, officeModels(deps.business), correlationId);
+    case "activity":
+      return send(res, 200, { turns: officeActivity(db) }, correlationId);
     case "jobs":
       return send(res, 200, { jobs: listBusinessJobs(db) }, correlationId);
     case "customers":

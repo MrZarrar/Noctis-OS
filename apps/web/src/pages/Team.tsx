@@ -2,7 +2,9 @@ import { Office, employeeName } from "@noctis/ui";
 import type { BusinessRole, ModelRef } from "@noctis/contracts";
 import { useId, useRef, useState } from "react";
 import {
+  deskActivity,
   giveToJarvis,
+  loadActivity,
   loadTeam,
   loadOfficeModels,
   roleModel,
@@ -12,7 +14,7 @@ import {
   storeRoleModel,
   type RoleModel,
 } from "../business/dashboard.js";
-import { displayDate, useBusinessRecords } from "../business/records.js";
+import { displayDate, displayTime, useBusinessRecords } from "../business/records.js";
 import { BusinessPage, formText, Issue, useBusinessAction } from "../business/ui.js";
 import type { CoreTransport } from "../transport/CoreTransport.js";
 import "../business/records.css";
@@ -37,24 +39,45 @@ export function Team({
 }): JSX.Element {
   const records = useBusinessRecords(transport, loadTeam, version);
   const figures = useBusinessRecords(transport, loadOfficeModels, 0);
+  const activity = useBusinessRecords(transport, loadActivity, version);
   const [selected, setSelected] = useState(initialRole ?? roles[0]?.id);
   const data = records.data;
-  const counts = data
-    ? new Map(roles.map((r) => [r.id, roleWork(r, data).todos.length]))
-    : undefined;
+  const desks = new Map(
+    roles.map((role) => {
+      const work = data && roleWork(role, data);
+      return [
+        role.id,
+        {
+          ...deskActivity(
+            role,
+            records.error ? undefined : work?.todos,
+            activity.error ? undefined : activity.data,
+          ),
+          work,
+        },
+      ];
+    }),
+  );
+  const refresh = () => {
+    records.refresh();
+    activity.refresh();
+  };
   const choices = officeModels(models);
 
   return (
     <BusinessPage
       title="The office"
-      introduction="Select a desk for a report or an assignment. Numbers beside names count open tasks."
+      introduction="Select someone to visit their desk. Select them again to see the whole office."
       actions={
-        <button type="button" className="business-button business-quiet" onClick={records.refresh}>
+        <button type="button" className="business-button business-quiet" onClick={refresh}>
           Refresh
         </button>
       }
     >
       <Issue error={records.error} retry={records.refresh} />
+      {!records.error && activity.error && (
+        <Issue error="Desk activity is unavailable." retry={activity.refresh} />
+      )}
       {roles.length === 0 && <p className="business-muted">No team roles have been set up.</p>}
       {roles.length > 0 && !records.data && !records.error && (
         <p role="status" className="business-muted">
@@ -67,29 +90,86 @@ export function Team({
             models={figures.data}
             roles={roles}
             selected={selected}
-            counts={counts}
+            activity={desks}
+            initialZoom={initialRole === selected && !!selected}
             onSelect={setSelected}
           />
         )}
         {roles
           .filter((r) => r.id === selected)
           .map((role) => {
-            const work = records.data && roleWork(role, records.data);
+            const desk = desks.get(role.id);
+            const work = desk?.work;
+            const current = desk?.current;
+            const task = work?.todos[0];
+            const latest = work?.conversations[0];
             return (
               <article className="business-role" key={role.id} aria-label={role.name}>
                 <header>
                   <h2>
-                    {employeeName(role)} <span>{role.name}</span>
+                    {employeeName(role)} {role.character && <span>{role.name}</span>}
                   </h2>
-                  {role.character && <small>{role.character.from}</small>}
                   <p>{role.summary}</p>
                 </header>
+                <section
+                  className="office-activity"
+                  data-state={desk?.state}
+                  aria-label="Desk activity"
+                  aria-live="polite"
+                >
+                  <div>
+                    <strong>
+                      <i className="office-light" />
+                      {desk?.state === "Open" ? "Awaiting action" : desk?.state}
+                    </strong>
+                    {current && (
+                      <time dateTime={current.startedAt}>
+                        Since {displayTime(current.startedAt)}
+                      </time>
+                    )}
+                  </div>
+                  {current ? (
+                    <button
+                      type="button"
+                      className="business-text-button"
+                      onClick={() => onOpenThread(current.threadId)}
+                    >
+                      {current.request || "Open conversation"}
+                    </button>
+                  ) : desk?.state === "Open" && task ? (
+                    <button
+                      type="button"
+                      className="business-text-button"
+                      onClick={() => onOpenTodo(task.id)}
+                    >
+                      {task.text}
+                    </button>
+                  ) : desk?.state === "Idle" ? (
+                    latest ? (
+                      <button
+                        className="business-text-button"
+                        type="button"
+                        onClick={() => onOpenThread(latest.id)}
+                      >
+                        Last active {displayTime(latest.lastActiveAt)}
+                      </button>
+                    ) : (
+                      <p>Ready for an assignment.</p>
+                    )
+                  ) : (
+                    <p>
+                      {records.error || activity.error
+                        ? "Refresh to check this desk."
+                        : "Checking this desk..."}
+                    </p>
+                  )}
+                </section>
                 {transport && (
                   <RoleActions
                     role={role}
                     choices={choices}
                     transport={transport}
-                    refresh={records.refresh}
+                    refresh={refresh}
                     onOpenThread={onOpenThread}
                   />
                 )}

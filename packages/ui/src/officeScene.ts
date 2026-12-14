@@ -4,9 +4,18 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 
 import type { OfficeModels } from "@noctis/contracts";
 
-type View = { angle: number; selected: string | undefined; zoom: boolean };
+export type DeskActivity = {
+  state: "Working" | "Queued" | "Open" | "Idle" | "Unknown";
+  count: number | undefined;
+};
+type View = {
+  angle: number;
+  selected: string | undefined;
+  zoom: boolean;
+  activity: ReadonlyMap<string, DeskActivity>;
+};
 export type OfficeViewer = { setView: (v: View) => void; dispose: () => void };
-type Seat = { id: string; name: string };
+type Seat = { id: string; name: string; bubble: HTMLButtonElement | undefined };
 
 export function mountOffice(
   canvas: HTMLCanvasElement,
@@ -172,7 +181,19 @@ export function mountOffice(
     return merged;
   }
   const primitives = { orb: ball, block: round, box, tube, cone, ring: torus };
-  const people = seats.map(({ id, name }, i) => {
+  // A soft pool of light under each reading lamp, without a dynamic light per desk.
+  const glow = document.createElement("canvas");
+  glow.width = glow.height = 64;
+  const paint = glow.getContext("2d");
+  if (paint) {
+    const fade = paint.createRadialGradient(32, 32, 0, 32, 32, 32);
+    fade.addColorStop(0, "white");
+    fade.addColorStop(1, "transparent");
+    paint.fillStyle = fade;
+    paint.fillRect(0, 0, 64, 64);
+  }
+  const glowMap = new T.CanvasTexture(glow);
+  const people = seats.map(({ id, name, bubble }, i) => {
     const x =
       ((i % cols) - (Math.min(cols, seats.length - Math.floor(i / cols) * cols) - 1) / 2) * 3.62;
     const z = (Math.floor(i / cols) - (rows - 1) / 2) * 4.04 + 0.18;
@@ -228,25 +249,27 @@ export function mountOffice(
     shape(group, tube, gold, -1.109, 1.415, 0.47, 0.05, 0.489, 0.05);
     shape(group, round, "#ffdf91", -1.109, 1.573, 0.47, 0.414, 0.048, 0.242);
     shape(group, round, "#186859", -1.109, 1.67, 0.47, 0.53, 0.169, 0.33);
+    const desk = bake(group);
+    const figure = new T.Group();
     const head = new T.Group();
     const parts = Object.hasOwn(models, id) ? models[id] : undefined;
     if (parts) {
       for (const [kind, color, px, py, pz, w, h, d, rx, ry, rz] of parts) {
-        shape(group, primitives[kind], color, px, py + 2.19, pz - 0.405, w, h, d).rotation.set(
+        shape(figure, primitives[kind], color, px, py + 2.19, pz - 0.405, w, h, d).rotation.set(
           rx,
           ry,
           rz,
         );
       }
     } else {
-      shape(group, round, ink, 0, 0.72, -0.51, 0.91, 0.21, 0.82);
-      shape(group, round, navy, 0, 1.2, -0.89, 0.92, 1.15, 0.21);
-      shape(group, round, suit, 0, 1.27, -0.45, 0.86, 0.97, 0.55);
-      shape(group, round, ivory, 0, 1.57, -0.166, 0.23, 0.33, 0.046);
-      shape(group, box, gold, 0, 1.46, -0.134, 0.083, 0.32, 0.03);
+      shape(figure, round, ink, 0, 0.72, -0.51, 0.91, 0.21, 0.82);
+      shape(figure, round, navy, 0, 1.2, -0.89, 0.92, 1.15, 0.21);
+      shape(figure, round, suit, 0, 1.27, -0.45, 0.86, 0.97, 0.55);
+      shape(figure, round, ivory, 0, 1.57, -0.166, 0.23, 0.33, 0.046);
+      shape(figure, box, gold, 0, 1.46, -0.134, 0.083, 0.32, 0.03);
       for (const side of [-1, 1]) {
-        shape(group, round, suit, side * 0.47, 1.36, -0.18, 0.26, 0.34, 0.76).rotation.x = 0.4;
-        shape(group, ball, skin, side * 0.41, 1.22, 0.24, 0.28, 0.21, 0.34);
+        shape(figure, round, suit, side * 0.47, 1.36, -0.18, 0.26, 0.34, 0.76).rotation.x = 0.4;
+        shape(figure, ball, skin, side * 0.41, 1.22, 0.24, 0.28, 0.21, 0.34);
       }
 
       shape(head, round, skin, 0, 0, 0, 0.85, 0.79, 0.76);
@@ -271,10 +294,25 @@ export function mountOffice(
       shape(head, round, "#83493e", 0, -0.17, 0.39, 0.17, 0.034, 0.018);
       for (const child of [...head.children]) {
         child.position.add(new T.Vector3(0, 2.03, -0.43));
-        group.add(child);
+        figure.add(child);
       }
     }
-    const body = bake(group);
+    // Pivot above the seat so the desk and its lamp stay still as the figure leans.
+    const body = bake(figure);
+    body.geometry.translate(0, -1.2, 0.4);
+    body.position.set(0, 1.2, -0.4);
+    group.add(body);
+    const light = new T.Sprite(
+      new T.SpriteMaterial({
+        map: glowMap,
+        transparent: true,
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    light.position.set(-1.1, 1.49, 0.62);
+    light.scale.set(1.26, 0.94, 1);
+    group.add(light);
     const outline = new T.Mesh(
       new T.RingGeometry(1.31, 1.38, 64),
       new T.MeshBasicMaterial({ color: "#ffe59f", side: T.DoubleSide }),
@@ -306,10 +344,23 @@ export function mountOffice(
     tag.scale.set(2.04, 0.383, 1);
     tag.renderOrder = 3;
     group.add(tag);
-    return { id, x, z, group, body, tag, outline, custom: !!parts };
+    return {
+      id,
+      x,
+      z,
+      group,
+      desk,
+      body,
+      tag,
+      outline,
+      light,
+      bubble,
+      phase: i * 2.4,
+      custom: !!parts,
+    };
   });
   const floor = bake(room);
-  const targets = people.flatMap((p) => [p.body, p.tag]);
+  const targets = people.flatMap((p) => [p.body, p.desk, p.tag]);
   const caster = new T.Raycaster();
   function hit(e: PointerEvent | MouseEvent) {
     const rect = canvas.getBoundingClientRect();
@@ -326,7 +377,7 @@ export function mountOffice(
         (hit) =>
           hit.object.visible && hit.object.parent?.visible && hit.object.parent?.parent?.visible,
       )?.object;
-    return people.find((p) => p.body === object || p.tag === object);
+    return people.find((p) => p.group === object?.parent);
   }
   const click = (e: MouseEvent) => {
     const p = hit(e);
@@ -337,68 +388,161 @@ export function mountOffice(
   };
   canvas.addEventListener("click", click);
   canvas.addEventListener("pointermove", move);
-  let view: View = { angle: 0, zoom: false, selected: undefined };
-  // The office is a still diorama. Redraw only on selection, camera changes or resize.
-  function draw() {
-    if (!canvas.clientWidth || !canvas.clientHeight) return;
-    const ratio = canvas.clientWidth / canvas.clientHeight;
+  let view: View = { angle: 0, zoom: false, selected: undefined, activity: new Map() };
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const look = new T.Vector3(),
+    projected = new T.Vector3();
+  const pose = { x: 0, z: 0, zoom: 0, yaw: 0 };
+  let start = { ...pose },
+    departing: string | undefined,
+    since = 0,
+    frame = 0,
+    last = 0,
+    visible = true;
+  const duration = 620;
+  canvas.dataset.models = String(people.filter((p) => p.custom).length);
+
+  function schedule() {
+    if (visible && !frame) frame = requestAnimationFrame(draw);
+  }
+
+  function draw(now: number) {
+    frame = 0;
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (!visible || !w || !h) return;
     const focus = people.find((p) => p.id === view.selected);
     const close = view.zoom && focus;
-    const yaw = view.angle * (close ? 0.47 : 0.265);
+    const progress = reduced.matches ? 1 : T.MathUtils.clamp((now - since) / duration, 0, 1);
+    const moving = progress < 1;
+    if (!reduced.matches) schedule();
+    const busy = people.some((p) => view.activity.get(p.id)?.state === "Working");
+    if (!moving && canvas.dataset.view && now - last < (busy ? 40 : 95)) return;
+    last = now;
+    const mix = T.MathUtils.smootherstep(progress, 0, 1);
+    pose.x = T.MathUtils.lerp(start.x, close ? focus.x : 0, mix);
+    pose.z = T.MathUtils.lerp(start.z, close ? focus.z : 0, mix);
+    // Pull back between desks so the camera never travels through a row of figures.
+    const arc = departing ? Math.sin(Math.PI * mix) * start.zoom * 0.82 : 0;
+    pose.zoom = T.MathUtils.lerp(start.zoom, close ? 1 : 0, mix) - arc;
+    pose.yaw = T.MathUtils.lerp(start.yaw, view.angle * (close ? 0.47 : 0.265), mix);
+    const { yaw, zoom } = pose;
+    const ratio = w / h;
     const c = Math.abs(Math.cos(yaw)),
       s = Math.abs(Math.sin(yaw));
-    const tilt = close ? 0.11 : 0.83;
-    const size = close
-      ? Math.max(4.25, 4 / ratio)
-      : Math.max(
-          (width * c + depth * s + 0.95) / ratio,
-          (depth * c + width * s) * Math.sin(tilt) + 4.4,
-        );
-    const look = new T.Vector3(close ? focus.x : 0, close ? 1.74 : 1.48, close ? focus.z : 0);
+    const tilt = T.MathUtils.lerp(0.83, 0.16, zoom);
+    const wide = Math.max(
+      (width * c + depth * s + 0.95) / ratio,
+      (depth * c + width * s) * Math.sin(0.83) + 4.4,
+    );
+    const size = T.MathUtils.lerp(wide, Math.max(4.32, 4.75 / ratio), zoom);
+    look.set(pose.x, 1.48 + 0.23 * zoom, pose.z);
     camera.left = (-size * ratio) / 2;
     camera.right = -camera.left;
     camera.top = size / 2;
     camera.bottom = -camera.top;
-    camera.position
-      .copy(look)
-      .add(new T.Vector3().setFromSphericalCoords(45, Math.PI / 2 - tilt, yaw));
+    camera.position.copy(look).add(projected.setFromSphericalCoords(45, Math.PI / 2 - tilt, yaw));
     camera.lookAt(look);
     camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const others = 1 - T.MathUtils.smoothstep(zoom, 0.12, 0.58);
     for (const p of people) {
       const active = p === focus;
-      p.group.visible = !close || active;
-      p.outline.visible = active;
+      const featured = departing && mix < 0.5 ? p.id === departing : active;
+      const scale = featured ? 1 : others;
+      p.group.visible = scale > 0;
+      p.group.scale.setScalar(scale);
+      if (p.bubble) {
+        const hide = moving || !p.group.visible;
+        if (p.bubble.hidden !== hide) p.bubble.hidden = hide;
+        if (!hide) {
+          projected.set(p.x, close ? 2.78 : 2.29, p.z - 0.42).project(camera);
+          const x = Math.min(
+            w - (close ? 52 : 14),
+            ((projected.x + 1) * w) / 2 + ((close ? 1.21 : 1.06) * h) / size,
+          );
+          const y = Math.max(18, ((1 - projected.y) * h) / 2);
+          p.bubble.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-50%)`;
+        }
+      }
+      if (!p.group.visible) continue;
+      const state = view.activity.get(p.id)?.state;
+      const working = state === "Working";
+      const t = now / 1000 + p.phase;
+      const breath = Math.sin(t * 1.65);
+      if (reduced.matches) {
+        p.body.position.y = 1.2;
+        p.body.rotation.set(0, 0, 0);
+      } else {
+        p.body.position.y = 1.2 + (working ? Math.sin(t * 10) * 0.028 : breath * 0.023);
+        p.body.rotation.x = working ? 0.11 + 0.048 * Math.sin(t * 5) : 0.025 * breath;
+        p.body.rotation.y = working ? Math.sin(t * 2.4) * 0.09 : Math.sin(t * 0.74) * 0.105;
+        p.body.rotation.z =
+          state === "Queued" ? Math.sin(t * 3) * 0.055 : Math.sin(t * 0.93) * 0.022;
+      }
+      p.light.material.color.set(working ? "#7affdf" : "#ffbd65");
+      p.light.material.opacity = working
+        ? 0.68 + (reduced.matches ? 0 : breath * 0.14)
+        : active
+          ? 0.54
+          : 0.27;
+      p.outline.visible = active || working;
+      p.outline.material.color.set(working ? "#76f5ce" : "#ffe59f");
       p.tag.material.color.set(active ? "#ffce78" : "#ffffff");
-      p.tag.position.set(0, close ? 0.59 : 0.96, close ? 1.18 : 0.88);
-      p.tag.visible = !close || view.angle === 0;
+      p.tag.position.set(0, 0.96 - 0.37 * zoom, 0.88 + 0.3 * zoom);
+      p.tag.visible = zoom < 0.8 || Math.abs(yaw) < 0.25;
     }
     renderer.render(scene, camera);
     canvas.dataset.rendered = "true";
-    canvas.dataset.models = String(people.filter((p) => p.custom).length);
+    if (!moving) canvas.dataset.view = close ? "desk" : "floor";
+  }
+  function invalidate() {
+    delete canvas.dataset.view;
+    schedule();
   }
   const resize = new ResizeObserver(() => {
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
-    draw();
+    invalidate();
   });
   resize.observe(canvas);
+  const visibility = new IntersectionObserver(([entry]) => {
+    visible = !!entry?.isIntersecting;
+    if (visible) invalidate();
+  });
+  visibility.observe(canvas);
+  reduced.addEventListener("change", invalidate);
   return {
     setView: (v) => {
+      if (
+        v.angle !== view.angle ||
+        v.zoom !== view.zoom ||
+        (v.zoom && v.selected !== view.selected)
+      ) {
+        start = { ...pose };
+        departing = view.zoom && v.zoom && v.selected !== view.selected ? view.selected : undefined;
+        since = performance.now();
+      }
       view = v;
-      draw();
+      invalidate();
     },
     dispose: () => {
+      cancelAnimationFrame(frame);
+      reduced.removeEventListener("change", invalidate);
+      visibility.disconnect();
       resize.disconnect();
       canvas.removeEventListener("click", click);
       canvas.removeEventListener("pointermove", move);
       for (const p of people) {
         p.body.geometry.dispose();
-
+        p.desk.geometry.dispose();
+        p.light.material.dispose();
         p.tag.material.map?.dispose();
         p.tag.material.dispose();
         p.outline.geometry.dispose();
         p.outline.material.dispose();
       }
       for (const resource of [
+        glowMap,
         box,
         round,
         tube,

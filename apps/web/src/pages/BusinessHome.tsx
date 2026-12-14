@@ -1,7 +1,13 @@
 ﻿import { invoiceBalance, type BusinessInfo, type JobStage } from "@noctis/contracts";
 import { Office } from "@noctis/ui";
 import { useState } from "react";
-import { loadBusinessHome, loadOfficeModels } from "../business/dashboard.js";
+import {
+  deskActivity,
+  loadActivity,
+  loadBusinessHome,
+  loadOfficeModels,
+  roleTodos,
+} from "../business/dashboard.js";
 import { money, stages, useBusinessRecords } from "../business/records.js";
 import { BusinessPage, Issue } from "../business/ui.js";
 import { Subcontractors } from "../business/Subcontractors.js";
@@ -37,6 +43,7 @@ export function BusinessHome({
 }): JSX.Element {
   const records = useBusinessRecords(transport, loadBusinessHome, version);
   const figures = useBusinessRecords(transport, loadOfficeModels, 0);
+  const activity = useBusinessRecords(transport, loadActivity, version);
   const agenda = records.data;
   const [directory, showDirectory] = useState(false);
   const [filter, setFilter] = useState<JobStage | "unpaid" | "quotedWork" | "next">("next");
@@ -60,7 +67,10 @@ export function BusinessHome({
           <button
             type="button"
             className="business-button business-quiet"
-            onClick={records.refresh}
+            onClick={() => {
+              records.refresh();
+              activity.refresh();
+            }}
           >
             Refresh
           </button>
@@ -225,7 +235,23 @@ export function BusinessHome({
                 Open office
               </button>
             </div>
-            <Office models={figures.data} roles={business.roles} onSelect={onEmployee} />
+            <Office
+              models={figures.data}
+              roles={business.roles}
+              onSelect={onEmployee}
+              activity={
+                new Map(
+                  business.roles.map((role) => [
+                    role.id,
+                    deskActivity(
+                      role,
+                      agenda && !records.error ? roleTodos(role, agenda.todos) : undefined,
+                      activity.error ? undefined : activity.data,
+                    ),
+                  ]),
+                )
+              }
+            />
           </section>
         )}
       </div>

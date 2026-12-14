@@ -146,6 +146,9 @@
 .office-layout {
   grid-template-columns: minmax(0, 1.85fr) minmax(19rem, 1fr);
 }
+.business-page:has(.office-layout) {
+  container-type: inline-size;
+}
 .office-floor {
   min-width: 0;
   overflow: hidden;
@@ -160,8 +163,10 @@
 }
 .office-stage {
   position: relative;
-  background: radial-gradient(ellipse at 50% 52%, #24444c, #091321 76%);
+  background: radial-gradient(ellipse at 50% 52%, #285359, #091321 76%);
   min-height: 260px;
+  padding-bottom: 10px;
+  isolation: isolate;
 }
 .office-stage canvas {
   display: block;
@@ -169,9 +174,152 @@
   height: clamp(300px, 47cqw, 730px);
   touch-action: pan-y;
 }
-.office-camera {
+.office-floor,
+.office-activity {
+  --signal: #a7b7c6;
+}
+.business-dashboard [data-state="Idle"] {
+  --signal: #adc7ef;
+}
+.business-dashboard [data-state="Working"] {
+  --signal: #6ce9c5;
+}
+.business-dashboard [data-state="Queued"] {
+  --signal: #ffba83;
+}
+.business-dashboard [data-state="Open"] {
+  --signal: #ffd479;
+}
+.office-bubble {
   position: absolute;
-  inset: auto auto 10px 10px;
+  top: 0;
+  left: 0;
+  padding: 3px;
+  background: transparent;
+  border: 0;
+  color: var(--signal);
+  cursor: pointer;
+  font:
+    600 0.8rem/1 Inter,
+    sans-serif;
+}
+.office-bubble:not([style]) {
+  visibility: hidden;
+}
+.office-bubble > span {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  min-width: 26px;
+  height: 25px;
+  padding: 0 5px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #0a1728;
+  border: 1px solid color-mix(in srgb, var(--signal) 73%, #081221);
+  box-shadow: 0 3px 6px #07112085;
+  border-radius: 13px 13px 13px 3px;
+}
+.office-bubble > span:has(> :nth-child(2)) {
+  height: 32px;
+  padding: 0 11px;
+}
+.office-bubble:hover > span {
+  background: #21354b;
+  outline: 2px solid var(--signal);
+}
+.office-bubble[data-state="Working"] > span {
+  box-shadow: 0 0 16px #6ce9c58a;
+}
+.office-bars {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  height: 15px;
+}
+.office-bars i {
+  width: 3px;
+  height: 11px;
+  border-radius: 4px;
+  background: currentColor;
+}
+.office-bars i:nth-child(2) {
+  height: 15px;
+  animation-delay: -0.32s;
+}
+.office-bars i:nth-child(3) {
+  animation-delay: -0.62s;
+}
+@keyframes office-work {
+  to {
+    transform: scaleY(0.32);
+  }
+}
+@keyframes office-drift {
+  to {
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .office-bars i {
+    animation: office-work 0.46s ease-in-out infinite alternate;
+  }
+  .office-bubble[data-state="Idle"] > span {
+    animation: office-drift 2.8s ease-in-out infinite alternate;
+  }
+  .office-bubble:nth-child(even) > span {
+    animation-delay: -2s;
+  }
+  .office-bubble:nth-child(3n) > span {
+    animation-delay: -3.6s;
+  }
+}
+.office-light {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  vertical-align: 0.1em;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--signal) 42%, transparent);
+}
+.office-activity {
+  min-width: 0;
+  padding: 14px 16px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--signal) 10%, #0a1626), #0a1626);
+  border-left: 3px solid var(--signal);
+  border-radius: 2px 12px 12px 2px;
+  color: #eef5ff;
+}
+.office-activity > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.office-activity strong {
+  color: var(--signal);
+}
+.office-activity p,
+.office-activity time {
+  color: #c1cfe0;
+  margin: 0;
+}
+.office-activity time {
+  font-size: 0.78rem;
+}
+.office-activity .business-text-button {
+  color: inherit;
+  line-height: 1.45;
+}
+.office-camera {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
   background: #0a1322ed;
   border: 1px solid #ffffff30;
   border-radius: 20px;
@@ -193,7 +341,7 @@
 }
 .office-roster {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
   padding: 8px;
   gap: 4px;
   align-content: center;
@@ -205,12 +353,9 @@
   gap: 3px;
   border-radius: 7px;
 }
-.office-roster small,
-.business-role header small {
-  color: var(--business-muted);
-  font-size: 0.72rem;
-  line-height: 1.35;
-  font-style: italic;
+.office-floor button:focus-visible {
+  outline: 2px solid var(--noctis-accent);
+  outline-offset: -3px;
 }
 .office-roster strong {
   color: var(--noctis-text);
@@ -218,6 +363,7 @@
 }
 .office-roster span {
   font-size: 0.77rem;
+  padding-left: 14px;
 }
 .business-dashboard
   :is(.business-pipeline-summary, .office-queue, .office-filters, .office-roster, .office-camera)
@@ -303,9 +449,15 @@
   .office-stage canvas {
     height: 280px;
   }
-  .office-camera {
-    bottom: 4px;
-    left: 4px;
+  .office-bubble > span:only-child {
+    min-width: 19px;
+    height: 19px;
+    padding: 0 3px;
+    font-size: 0.68rem;
+  }
+  .office-bubble svg {
+    width: 11px;
+    height: 11px;
   }
   .office-camera button {
     padding: 0 6px;

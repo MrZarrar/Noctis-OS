@@ -638,7 +638,7 @@ function Workbench({
           <BusinessHome
             business={business}
             transport={transport}
-            version={conversation.businessRevision ?? 0}
+            version={Math.max(conversation.businessRevision ?? 0, conversation.officeRevision ?? 0)}
             onOpen={select}
             onJob={(id) => {
               select("Jobs");
@@ -661,7 +661,7 @@ function Workbench({
             models={conversation.models}
             roles={business.roles}
             transport={transport}
-            version={conversation.businessRevision ?? 0}
+            version={Math.max(conversation.businessRevision ?? 0, conversation.officeRevision ?? 0)}
             onOpenTodo={(id) => {
               setProductivityFocus({ id, task: false });
               show("To-dos");

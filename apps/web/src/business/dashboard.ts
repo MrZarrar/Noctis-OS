@@ -1,5 +1,7 @@
 import {
   ApprovalRecordSchema,
+  BusinessRoleIdSchema,
+  UtcTimestampSchema,
   OfficeModelsSchema,
   ConversationSummarySchema,
   JobSchema,
@@ -39,27 +41,69 @@ export function loadOfficeModels(transport: CoreTransport) {
   return readBusiness(transport, "/business/office", OfficeModelsSchema);
 }
 
+const ActiveTurn = z.object({
+  roleId: BusinessRoleIdSchema,
+  threadId: UuidSchema,
+  startedAt: UtcTimestampSchema,
+  status: z.enum(["queued", "running"]),
+  request: z.string(),
+});
+
+export async function loadActivity(transport: CoreTransport) {
+  return (
+    await readBusiness(transport, "/business/activity", z.object({ turns: z.array(ActiveTurn) }))
+  ).turns;
+}
+
+export function deskActivity(
+  role: BusinessRole,
+  todos: readonly { id: string; text: string }[] | undefined,
+  turns: readonly z.infer<typeof ActiveTurn>[] | undefined,
+) {
+  const sessions = turns?.filter((t) => t.roleId === role.id);
+  const current = sessions?.find((t) => t.status === "running") ?? sessions?.[0];
+  const count = todos?.length;
+  const state = current
+    ? current.status === "running"
+      ? "Working"
+      : "Queued"
+    : !turns || !todos
+      ? "Unknown"
+      : count
+        ? "Open"
+        : "Idle";
+  return { state, current, count } as const;
+}
+
+function openTasks(reminders: z.infer<typeof ReminderSchema>[]) {
+  return reminders.filter(
+    ({ business, trigger, status }) => business && trigger === null && status !== "done",
+  );
+}
+
 export async function loadTeam(transport: CoreTransport) {
   const [{ reminders }, { conversations }] = await Promise.all([
     readBusiness(transport, "/reminders?scope=business&limit=200", Reminders),
     readBusiness(transport, "/conversations?identityId=vesper&scope=business", Conversations),
   ]);
   return {
-    todos: reminders.filter(
-      ({ business, trigger, status }) => business && trigger === null && status !== "done",
-    ),
+    todos: openTasks(reminders),
     conversations: conversations.toSorted(
       (first, second) => Date.parse(second.lastActiveAt) - Date.parse(first.lastActiveAt),
     ),
   };
 }
 
-export function roleWork(role: BusinessRole, data: Awaited<ReturnType<typeof loadTeam>>) {
+export function roleTodos(role: BusinessRole, todos: z.infer<typeof ReminderSchema>[]) {
   const prefix = `${role.name}: `;
+  return todos
+    .filter(({ text }) => text.startsWith(prefix))
+    .map(({ id, text }) => ({ id, text: text.slice(prefix.length) }));
+}
+
+export function roleWork(role: BusinessRole, data: Awaited<ReturnType<typeof loadTeam>>) {
   return {
-    todos: data.todos
-      .filter(({ text }) => text.startsWith(prefix))
-      .map(({ id, text }) => ({ id, text: text.slice(prefix.length) })),
+    todos: roleTodos(role, data.todos),
     conversations: data.conversations.filter(({ roleId }) => roleId === role.id).slice(0, 5),
   };
 }
@@ -161,7 +205,7 @@ export async function loadBusinessHome(transport: CoreTransport, now = new Date(
   const [{ approvals }, { jobs }, { reminders }] = await Promise.all([
     readBusiness(transport, "/approvals", Approvals),
     readBusiness(transport, "/business/jobs", Jobs),
-    readBusiness(transport, "/reminders?scope=business", Reminders),
+    readBusiness(transport, "/reminders?scope=business&limit=200", Reminders),
   ]);
   const today = businessDate(now);
   const pipeline: Record<JobStage, number> = {
@@ -191,6 +235,7 @@ export async function loadBusinessHome(transport: CoreTransport, now = new Date(
         : [],
     ),
     reminders: reminders.filter(({ business, status }) => business && status === "due"),
+    todos: openTasks(reminders),
     pipeline,
   };
 }
