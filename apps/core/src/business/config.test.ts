@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { employeeName } from "@noctis/contracts";
 
-import { BusinessConfigRefused, businessCard, loadBusiness } from "./config.js";
+import { BusinessConfigRefused, businessCard, loadBusiness, resolveEmployee } from "./config.js";
 
 const valid = {
   name: "Example Joinery",
@@ -47,16 +47,48 @@ describe("loadBusiness", () => {
   });
 
   it("names a role after its character, and plainly when it has none", () => {
-    const role = { id: "estimator", name: "Estimator", summary: "Quotes", runner: "jarvis", model: "m" };
-    write({ ...valid, roles: [{ ...role, character: { name: "Sherlock Holmes", from: "Sherlock" } }, { ...role, id: "plain" }] });
+    const role = {
+      id: "estimator",
+      name: "Estimator",
+      summary: "Quotes",
+      runner: "jarvis",
+      model: "m",
+    };
+    write({
+      ...valid,
+      roles: [
+        { ...role, character: { name: "Sherlock Holmes", from: "Sherlock" } },
+        { ...role, id: "plain" },
+      ],
+    });
     const business = loadBusiness({ NOCTIS_BUSINESS_DIR: dir })!;
     const [cast, plain] = business.config.roles;
     expect(employeeName(cast!)).toBe("Sherlock Holmes");
-    expect(businessCard(business, cast!)).toMatch(/^You are Sherlock Holmes \(from Sherlock\), the Estimator for Example Joinery/);
+    expect(businessCard(business, cast!)).toMatch(
+      /^You are Sherlock Holmes \(from Sherlock\), the Estimator for Example Joinery/,
+    );
     expect(businessCard(business, cast!)).toContain("never in anything a customer");
     expect(businessCard(business, cast!)).toContain("in the business's own voice");
     expect(employeeName(plain!)).toBe("Estimator");
     expect(businessCard(business, plain!)).toMatch(/^You are the Estimator for Example Joinery/);
+  });
+
+  it("resolves unique names and refuses ambiguous first names", () => {
+    const role = { summary: "Plans", runner: "jarvis", model: "m" };
+    write({
+      ...valid,
+      roles: ["Sam Red", "Sam Blue", "The Planner"].map((name, index) => ({
+        ...role,
+        id: "role-" + index,
+        name: "Role " + index,
+        character: { name, from: "Example Film" },
+      })),
+    });
+    const business = loadBusiness({ NOCTIS_BUSINESS_DIR: dir })!;
+    expect(resolveEmployee(business, "Sam")).toBeUndefined();
+    expect(resolveEmployee(business, "the")).toBeUndefined();
+    expect(resolveEmployee(business, "planner")?.id).toBe("role-2");
+    expect(resolveEmployee(business, "sam blue")?.id).toBe("role-1");
   });
 
   it("refuses an absolute logo path", () => {

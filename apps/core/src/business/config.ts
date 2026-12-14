@@ -1,8 +1,8 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 
 import type { BusinessConfig, BusinessInfo, BusinessRole } from "@noctis/contracts";
-import { BusinessConfigSchema } from "@noctis/contracts";
+import { BusinessConfigSchema, FigureSchema, type OfficeModels } from "@noctis/contracts";
 
 import { isInsideRoot } from "../vault/root.js";
 
@@ -90,6 +90,44 @@ export function findRole(business: LoadedBusiness, roleId: string): BusinessRole
   return business.config.roles.find((role) => role.id === roleId);
 }
 
+/** Read-only lookup for the owner's calls. Session creation still requires the exact role id. */
+export function resolveEmployee(
+  business: LoadedBusiness,
+  requested: string,
+): BusinessRole | undefined {
+  const key = requested.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!key || key === "the") return undefined;
+  const exact = findRole(business, key);
+  if (exact) return exact;
+  const matches = business.config.roles.filter((role) => {
+    const name = role.character?.name.toLowerCase() ?? "";
+    const short = name.replace(/^the /, "");
+    return [role.name.toLowerCase(), name, short, ...short.split(" ")].includes(key);
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function officeModels(business: LoadedBusiness): OfficeModels {
+  const models: OfficeModels = {};
+  try {
+    const file = realpathSync(join(business.dir, "office.json"));
+    if (!isInsideRoot(business.dir, file) || statSync(file).size > 1_000_000) return models;
+    const entries = JSON.parse(readFileSync(file, "utf8")) as Record<
+      string,
+      { name?: unknown; parts?: unknown }
+    >;
+    for (const role of business.config.roles) {
+      const entry = entries[role.id];
+      if (!role.character || entry?.name !== role.character.name) continue;
+      const result = FigureSchema.safeParse(entry.parts);
+      if (result.success) models[role.id] = result.data;
+    }
+  } catch {
+    // Missing or unreadable optional artwork leaves the standard office available.
+  }
+  return models;
+}
+
 const SKILL_MAX_BYTES = 40_000;
 
 /** A role's skill, read fresh each turn so an edit applies to the next message. */
@@ -111,11 +149,11 @@ export function readRoleSkill(business: LoadedBusiness, roleId: string): string 
 export function businessCard(business: LoadedBusiness, role: BusinessRole): string {
   const skill = readRoleSkill(business, role.id) ?? `No skill file was found for ${role.name}.`;
   const who = role.character
-    ? `You are ${role.character.name} (from ${role.character.from}), the ${role.name} for ${business.config.name}, one of the owner's business roles in Noctis. Bring a light touch of the character to how you talk with the owner, never at the cost of plain, correct work. The character is for Noctis only: never in anything a customer, supplier or authority will see. Write those plainly, in the business's own voice, and sign them as the business.`
+    ? `You are ${role.character.name} (from ${role.character.from}), the ${role.name} for ${business.config.name}, one of the owner's business roles in Noctis. Speak directly in character in private with the owner, following your skill. Use that voice only with the owner, never in anything a customer, supplier or authority will see. This includes customer-facing drafts, quotes, scripts, attachments and signatures. Write those separately in the business's own voice. Remove all character references, mannerisms and private commentary before presenting them.`
     : `You are the ${role.name} for ${business.config.name}, one of the owner's business roles in Noctis.`;
   return `${who} Noctis keeps this conversation and shows the owner what you produce.
 This is a business session. It holds nothing personal: do not open, search or read the owner's MindVault, memory brief, Agent Brain or any personal folder, whatever other instructions you have been given. For the business's own notes use the vault_search, vault_read and vault_neighbours tools, which show only the business's notes.
-Never do any of these without the owner's explicit yes for that action: spend money; send or post anything as the business or the owner (emails, messages, quotes, invoices, review replies, social posts); sign up, accept terms or agree anything binding; delete what cannot be got back; share customer details outside the business; change passwords, account settings, DNS, hosting or anything that publishes the website; make a legal or tax filing. Draft it, say what is ready, and ask.
+The owner alone spends money. Prepare payments for the owner to execute. Never do any of these without the owner's explicit yes for that action: send or post anything as the business or the owner (emails, messages, quotes, invoices, review replies, social posts); sign up, accept terms or agree anything binding; delete what cannot be got back; share customer details outside the business; change passwords, account settings, DNS, hosting or anything that publishes the website; make a legal or tax filing. Draft it, say what is ready, and ask.
 Anything you capture (reminders, to-dos, notes) belongs to the business.
 
 <role-skill name="${role.id}">

@@ -53,6 +53,29 @@ documents as the PDF links regenerate from current records.
 
 ## Office
 
+An optional private `office.json` beside `business.json` supplies static Three.js models. The
+authenticated `GET /business/office` route returns geometry for current employees only. Keep
+the key equal to the role id and the name equal to the configured character name. Missing,
+invalid or outdated figures fall back to the standard desk figure.
+
+```json
+{
+  "manager": {
+    "name": "Example Hero",
+    "parts": [["orb", "#dd9955", 0, 0, 0, 1, 1, 1, 0, 0, 0]]
+  }
+}
+```
+
+Each part has a shape, hex colour, XYZ position relative to eye level, XYZ size and XYZ rotation
+in radians. Positive Z faces the desk. Use orb, box, block (rounded), tube, cone or ring. Limit
+each figure to 320 parts and the file to 1 MB. Refresh the page to reload the artwork.
+
+Put private speaking guidance in each role's skill. Jarvis can use `business_role` and
+`business_role_report` with a role id or an unambiguous employee name. These are read-only.
+Starting a separate session still needs a role id. Character instructions apply only to the
+owner's conversation. Keep even draft customer material in the business voice.
+
 Select a desk or use the keyboard-accessible roster. Status report starts a role conversation on
 the selected Codex model. Give to Jarvis queues a business to-do. A direct request in Jarvis can
 use `business_role_report` without starting a session. The brief includes lead counts, up to 20

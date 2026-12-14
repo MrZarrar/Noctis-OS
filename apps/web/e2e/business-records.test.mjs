@@ -40,6 +40,12 @@ test(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20" fill="#b08d57"/></svg>',
     );
     writeFileSync(
+      join(directory, "office.json"),
+      JSON.stringify({
+        marketing: { name: "Example Hero", parts: [["orb", "#abcdef", 0, 1, 0, 1, 1, 1, 0, 0, 0]] },
+      }),
+    );
+    writeFileSync(
       join(directory, "business.json"),
       JSON.stringify({
         name: "Example Joinery",
@@ -60,6 +66,8 @@ test(
         ].map((id) => ({
           id,
           name: id,
+          character:
+            id === "marketing" ? { name: "Example Hero", from: "Example Film" } : undefined,
           summary: "Handle " + id,
           runner: "noctis",
           model: "gpt-6.1-sol",
@@ -174,6 +182,15 @@ test(
     const canvas = office.locator("canvas[data-rendered]");
     await canvas.waitFor({ timeout: 15000 });
     await office.getByRole("button", { name: "Select marketing", exact: true }).click();
+    assert.equal(await office.getByText("Example Film").count(), 1);
+    assert.equal(
+      await office.getByRole("button", { name: "Select manager" }).locator("small, img").count(),
+      0,
+    );
+    await page.getByRole("article", { name: "marketing" }).getByText("Example Film").waitFor();
+    await page.waitForFunction(
+      () => document.querySelector("canvas[data-models]")?.dataset.models === "1",
+    );
     await office.getByRole("button", { name: "Desk view" }).click();
     await office.getByRole("button", { name: "Turn right" }).click();
     await office.getByRole("button", { name: "Floor plan" }).click();

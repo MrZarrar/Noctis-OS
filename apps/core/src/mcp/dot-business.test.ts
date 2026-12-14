@@ -208,6 +208,20 @@ it("hands Jarvis a role's skill to run on his own quota", async () => {
   expect((await call(dot, "business_role", { roleId: "astronaut" })).isError).toBe(true);
 });
 
+it("puts a named employee on the line without launching a session", async () => {
+  const t = await setup();
+  const dot = await t.connect("dot");
+  const card = text(await call(dot, "business_role", { roleId: " example HERO " }));
+  expect(card).toContain("Example Hero");
+  expect(card).toContain("customer-facing drafts");
+  expect(card).toContain("owner alone spends money");
+  expect(text(await call(dot, "business_role_report", { roleId: "Example" }))).toContain(
+    "Example Hero",
+  );
+  expect((await call(dot, "business_role", { roleId: "Ex" })).isError).toBe(true);
+  expect(t.calls).toEqual([]);
+});
+
 it("captures to-dos and notes into the business", async () => {
   const t = await setup();
   const dot = await t.connect("dot");

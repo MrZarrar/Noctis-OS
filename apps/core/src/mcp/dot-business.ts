@@ -19,7 +19,7 @@ import { z } from "zod";
 
 import type { LoadedBusiness } from "../business/config.js";
 import { roleBrief } from "../business/role-report.js";
-import { businessCard, businessInfo, findRole } from "../business/config.js";
+import { businessCard, businessInfo, findRole, resolveEmployee } from "../business/config.js";
 import {
   addBooksEntry,
   booksSummary,
@@ -309,12 +309,12 @@ export function registerDotBusiness(
     "business_role_report",
     {
       description:
-        "When asked for a status report as an employee, use the role id from business_status (marketer means marketing). Respond as that role from its brief and current business records. No session or assignment is created.",
-      inputSchema: { dot: dotTransportMetadata, roleId: z.string().min(1).max(40) },
+        "When asked for a status report as an employee, use their name or the role id from business_status (marketer means marketing). Respond as that role from its brief and current business records. No session or assignment is created.",
+      inputSchema: { dot: dotTransportMetadata, roleId: z.string().min(1).max(60) },
       annotations: READ,
     },
     ({ roleId }) => {
-      const role = findRole(business, roleId);
+      const role = resolveEmployee(business, roleId);
       return role
         ? text(roleBrief(db, business, role, kernel.clock.now()))
         : failure("Unknown role. Check business_status.");
@@ -323,12 +323,12 @@ export function registerDotBusiness(
   server.registerTool(
     "business_role",
     {
-      description: `The full brief and skill for one of ${name}'s roles (ids from business_status). Read it, then do the work yourself with these tools, following its rules: anything that spends, sends, posts or signs waits for the owner's explicit yes.`,
-      inputSchema: { dot: dotTransportMetadata, roleId: z.string().min(1).max(40) },
+      description: `When the owner asks to speak to someone or put them on the line, pass their name or role id here. Take their part yourself in this private conversation until switched or dismissed. No new session. Follow the role skill. Keep all outward drafts in the business voice. Only the owner spends money.`,
+      inputSchema: { dot: dotTransportMetadata, roleId: z.string().min(1).max(60) },
       annotations: READ,
     },
     ({ roleId }) => {
-      const role = findRole(business, roleId);
+      const role = resolveEmployee(business, roleId);
       return role === undefined
         ? failure("No such role. Role ids are in business_status.")
         : text(businessCard(business, role));

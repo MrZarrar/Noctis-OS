@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import {
   giveToJarvis,
   loadTeam,
+  loadOfficeModels,
   roleModel,
   officeModels,
   roleWork,
@@ -35,6 +36,7 @@ export function Team({
   onOpenTodo: (id: string) => void;
 }): JSX.Element {
   const records = useBusinessRecords(transport, loadTeam, version);
+  const figures = useBusinessRecords(transport, loadOfficeModels, 0);
   const [selected, setSelected] = useState(initialRole ?? roles[0]?.id);
   const data = records.data;
   const counts = data
@@ -61,7 +63,13 @@ export function Team({
       )}
       <div className="business-dashboard office-layout">
         {roles.length > 0 && (
-          <Office roles={roles} selected={selected} counts={counts} onSelect={setSelected} />
+          <Office
+            models={figures.data}
+            roles={roles}
+            selected={selected}
+            counts={counts}
+            onSelect={setSelected}
+          />
         )}
         {roles
           .filter((r) => r.id === selected)
@@ -73,6 +81,7 @@ export function Team({
                   <h2>
                     {employeeName(role)} <span>{role.name}</span>
                   </h2>
+                  {role.character && <small>{role.character.from}</small>}
                   <p>{role.summary}</p>
                 </header>
                 {transport && (

@@ -1,7 +1,7 @@
 ﻿import { invoiceBalance, type BusinessInfo, type JobStage } from "@noctis/contracts";
 import { Office } from "@noctis/ui";
 import { useState } from "react";
-import { loadBusinessHome } from "../business/dashboard.js";
+import { loadBusinessHome, loadOfficeModels } from "../business/dashboard.js";
 import { money, stages, useBusinessRecords } from "../business/records.js";
 import { BusinessPage, Issue } from "../business/ui.js";
 import { Subcontractors } from "../business/Subcontractors.js";
@@ -36,6 +36,7 @@ export function BusinessHome({
   onJob: (id: string) => void;
 }): JSX.Element {
   const records = useBusinessRecords(transport, loadBusinessHome, version);
+  const figures = useBusinessRecords(transport, loadOfficeModels, 0);
   const agenda = records.data;
   const [directory, showDirectory] = useState(false);
   const [filter, setFilter] = useState<JobStage | "unpaid" | "quotedWork" | "next">("next");
@@ -224,7 +225,7 @@ export function BusinessHome({
                 Open office
               </button>
             </div>
-            <Office roles={business.roles} onSelect={onEmployee} />
+            <Office models={figures.data} roles={business.roles} onSelect={onEmployee} />
           </section>
         )}
       </div>

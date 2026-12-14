@@ -78,6 +78,42 @@ it("GET /business returns name, tag and colours, and no paths", async () => {
   expect(logo.headers.get("content-type")).toBe("image/svg+xml");
 });
 
+it("serves only validated models for the current cast to the owner", async () => {
+  directory = mkdtempSync(join(tmpdir(), "noctis-business-api-"));
+  writeFileSync(join(directory, "logo.svg"), "<svg/>");
+  const parts = [["orb", "#abcdef", 0, 1, 0, 1, 1, 1, 0, 0, 0]];
+  const figure = { name: "Example Hero", parts };
+  writeFileSync(
+    join(directory, "office.json"),
+    JSON.stringify({
+      manager: figure,
+      unknown: figure,
+      support: { ...figure, name: "Former Hero" },
+      sales: { ...figure, parts: [["script", "url"]] },
+    }),
+  );
+  writeFileSync(
+    join(directory, "business.json"),
+    JSON.stringify({
+      name: "Example Joinery",
+      vaultTag: "example-joinery",
+      brand: { colors, logo: "logo.svg" },
+      roles: ["manager", "support", "sales"].map((id) => ({
+        id,
+        name: id,
+        summary: "Plans",
+        model: "m",
+        runner: "jarvis",
+        character: { name: "Example Hero", from: "Example Film" },
+      })),
+    }),
+  );
+  const base = await start({ NOCTIS_BUSINESS_DIR: directory });
+  const url = base + "/business/office";
+  expect((await fetch(url)).status).toBe(401);
+  expect(await (await fetch(url, { headers: owner })).json()).toEqual({ manager: parts });
+});
+
 it("takes an enquiry through payment and exports the resulting ledger", async () => {
   directory = mkdtempSync(join(tmpdir(), "noctis-business-api-"));
   writeFileSync(join(directory, "logo.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");

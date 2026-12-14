@@ -1,14 +1,37 @@
 import { z } from "zod";
 
+export const BusinessRoleIdSchema = z.string().regex(/^[a-z0-9-]{2,40}$/);
 const Colour = z.string().regex(/^#[0-9a-f]{6}$/i);
+
+// Fixed, bounded geometry only. Positions and dimensions are in desk units, angles in radians.
+const Axis = z.number().min(-5).max(5);
+const Size = z.number().positive().max(4);
+export const FigureSchema = z
+  .array(
+    z.tuple([
+      z.enum(["orb", "box", "block", "tube", "cone", "ring"]),
+      Colour,
+      Axis,
+      Axis,
+      Axis,
+      Size,
+      Size,
+      Size,
+      Axis,
+      Axis,
+      Axis,
+    ]),
+  )
+  .min(1)
+  .max(320);
+export const OfficeModelsSchema = z.record(BusinessRoleIdSchema, FigureSchema);
+export type OfficeModels = z.infer<typeof OfficeModelsSchema>;
 
 export const BusinessBrandSchema = z.object({
   colors: z.object({ background: Colour, surface: Colour, text: Colour, accent: Colour }).strict(),
   /** A file inside the business folder: svg, png or webp. */
   logo: z.string().trim().min(1).max(200),
 });
-
-export const BusinessRoleIdSchema = z.string().regex(/^[a-z0-9-]{2,40}$/);
 
 /** One member of the team: a skill in `skills/<id>/SKILL.md` that any model can run. */
 export const BusinessRoleSchema = z

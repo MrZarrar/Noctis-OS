@@ -1,5 +1,6 @@
 import {
   ApprovalRecordSchema,
+  OfficeModelsSchema,
   ConversationSummarySchema,
   JobSchema,
   ReminderSchema,
@@ -33,6 +34,10 @@ const Approvals = z.object({
     }).strip(),
   ),
 });
+
+export function loadOfficeModels(transport: CoreTransport) {
+  return readBusiness(transport, "/business/office", OfficeModelsSchema);
+}
 
 export async function loadTeam(transport: CoreTransport) {
   const [{ reminders }, { conversations }] = await Promise.all([

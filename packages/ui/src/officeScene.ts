@@ -2,6 +2,8 @@
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
+import type { OfficeModels } from "@noctis/contracts";
+
 type View = { angle: number; selected: string | undefined; zoom: boolean };
 export type OfficeViewer = { setView: (v: View) => void; dispose: () => void };
 type Seat = { id: string; name: string };
@@ -10,21 +12,24 @@ export function mountOffice(
   canvas: HTMLCanvasElement,
   seats: Seat[],
   select: (id: string) => void,
+  models: OfficeModels = {},
 ): OfficeViewer {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-8, 8, 5, -5, 0.1, 120);
-  const sky = new T.HemisphereLight(0xfff4e3, 0xadc7ee, 1.85);
-  const sun = new T.DirectionalLight(0xffead1, 2.1);
+  const sky = new T.HemisphereLight(0xfff3df, 0x92acde, 1.46);
+  const sun = new T.DirectionalLight(0xffe8cb, 1.92);
   sun.position.set(-6, 12, 7);
-  const rim = new T.DirectionalLight(0x9acafa, 1.3);
+  const rim = new T.DirectionalLight(0x75cbff, 2.15);
   rim.position.set(6, 7, -8);
   scene.add(sky, sun, rim);
   const box = new T.BoxGeometry(),
     round = new RoundedBoxGeometry(1, 1, 1, 2, 0.14),
-    ball = new T.SphereGeometry(0.5, 14, 10),
-    tube = new T.CylinderGeometry(0.5, 0.5, 1, 16);
+    ball = new T.SphereGeometry(0.5, 20, 14),
+    tube = new T.CylinderGeometry(0.5, 0.5, 1, 24),
+    cone = new T.ConeGeometry(0.5, 1, 24),
+    torus = new T.TorusGeometry(0.46, 0.04, 8, 36);
   const materials = new Map<string, T.MeshStandardMaterial>();
   function shape(
     parent: T.Object3D,
@@ -48,77 +53,100 @@ export function mountOffice(
     parent.add(mesh);
     return mesh;
   }
-  const navy = "#203650",
-    ink = "#132334",
-    gold = "#d6aa62",
-    wood = "#b97e53",
+  const navy = "#1c3643",
+    ink = "#101827",
+    gold = "#deb474",
+    wood = "#60383a",
     ivory = "#fff2d9",
     glass = "#85bacb";
-  const cols = Math.min(5, Math.ceil(Math.sqrt(seats.length * 1.25)));
+  const cols = Math.min(5, Math.max(1, Math.ceil(Math.sqrt(seats.length * 1.25))));
   const rows = Math.ceil(seats.length / cols),
-    width = cols * 3.35 + 1.6,
-    depth = rows * 3.2 + 1;
+    width = cols * 3.62 + 1.36,
+    depth = rows * 4.04 + 1;
   const room = new T.Group();
   scene.add(room);
-  shape(room, round, ink, 0, -0.27, 0, width + 0.28, 0.46, depth + 0.28);
-  shape(room, box, gold, 0, -0.08, 0, width + 0.08, 0.055, depth + 0.08);
-  for (let i = 0; i < rows * 8 + 2; i++)
+  const back = -depth / 2;
+  // Three stepped courses of lacquer and brass under a dark tiled floor.
+  shape(room, round, ink, 0, -0.32, 0, width + 0.38, 0.52, depth + 0.38);
+  shape(room, box, gold, 0, -0.104, 0, width + 0.16, 0.07, depth + 0.16);
+  shape(room, box, "#162433", 0, -0.034, 0, width, 0.08, depth);
+  for (let i = 0; i < cols * 4; i++)
+    for (let j = 0; j < rows * 3; j++) {
+      const a = width / (cols * 4),
+        b = depth / (rows * 3);
+      shape(
+        room,
+        box,
+        (i + j) % 2 ? "#1d3240" : "#223948",
+        (i + 0.5) * a - width / 2,
+        0.009,
+        (j + 0.5) * b + back,
+        a - 0.015,
+        0.015,
+        b - 0.015,
+      );
+    }
+  for (const sign of [-1, 1]) {
+    for (const gap of [0.16, 0.26]) {
+      shape(room, box, gold, sign * (width / 2 - gap), 0.02, 0, 0.028, 0.018, depth - 0.32);
+      shape(room, box, gold, 0, 0.02, sign * (depth / 2 - gap), width - 0.32, 0.018, 0.028);
+    }
+    for (let j = 0; j < rows * 2; j++) {
+      const x = sign * (width / 2 - 0.27),
+        z = back + 0.6 + j * 1.79;
+      shape(room, box, ink, x, 0.245, z, 0.32, 0.48, 0.46);
+      shape(room, box, gold, x, 0.494, z, 0.34, 0.032, 0.48);
+      shape(room, box, "#f4c777", x, 0.59, z, 0.164, 0.183, 0.266);
+    }
+  }
+  // A continuous night skyline behind stepped fluted columns.
+  shape(room, box, "#102038", 0, 2.05, back, width, 4.1, 0.18);
+  shape(room, box, gold, 0, 4.11, back, width + 0.08, 0.07, 0.27);
+  shape(room, box, wood, 0, 0.49, back + 0.16, width, 0.98, 0.24);
+  shape(room, box, gold, 0, 1, back + 0.16, width, 0.054, 0.31);
+  shape(room, tube, "#ffdfa0", width * 0.245, 3.22, back + 0.11, 1.19, 0.03, 1.19).rotation.x =
+    Math.PI / 2;
+  for (let j = 0; j < cols * 9; j++) {
+    const cell = width / (cols * 9),
+      x = (j + 0.5) * cell - width / 2,
+      h = 0.6 + ((j * 17 + j * j) % 13) * 0.137;
     shape(
       room,
       box,
-      i % 3 === 0 ? "#815d49" : "#93694f",
-      0,
-      0,
-      (i + 0.5) * 0.4 - depth / 2,
-      width,
-      0.055,
-      0.389,
+      j % 2 ? "#25435a" : "#1a3349",
+      x,
+      1 + h / 2,
+      back + 0.18,
+      cell - 0.01,
+      h,
+      0.08,
     );
-  shape(room, box, navy, 0, 1.58, -depth / 2, width, 3.2, 0.16);
-  for (let i = 0; i < cols; i++) {
-    const x = (i - (cols - 1) / 2) * 3.35;
-    shape(room, box, ink, x, 1.9, -depth / 2 + 0.12, 2.94, 2.12, 0.1);
-    for (const side of [-1, 1]) {
-      shape(room, box, glass, x + side * 0.69, 1.92, -depth / 2 + 0.19, 1.32, 1.94, 0.06);
-      for (let k = 0; k < 4; k++) {
-        const high = 0.26 + ((i + k * 3 + side + 1) % 5) * 0.16;
-        shape(
-          room,
-          box,
-          k % 2 ? "#517a96" : "#628ba5",
-          x + side * (0.22 + k * 0.304),
-          0.95 + high / 2,
-          -depth / 2 + 0.24,
-          0.32,
-          high,
-          0.04,
-        );
+    if (j % 4 === 0) shape(room, box, glass, x, 1.2 + h, back + 0.18, 0.03, 0.4, 0.03);
+    for (let k = 0; k < h / 0.23 - 1; k++)
+      for (const side of [-1, 1]) {
+        if ((j + k * 7 + side) % 3 !== 0)
+          shape(
+            room,
+            box,
+            (j + k) % 4 ? glass : gold,
+            x + side * 0.082,
+            1.14 + k * 0.23,
+            back + 0.23,
+            0.061,
+            0.105,
+            0.023,
+          );
       }
-    }
-    shape(room, box, gold, x, 0.84, -depth / 2 + 0.22, 3, 0.075, 0.35);
   }
-  for (const side of [-1, 1]) {
-    const x = side * (width / 2 - 0.52);
-    for (const z of [-depth / 2 + 0.95, depth / 2 - 1]) {
-      shape(room, tube, ivory, x, 0.38, z, 0.59, 0.7, 0.59);
-      for (let i = 0; i < 8; i++) {
-        const a = i * 2.4;
-        const leaf = shape(
-          room,
-          ball,
-          i % 2 ? "#418466" : "#609873",
-          x + Math.cos(a) * 0.24,
-          1.02 + (i % 3) * 0.15,
-          z + Math.sin(a) * 0.24,
-          0.27,
-          1.05,
-          0.23,
-        );
-        leaf.rotation.set(Math.sin(a) * 0.63, 0, -Math.cos(a) * 0.63);
-      }
+  for (let i = 0; i <= cols; i++) {
+    const x = (width - 0.56) * (i / cols - 0.5);
+    shape(room, box, ink, x, 2.05, back + 0.255, 0.51, 4.08, 0.45);
+    for (let k = -2; k <= 2; k++) {
+      const h = 4.56 - Math.abs(k) * 0.26;
+      shape(room, box, k % 2 ? navy : gold, x + k * 0.105, h / 2, back + 0.513, 0.046, h, 0.061);
     }
+    shape(room, box, "#ffd88c", x, 2.77, back + 0.57, 0.26, 0.26, 0.08).rotation.z = Math.PI / 4;
   }
-  // Merge the furniture and each moving head separately to keep draw calls low.
   const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   function bake(group: T.Group) {
     const parts: T.BufferGeometry[] = [];
@@ -143,123 +171,145 @@ export function mountOffice(
     group.add(merged);
     return merged;
   }
-  const colours = [
-    "#36747c",
-    "#bc5355",
-    "#e49336",
-    "#4b7bb1",
-    "#82a853",
-    "#b5648d",
-    "#5c68a2",
-    "#815345",
-    "#267862",
-    "#e4b942",
-    "#578dd6",
-  ];
+  const primitives = { orb: ball, block: round, box, tube, cone, ring: torus };
   const people = seats.map(({ id, name }, i) => {
     const x =
-      ((i % cols) - (Math.min(cols, seats.length - Math.floor(i / cols) * cols) - 1) / 2) * 3.35;
-    const z = (Math.floor(i / cols) - (rows - 1) / 2) * 3.2;
+      ((i % cols) - (Math.min(cols, seats.length - Math.floor(i / cols) * cols) - 1) / 2) * 3.62;
+    const z = (Math.floor(i / cols) - (rows - 1) / 2) * 4.04 + 0.18;
     const group = new T.Group();
     scene.add(group);
     group.position.set(x, 0, z);
-    const suit = colours[i % colours.length] ?? navy;
-    const skin = ["#c98a62", "#f1b480", "#895739", "#e2a17a", "#ad6b49"][i % 5] ?? ivory;
-    const hair = ["#382837", "#793c28", "#242031", "#d49850", "#442a25", "#212233"][i % 6] ?? ink;
-    shape(group, round, "#35495a", 0, 0.05, 0, 2.94, 0.045, 2.68);
-    shape(group, round, "#293f51", 0, 0.08, 0, 2.83, 0.025, 2.57);
-    for (const sign of [-1, 1]) {
-      shape(group, box, ink, sign * 1.09, 0.51, 0.56, 0.1, 0.92, 0.85);
-      shape(group, round, ink, sign * 0.18, 0.46, 0.03, 0.26, 0.63, 0.3);
-      shape(group, round, navy, sign * 0.18, 0.22, 0.2, 0.28, 0.18, 0.45);
+    const suit = navy,
+      skin = "#cd946b",
+      hair = "#392633";
+    shape(group, round, "#0d1b24", 0, 0.043, 0, 3.24, 0.045, 3.1);
+    shape(group, round, "#184340", 0, 0.069, 0, 3.12, 0.024, 2.98);
+    for (const side of [-1, 1]) {
+      shape(group, box, gold, side * 1.46, 0.086, 0, 0.018, 0.012, 2.8);
+      shape(group, box, gold, 0, 0.086, side * 1.38, 2.94, 0.012, 0.018);
     }
-    shape(group, round, wood, 0, 1, 0.56, 2.6, 0.16, 1.03);
-    shape(group, round, "#e6bb84", 0, 1.09, 0.56, 2.56, 0.04, 1);
-    shape(group, round, ink, 0, 1.15, 0.51, 0.9, 0.05, 0.26);
-    shape(group, round, navy, 0, 1.18, 0.87, 0.96, 0.09, 0.34);
-    shape(group, box, ink, 0, 1.4, 0.87, 0.095, 0.5, 0.07);
-    shape(group, round, ink, 0, 1.55, 0.9, 1.05, 0.62, 0.08);
-    shape(group, box, "#5ac8cc", 0, 1.55, 0.946, 0.17, 0.045, 0.01);
-    shape(group, tube, suit, 0.92, 1.25, 0.51, 0.25, 0.28, 0.25);
-    shape(group, tube, "#382322", 0.92, 1.393, 0.51, 0.198, 0.014, 0.198);
-    for (let k = 0; k < 3; k++)
+    // Recessed desk fronts, writing leather, raised brass rails and a shaded reading lamp.
+    shape(group, round, wood, 0, 0.56, 0.7, 2.75, 0.99, 0.82);
+    shape(group, round, ink, 0, 0.572, 1.109, 2.51, 0.766, 0.065);
+    for (const s of [-1, 1]) {
+      for (let j = 0; j < 3; j++)
+        shape(
+          group,
+          box,
+          gold,
+          s * (1.01 + j * 0.073),
+          0.563,
+          1.156,
+          0.035,
+          0.658 - j * 0.118,
+          0.028,
+        );
+      shape(group, box, gold, 0, 0.564 + s * 0.328, 1.154, 2.03, 0.022, 0.018);
+    }
+    shape(group, round, gold, 0, 1.031, 0.56, 2.96, 0.072, 1.32);
+    shape(group, round, "#542f31", 0, 1.103, 0.56, 3, 0.106, 1.358);
+    shape(group, round, "#164443", 0, 1.16, 0.61, 1.75, 0.018, 0.83);
+    shape(group, box, ivory, -0.17, 1.182, 0.747, 0.609, 0.014, 0.347).rotation.y = -0.12;
+    shape(group, box, gold, 0.276, 1.19, 0.725, 0.036, 0.033, 0.39).rotation.y = 0.273;
+    for (let j = 0; j < 3; j++) {
       shape(
         group,
         box,
-        k === 2 ? ivory : suit,
-        -0.91,
-        1.15 + k * 0.055,
-        0.6,
-        0.42,
-        0.05,
-        0.58,
-      ).rotation.y = k * 0.15;
-    shape(group, round, ink, 0, 0.72, -0.51, 0.91, 0.21, 0.82);
-    shape(group, round, navy, 0, 1.2, -0.89, 0.92, 1.15, 0.21);
-    shape(group, round, suit, 0, 1.27, -0.45, 0.86, 0.97, 0.55);
-    shape(group, round, ivory, 0, 1.57, -0.166, 0.23, 0.33, 0.046);
-    shape(group, box, gold, 0, 1.46, -0.134, 0.083, 0.32, 0.03);
-    for (const side of [-1, 1]) {
-      shape(group, round, suit, side * 0.47, 1.36, -0.18, 0.26, 0.34, 0.76).rotation.x = 0.4;
-      shape(group, ball, skin, side * 0.41, 1.22, 0.24, 0.28, 0.21, 0.34);
+        j % 2 ? ivory : navy,
+        1.12,
+        1.193 + j * 0.075,
+        0.64,
+        0.471,
+        0.075,
+        0.62,
+      ).rotation.y = j * 0.103;
+    }
+    shape(group, tube, gold, -1.109, 1.187, 0.47, 0.35, 0.058, 0.35);
+    shape(group, tube, gold, -1.109, 1.415, 0.47, 0.05, 0.489, 0.05);
+    shape(group, round, "#ffdf91", -1.109, 1.573, 0.47, 0.414, 0.048, 0.242);
+    shape(group, round, "#186859", -1.109, 1.67, 0.47, 0.53, 0.169, 0.33);
+    const head = new T.Group();
+    const parts = Object.hasOwn(models, id) ? models[id] : undefined;
+    if (parts) {
+      for (const [kind, color, px, py, pz, w, h, d, rx, ry, rz] of parts) {
+        shape(group, primitives[kind], color, px, py + 2.19, pz - 0.405, w, h, d).rotation.set(
+          rx,
+          ry,
+          rz,
+        );
+      }
+    } else {
+      shape(group, round, ink, 0, 0.72, -0.51, 0.91, 0.21, 0.82);
+      shape(group, round, navy, 0, 1.2, -0.89, 0.92, 1.15, 0.21);
+      shape(group, round, suit, 0, 1.27, -0.45, 0.86, 0.97, 0.55);
+      shape(group, round, ivory, 0, 1.57, -0.166, 0.23, 0.33, 0.046);
+      shape(group, box, gold, 0, 1.46, -0.134, 0.083, 0.32, 0.03);
+      for (const side of [-1, 1]) {
+        shape(group, round, suit, side * 0.47, 1.36, -0.18, 0.26, 0.34, 0.76).rotation.x = 0.4;
+        shape(group, ball, skin, side * 0.41, 1.22, 0.24, 0.28, 0.21, 0.34);
+      }
+
+      shape(head, round, skin, 0, 0, 0, 0.85, 0.79, 0.76);
+      shape(head, round, hair, 0, 0.35, -0.035, 0.94, 0.32, 0.85);
+      shape(head, round, hair, 0, 0.02, -0.33, 0.93, i % 3 === 0 ? 1.13 : 0.66, 0.29);
+      shape(head, round, hair, -0.26, 0.25, 0.31, 0.42, 0.24, 0.21).rotation.z = 0.42;
+      if (i % 4 === 0) shape(head, ball, hair, 0, 0.52, -0.25, 0.56, 0.5, 0.53);
+      if (id === "compliance" || id === "estimator") {
+        shape(head, ball, gold, 0, 0.41, 0, 1.06, 0.63, 1);
+        shape(head, round, gold, 0, 0.36, 0.12, 1.09, 0.1, 1.1);
+      }
+      for (const side of [-1, 1]) {
+        shape(head, ball, skin, side * 0.43, 0, 0, 0.16, 0.23, 0.19);
+        shape(head, ball, ink, side * 0.18, 0.03, 0.385, 0.078, 0.12, 0.048);
+        if (i % 3 === 1) {
+          shape(head, round, ink, side * 0.18, 0.03, 0.387, 0.32, 0.24, 0.035);
+          shape(head, round, glass, side * 0.18, 0.03, 0.411, 0.256, 0.17, 0.025);
+        }
+        if (id === "customer-support" || id === "tech-lead")
+          shape(head, round, ink, side * 0.47, 0.06, 0, 0.17, 0.42, 0.38);
+      }
+      shape(head, round, "#83493e", 0, -0.17, 0.39, 0.17, 0.034, 0.018);
+      for (const child of [...head.children]) {
+        child.position.add(new T.Vector3(0, 2.03, -0.43));
+        group.add(child);
+      }
     }
     const body = bake(group);
-    const head = new T.Group();
-    group.add(head);
-    head.position.set(0, 2.03, -0.43);
-    shape(head, round, skin, 0, 0, 0, 0.85, 0.79, 0.76);
-    shape(head, round, hair, 0, 0.35, -0.035, 0.94, 0.32, 0.85);
-    shape(head, round, hair, 0, 0.02, -0.33, 0.93, i % 3 === 0 ? 1.13 : 0.66, 0.29);
-    shape(head, round, hair, -0.26, 0.25, 0.31, 0.42, 0.24, 0.21).rotation.z = 0.42;
-    if (i % 4 === 0) shape(head, ball, hair, 0, 0.52, -0.25, 0.56, 0.5, 0.53);
-    if (id === "compliance" || id === "estimator") {
-      shape(head, ball, gold, 0, 0.41, 0, 1.06, 0.63, 1);
-      shape(head, round, gold, 0, 0.36, 0.12, 1.09, 0.1, 1.1);
-    }
-    for (const side of [-1, 1]) {
-      shape(head, ball, skin, side * 0.43, 0, 0, 0.16, 0.23, 0.19);
-      shape(head, ball, ink, side * 0.18, 0.03, 0.385, 0.078, 0.12, 0.048);
-      if (i % 3 === 1) {
-        shape(head, round, ink, side * 0.18, 0.03, 0.387, 0.32, 0.24, 0.035);
-        shape(head, round, glass, side * 0.18, 0.03, 0.411, 0.256, 0.17, 0.025);
-      }
-      if (id === "customer-support" || id === "tech-lead")
-        shape(head, round, ink, side * 0.47, 0.06, 0, 0.17, 0.42, 0.38);
-    }
-    shape(head, round, "#83493e", 0, -0.17, 0.39, 0.17, 0.034, 0.018);
-    const face = bake(head);
     const outline = new T.Mesh(
-      new T.RingGeometry(0.87, 0.94, 48),
-      new T.MeshBasicMaterial({ color: gold, side: T.DoubleSide }),
+      new T.RingGeometry(1.31, 1.38, 64),
+      new T.MeshBasicMaterial({ color: "#ffe59f", side: T.DoubleSide }),
     );
     outline.rotation.x = -Math.PI / 2;
-    outline.position.y = 0.102;
+    outline.position.y = 0.101;
     group.add(outline);
     const label = document.createElement("canvas");
-    label.width = 320;
-    label.height = 72;
+    label.width = 512;
+    label.height = 96;
     const ctx = label.getContext("2d");
     if (ctx) {
-      ctx.fillStyle = ink;
+      ctx.fillStyle = "#0d1522";
       ctx.beginPath();
-      ctx.roundRect(2, 2, 316, 68, 19);
+      ctx.roundRect(2, 2, 508, 92, 12);
       ctx.fill();
+      ctx.strokeStyle = gold;
+      ctx.lineWidth = 3;
+      ctx.stroke();
       ctx.fillStyle = ivory;
-      ctx.font = "600 42px system-ui";
+      ctx.font = "600 52px system-ui";
       ctx.textAlign = "center";
-      ctx.fillText(name, 160, 51, 295);
+      ctx.fillText(name, 256, 66, 474);
     }
     const map = new T.CanvasTexture(label);
     map.colorSpace = T.SRGBColorSpace;
     const tag = new T.Sprite(new T.SpriteMaterial({ map, depthTest: false, transparent: true }));
-    tag.position.set(0, 2.99, -0.45);
-    tag.scale.set(1.65, 0.37, 1);
+    tag.position.set(0, 0.59, 1.18);
+    tag.scale.set(2.04, 0.383, 1);
     tag.renderOrder = 3;
     group.add(tag);
-    return { id, x, z, group, head, body, face, tag, outline };
+    return { id, x, z, group, body, tag, outline, custom: !!parts };
   });
   const floor = bake(room);
-  const targets = people.flatMap((p) => [p.body, p.face, p.tag]);
+  const targets = people.flatMap((p) => [p.body, p.tag]);
   const caster = new T.Raycaster();
   function hit(e: PointerEvent | MouseEvent) {
     const rect = canvas.getBoundingClientRect();
@@ -276,7 +326,7 @@ export function mountOffice(
         (hit) =>
           hit.object.visible && hit.object.parent?.visible && hit.object.parent?.parent?.visible,
       )?.object;
-    return people.find((p) => p.body === object || p.face === object || p.tag === object);
+    return people.find((p) => p.body === object || p.tag === object);
   }
   const click = (e: MouseEvent) => {
     const p = hit(e);
@@ -287,88 +337,62 @@ export function mountOffice(
   };
   canvas.addEventListener("click", click);
   canvas.addEventListener("pointermove", move);
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let view: View = { angle: 0, zoom: false, selected: undefined },
-    frame = 0,
-    last = 0;
-  const look = new T.Vector3(),
-    offset = new T.Vector3(),
-    aim = new T.Vector3();
-  let visible = true;
-  const visibility = new IntersectionObserver(([entry]) => {
-    visible = entry?.isIntersecting ?? true;
-  });
-  visibility.observe(canvas);
-  let yaw = 0,
-    size = 0;
-  function draw(time: number) {
-    frame = requestAnimationFrame(draw);
-    if (
-      !visible ||
-      time - last < 40 ||
-      document.hidden ||
-      !canvas.clientWidth ||
-      !canvas.clientHeight
-    )
-      return;
-    const dt = Math.min(0.1, (time - last) / 1000);
-    last = time;
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
-    const ratio = w / h;
+  let view: View = { angle: 0, zoom: false, selected: undefined };
+  // The office is a still diorama. Redraw only on selection, camera changes or resize.
+  function draw() {
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
+    const ratio = canvas.clientWidth / canvas.clientHeight;
     const focus = people.find((p) => p.id === view.selected);
     const close = view.zoom && focus;
-    const speed = reduced.matches || size === 0 ? 1 : 1 - Math.exp(-dt * 9);
-    yaw += (0.13 + view.angle * 0.28 - yaw) * speed;
+    const yaw = view.angle * (close ? 0.47 : 0.265);
     const c = Math.abs(Math.cos(yaw)),
       s = Math.abs(Math.sin(yaw));
-    const tilt = close ? 0.32 : 0.62;
-    const span = close
-      ? Math.max(4.5, 4.8 / ratio)
+    const tilt = close ? 0.11 : 0.83;
+    const size = close
+      ? Math.max(4.25, 4 / ratio)
       : Math.max(
-          (width * c + depth * s + 0.65) / ratio,
+          (width * c + depth * s + 0.95) / ratio,
           (depth * c + width * s) * Math.sin(tilt) + 4.4,
         );
-    size += (span - size) * speed;
-    look.lerp(aim.set(close ? focus.x : 0, close ? 1.42 : 1.05, close ? focus.z : 0), speed);
+    const look = new T.Vector3(close ? focus.x : 0, close ? 1.74 : 1.48, close ? focus.z : 0);
     camera.left = (-size * ratio) / 2;
     camera.right = -camera.left;
     camera.top = size / 2;
     camera.bottom = -camera.top;
-    camera.position.copy(look).add(offset.setFromSphericalCoords(45, Math.PI / 2 - tilt, yaw));
+    camera.position
+      .copy(look)
+      .add(new T.Vector3().setFromSphericalCoords(45, Math.PI / 2 - tilt, yaw));
     camera.lookAt(look);
     camera.updateProjectionMatrix();
-    people.forEach((p, i) => {
+    for (const p of people) {
       const active = p === focus;
       p.group.visible = !close || active;
       p.outline.visible = active;
-      p.tag.visible = !close || active;
       p.tag.material.color.set(active ? "#ffce78" : "#ffffff");
-      p.head.rotation.y = active ? yaw : Math.sin(i * 7) * 0.29;
-      p.head.rotation.x =
-        (active ? -0.24 : 0.08) + (reduced.matches ? 0 : 0.047 * Math.sin(time * 0.0017 + i));
-    });
+      p.tag.position.set(0, close ? 0.59 : 0.96, close ? 1.18 : 0.88);
+      p.tag.visible = !close || view.angle === 0;
+    }
     renderer.render(scene, camera);
-    if (!canvas.dataset.rendered) canvas.dataset.rendered = "true";
+    canvas.dataset.rendered = "true";
+    canvas.dataset.models = String(people.filter((p) => p.custom).length);
   }
-  const resize = new ResizeObserver(() =>
-    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false),
-  );
+  const resize = new ResizeObserver(() => {
+    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+    draw();
+  });
   resize.observe(canvas);
-  frame = requestAnimationFrame(draw);
   return {
     setView: (v) => {
       view = v;
+      draw();
     },
     dispose: () => {
-      cancelAnimationFrame(frame);
       resize.disconnect();
-      visibility.disconnect();
       canvas.removeEventListener("click", click);
       canvas.removeEventListener("pointermove", move);
       for (const p of people) {
         p.body.geometry.dispose();
-        p.face.geometry.dispose();
+
         p.tag.material.map?.dispose();
         p.tag.material.dispose();
         p.outline.geometry.dispose();
@@ -378,6 +402,8 @@ export function mountOffice(
         box,
         round,
         tube,
+        torus,
+        cone,
         ball,
         material,
         floor.geometry,

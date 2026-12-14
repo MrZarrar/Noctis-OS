@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 
-import { businessFolders, businessInfo, LOGO_TYPES } from "../business/config.js";
+import { businessFolders, businessInfo, LOGO_TYPES, officeModels } from "../business/config.js";
 import { documentHtml, DocumentUnavailable, renderPdf } from "../business/documents.js";
 import {
   AddBooksEntryCommandSchema,
@@ -2848,6 +2848,8 @@ function sendBusinessRecords(
   }
   if (id !== undefined) return notFound();
   switch (resource) {
+    case "office":
+      return send(res, 200, officeModels(deps.business), correlationId);
     case "jobs":
       return send(res, 200, { jobs: listBusinessJobs(db) }, correlationId);
     case "customers":

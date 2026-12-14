@@ -1,6 +1,6 @@
 ﻿import { useEffect, useRef, useState } from "react";
 import type { OfficeViewer } from "./officeScene.js";
-import type { BusinessRole } from "@noctis/contracts";
+import type { BusinessRole, OfficeModels } from "@noctis/contracts";
 
 import { employeeName } from "@noctis/contracts";
 export { employeeName };
@@ -10,7 +10,9 @@ export function Office({
   selected,
   onSelect,
   counts,
+  models,
 }: {
+  models?: OfficeModels | undefined;
   roles: readonly BusinessRole[];
   selected?: string | undefined;
   onSelect: (id: string) => void;
@@ -37,6 +39,7 @@ export function Office({
           target,
           roles.map((r) => ({ id: r.id, name: employeeName(r) })),
           (id) => choose.current(id),
+          models,
         );
         viewer.current.setView(current.current);
       })
@@ -48,7 +51,7 @@ export function Office({
       viewer.current?.dispose();
       viewer.current = undefined;
     };
-  }, [roles]);
+  }, [roles, models]);
   useEffect(() => viewer.current?.setView(current.current), [angle, zoom, selected]);
   return (
     <section aria-label="Office floor" className="office-floor">
@@ -106,6 +109,7 @@ export function Office({
                 {tasks ? " · " + tasks : ""}
               </strong>
               <span>{r.name}</span>
+              {r.character && <small>{r.character.from}</small>}
             </button>
           );
         })}

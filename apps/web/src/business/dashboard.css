@@ -160,13 +160,13 @@
 }
 .office-stage {
   position: relative;
-  background: radial-gradient(ellipse at 50% 45%, #354d63, #101e30 78%);
+  background: radial-gradient(ellipse at 50% 52%, #24444c, #091321 76%);
   min-height: 260px;
 }
 .office-stage canvas {
   display: block;
   width: 100%;
-  height: clamp(275px, 39cqw, 600px);
+  height: clamp(300px, 47cqw, 730px);
   touch-action: pan-y;
 }
 .office-camera {
@@ -204,6 +204,13 @@
   padding: 9px;
   gap: 3px;
   border-radius: 7px;
+}
+.office-roster small,
+.business-role header small {
+  color: var(--business-muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  font-style: italic;
 }
 .office-roster strong {
   color: var(--noctis-text);
