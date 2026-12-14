@@ -38,9 +38,7 @@ const ModelsCacheSchema = z
           slug: z.string().trim().min(1).max(128),
           display_name: z.string().trim().min(1).max(128).optional(),
           visibility: z.string().optional(),
-          supported_reasoning_levels: z
-            .array(z.object({ effort: EffortLevelSchema }).loose())
-            .optional(),
+          supported_reasoning_levels: z.array(z.object({ effort: z.string() }).loose()).optional(),
         })
         .loose(),
     ),
@@ -108,7 +106,12 @@ async function codexModels(deps: ProbeDeps): Promise<RuntimeProbe["models"]> {
         ...(model.display_name === undefined ? {} : { label: model.display_name }),
         ...(model.supported_reasoning_levels === undefined
           ? {}
-          : { supportedEfforts: model.supported_reasoning_levels.map((level) => level.effort) }),
+          : {
+              supportedEfforts: model.supported_reasoning_levels.flatMap((level) => {
+                const parsed = EffortLevelSchema.safeParse(level.effort);
+                return parsed.success ? [parsed.data] : [];
+              }),
+            }),
       }));
   } catch {
     // No cache until the CLI has been run once. An empty list routes nothing

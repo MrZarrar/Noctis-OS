@@ -191,6 +191,29 @@ describe("probeProviders", () => {
     expect(claude?.models[0]?.supportedEfforts).toEqual(["low", "high", "max"]);
   });
 
+  it("keeps models available when Codex advertises an unsupported effort", async () => {
+    const [codex] = await probeProviders(
+      deps({
+        codex: { login: "Logged in using ChatGPT" },
+        cache: JSON.stringify({
+          models: [
+            {
+              slug: "gpt-6.3-astra",
+              supported_reasoning_levels: [
+                { effort: "low" },
+                { effort: "max" },
+                { effort: "persistent" },
+              ],
+            },
+          ],
+        }),
+      }),
+    );
+    expect(codex?.models).toEqual([
+      { providerId: "codex", model: "gpt-6.3-astra", supportedEfforts: ["low", "max"] },
+    ]);
+  });
+
   it("THE GATE: reads the login line from stderr, which is where the CLI prints it", async () => {
     // codex-cli 0.154 prints "Logged in using ChatGPT" on stderr and exits 0.
     // A probe reading stdout alone reports a signed-in subscription as logged
