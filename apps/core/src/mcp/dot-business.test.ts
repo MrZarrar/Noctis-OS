@@ -46,6 +46,7 @@ function business(): string {
         {
           id: "marketing",
           name: "Marketing",
+          character: { name: "Example Hero", from: "Example Film" },
           summary: "Inbound channels",
           runner: "jarvis",
           model: "gpt-6.1-sol",
@@ -265,7 +266,7 @@ it("reports only this role's work and recorded lead sources without launching a 
   expect(result).not.toContain("Unrelated");
   expect(result).not.toContain("Private Client");
   const marketing = text(await call(dot, "business_role_report", { roleId: "marketing" }));
-  expect(marketing).toContain("Cleo");
+  expect(marketing).toContain("Example Hero");
   expect(marketing).toContain('"website":1');
   expect(marketing).not.toContain("Reconcile");
   expect(marketing).not.toContain("unpaidPence");

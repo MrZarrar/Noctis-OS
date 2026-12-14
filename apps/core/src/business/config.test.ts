@@ -4,7 +4,9 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { BusinessConfigRefused, loadBusiness } from "./config.js";
+import { employeeName } from "@noctis/contracts";
+
+import { BusinessConfigRefused, businessCard, loadBusiness } from "./config.js";
 
 const valid = {
   name: "Example Joinery",
@@ -42,6 +44,18 @@ describe("loadBusiness", () => {
   it("refuses a logo that climbs out with ../", () => {
     write({ ...valid, brand: { ...valid.brand, logo: "../logo.svg" } });
     expect(() => loadBusiness({ NOCTIS_BUSINESS_DIR: dir })).toThrow(BusinessConfigRefused);
+  });
+
+  it("names a role after its character, and plainly when it has none", () => {
+    const role = { id: "estimator", name: "Estimator", summary: "Quotes", runner: "jarvis", model: "m" };
+    write({ ...valid, roles: [{ ...role, character: { name: "Sherlock Holmes", from: "Sherlock" } }, { ...role, id: "plain" }] });
+    const business = loadBusiness({ NOCTIS_BUSINESS_DIR: dir })!;
+    const [cast, plain] = business.config.roles;
+    expect(employeeName(cast!)).toBe("Sherlock Holmes");
+    expect(businessCard(business, cast!)).toMatch(/^You are Sherlock Holmes \(from Sherlock\), the Estimator for Example Joinery/);
+    expect(businessCard(business, cast!)).toContain("never in anything a customer");
+    expect(employeeName(plain!)).toBe("Estimator");
+    expect(businessCard(business, plain!)).toMatch(/^You are the Estimator for Example Joinery/);
   });
 
   it("refuses an absolute logo path", () => {

@@ -15,6 +15,11 @@ export const BusinessRoleSchema = z
   .object({
     id: BusinessRoleIdSchema,
     name: z.string().trim().min(1).max(60),
+    /** The character this team member is played as, and the film or show they come from. */
+    character: z
+      .object({ name: z.string().trim().min(1).max(60), from: z.string().trim().min(1).max(80) })
+      .strict()
+      .optional(),
     summary: z.string().trim().min(1).max(300),
     /** Where work goes when the owner hands it off: Jarvis, or a Noctis session. */
     runner: z.enum(["jarvis", "noctis"]),
@@ -69,18 +74,4 @@ export type BusinessConfig = z.infer<typeof BusinessConfigSchema>;
 export type BusinessInfo = z.infer<typeof BusinessInfoSchema>;
 export type BusinessRole = z.infer<typeof BusinessRoleSchema>;
 
-const roster: Record<string, string> = {
-  manager: "Iris",
-  "customer-support": "Kit",
-  estimator: "Felix",
-  scheduler: "June",
-  "lead-finder": "Ash",
-  marketing: "Cleo",
-  bookkeeper: "Ellis",
-  accountant: "Hugo",
-  lawyer: "Ada",
-  compliance: "Ravi",
-  "tech-lead": "Nova",
-};
-export const employeeName = (role: BusinessRole) =>
-  Object.hasOwn(roster, role.id) ? (roster[role.id] ?? role.name) : role.name;
+export const employeeName = (role: BusinessRole) => role.character?.name ?? role.name;
