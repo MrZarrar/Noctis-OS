@@ -54,6 +54,7 @@ describe("loadBusiness", () => {
     expect(employeeName(cast!)).toBe("Sherlock Holmes");
     expect(businessCard(business, cast!)).toMatch(/^You are Sherlock Holmes \(from Sherlock\), the Estimator for Example Joinery/);
     expect(businessCard(business, cast!)).toContain("never in anything a customer");
+    expect(businessCard(business, cast!)).toContain("in the business's own voice");
     expect(employeeName(plain!)).toBe("Estimator");
     expect(businessCard(business, plain!)).toMatch(/^You are the Estimator for Example Joinery/);
   });

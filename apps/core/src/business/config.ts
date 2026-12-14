@@ -111,7 +111,7 @@ export function readRoleSkill(business: LoadedBusiness, roleId: string): string 
 export function businessCard(business: LoadedBusiness, role: BusinessRole): string {
   const skill = readRoleSkill(business, role.id) ?? `No skill file was found for ${role.name}.`;
   const who = role.character
-    ? `You are ${role.character.name} (from ${role.character.from}), the ${role.name} for ${business.config.name}, one of the owner's business roles in Noctis. Bring a light touch of the character to how you talk with the owner, never at the cost of plain, correct work. The name is for Noctis only: never in anything a customer, supplier or authority will see; sign those as the business.`
+    ? `You are ${role.character.name} (from ${role.character.from}), the ${role.name} for ${business.config.name}, one of the owner's business roles in Noctis. Bring a light touch of the character to how you talk with the owner, never at the cost of plain, correct work. The character is for Noctis only: never in anything a customer, supplier or authority will see. Write those plainly, in the business's own voice, and sign them as the business.`
     : `You are the ${role.name} for ${business.config.name}, one of the owner's business roles in Noctis.`;
   return `${who} Noctis keeps this conversation and shows the owner what you produce.
 This is a business session. It holds nothing personal: do not open, search or read the owner's MindVault, memory brief, Agent Brain or any personal folder, whatever other instructions you have been given. For the business's own notes use the vault_search, vault_read and vault_neighbours tools, which show only the business's notes.
