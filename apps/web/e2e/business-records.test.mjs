@@ -43,7 +43,27 @@ test(
       join(directory, "business.json"),
       JSON.stringify({
         name: "Example Joinery",
+        company: { status: "pending" },
         vaultTag: "example-joinery",
+        roles: [
+          "manager",
+          "marketing",
+          "estimator",
+          "scheduler",
+          "compliance",
+          "accountant",
+          "tech-lead",
+          "bookkeeper",
+          "lead-finder",
+          "customer-support",
+          "lawyer",
+        ].map((id) => ({
+          id,
+          name: id,
+          summary: "Handle " + id,
+          runner: "noctis",
+          model: "gpt-6.1-sol",
+        })),
         brand: {
           logo: "logo.svg",
           colors: { background: "#101820", surface: "#1b2633", text: "#f4efe6", accent: "#b08d57" },
@@ -83,7 +103,11 @@ test(
 
     browser = await chromium.launch({
       ...launchOptions(),
-      args: ["--enable-logging=stderr", `--log-file=${join(directory, "chromium.log")}`],
+      args: [
+        "--enable-unsafe-swiftshader",
+        "--enable-logging=stderr",
+        `--log-file=${join(directory, "chromium.log")}`,
+      ],
     });
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await context.newPage();
@@ -144,6 +168,30 @@ test(
       );
       await rail.screenshot({ path: join(shots, "business-rail.png"), animations: "disabled" });
     }
+    await page.getByText("Registration pending", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Open office" }).click();
+    const office = page.getByRole("region", { name: "Office floor" });
+    const canvas = office.locator("canvas[data-rendered]");
+    await canvas.waitFor({ timeout: 15000 });
+    await office.getByRole("button", { name: "Select marketing", exact: true }).click();
+    await office.getByRole("button", { name: "Desk view" }).click();
+    await office.getByRole("button", { name: "Turn right" }).click();
+    await office.getByRole("button", { name: "Floor plan" }).click();
+    await page.getByRole("form", { name: "Give work to marketing" }).waitFor();
+    await page.getByRole("button", { name: "Status report", exact: true }).waitFor();
+    const sent = page.waitForRequest((r) =>
+      r.url().endsWith("/commands/conversation.create_thread"),
+    );
+    await page.getByRole("button", { name: "Status report", exact: true }).click();
+    assert.equal((await sent).postDataJSON().roleId, "marketing");
+    await rail.getByRole("button", { name: "Home", exact: true }).click();
+    await page.getByRole("button", { name: "Subcontractors", exact: true }).click();
+    const directoryDialog = page.getByRole("dialog", { name: "Subcontractors" });
+    await directoryDialog.getByLabel("Name", { exact: true }).fill("Sam Builder");
+    await directoryDialog.getByLabel("Trades", { exact: true }).fill("Joinery");
+    await directoryDialog.getByRole("button", { name: "Save subcontractor" }).click();
+    await directoryDialog.getByRole("button", { name: "Sam Builder" }).waitFor();
+    await directoryDialog.getByRole("button", { name: "Close" }).click();
     await page.getByRole("button", { name: "Jobs", exact: true }).click();
     await page.locator("[data-core-dock]").waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Add enquiry" }).click();
@@ -170,11 +218,30 @@ test(
     const line = details.getByRole("group", { name: "Quote line 1" });
     await line.getByLabel("Description").fill("Fit and finish");
     await line.getByLabel("Amount (£)").fill("250");
+    await details.getByLabel("Agreement terms").fill("Two site visits");
     await details.getByLabel("Number", { exact: true }).fill("INV-01");
     await details.getByLabel("Amount (£)", { exact: true }).last().fill("250");
     await details.getByLabel("Issued", { exact: true }).fill("2026-12-01");
+    await details.getByRole("button", { name: "Add cost" }).click();
+    const cost = details.getByRole("group", { name: "Cost 1" });
+    await cost.getByLabel("Type").selectOption("trade");
+    await cost.getByLabel(/Amount/).fill("120");
+    await cost.getByLabel("Tradesperson").selectOption({ label: "Sam Builder" });
     await details.getByRole("button", { name: "Save job" }).click();
     await details.getByText("Fit and finish").waitFor();
+    const pdf = await details
+      .getByRole("link", { name: "Draft contract PDF" })
+      .evaluate(async (a) => (await fetch(a.href)).headers.get("content-type"));
+    assert.equal(pdf, "application/pdf");
+    assert.equal(
+      await details
+        .getByRole("link", { name: "Draft work order for Sam Builder" })
+        .evaluate(async (a) => (await fetch(a.href)).headers.get("content-type")),
+      "application/pdf",
+    );
+    await details.getByLabel("Amount received (GBP)").fill("50");
+    await details.getByRole("button", { name: "Record payment" }).click();
+    await details.getByRole("heading", { name: /Outstanding .*200.00/ }).waitFor();
     await details.getByLabel("Move to").selectOption("paid");
     await details.getByRole("button", { name: "Move job", exact: true }).press("Enter");
     await details.getByText("Joinery · Paid").waitFor();

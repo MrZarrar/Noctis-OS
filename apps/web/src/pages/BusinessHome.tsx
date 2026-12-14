@@ -1,8 +1,10 @@
-import type { BusinessInfo, JobStage } from "@noctis/contracts";
-import type { ReactNode } from "react";
+﻿import { invoiceBalance, type BusinessInfo, type JobStage } from "@noctis/contracts";
+import { Office } from "@noctis/ui";
+import { useState } from "react";
 import { loadBusinessHome } from "../business/dashboard.js";
 import { money, stages, useBusinessRecords } from "../business/records.js";
 import { BusinessPage, Issue } from "../business/ui.js";
+import { Subcontractors } from "../business/Subcontractors.js";
 import type { CoreTransport } from "../transport/CoreTransport.js";
 import "../business/records.css";
 import "../business/dashboard.css";
@@ -22,159 +24,219 @@ export function BusinessHome({
   version,
   onOpen,
   onOpenReminder,
+  onEmployee,
+  onJob,
 }: {
   business: BusinessInfo;
   transport: CoreTransport | undefined;
   version: number;
-  onOpen: (page: "Approvals" | "Jobs" | "Reminders" | "Team") => void;
+  onOpen: (page: "Approvals" | "Jobs" | "Reminders" | "Team" | "Books") => void;
   onOpenReminder: (id: string) => void;
+  onEmployee: (id: string) => void;
+  onJob: (id: string) => void;
 }): JSX.Element {
   const records = useBusinessRecords(transport, loadBusinessHome, version);
   const agenda = records.data;
-
+  const [directory, showDirectory] = useState(false);
+  const [filter, setFilter] = useState<JobStage | "unpaid" | "quotedWork" | "next">("next");
+  const rows =
+    agenda?.jobs.filter((j) =>
+      filter === "unpaid"
+        ? j.invoice && !j.invoice.paidAt
+        : filter === "quotedWork"
+          ? j.quote && j.stage !== "lost" && !j.invoice
+          : j.stage === filter,
+    ) ?? [];
   return (
     <BusinessPage
       title={business.name}
       introduction={dateLabel.format(agenda ? new Date(agenda.today) : new Date())}
       actions={
-        <button type="button" className="business-button business-quiet" onClick={records.refresh}>
-          Refresh
-        </button>
+        <>
+          {business.companyStatus === "pending" && (
+            <span className="business-muted">Registration pending</span>
+          )}
+          <button
+            type="button"
+            className="business-button business-quiet"
+            onClick={records.refresh}
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            className="business-button"
+            onClick={() => showDirectory(true)}
+            disabled={!agenda}
+          >
+            Subcontractors
+          </button>
+          <button type="button" className="business-button" onClick={() => onOpen("Books")}>
+            Open books
+          </button>
+          <button
+            type="button"
+            className="business-button business-primary"
+            onClick={() => onJob("new")}
+          >
+            Add enquiry
+          </button>
+        </>
       }
     >
       <Issue error={records.error} retry={records.refresh} />
       <div className="business-dashboard business-home">
         {agenda ? (
-          <>
-            <section className="business-agenda" aria-labelledby="business-agenda-title">
-              <h2 id="business-agenda-title">Needs your attention</h2>
-              <AgendaGroup
-                title="Approvals waiting"
-                count={agenda.approvals.length}
-                onOpen={() => onOpen("Approvals")}
-              >
-                {agenda.approvals.slice(0, 3).map(({ id, consequenceSummary }) => (
-                  <li key={id}>{consequenceSummary}</li>
-                ))}
-              </AgendaGroup>
-              <AgendaGroup
-                title="Today's visits"
-                count={agenda.visits.length}
-                onOpen={() => onOpen("Jobs")}
-              >
-                {agenda.visits.map(({ jobId, at, title }, index) => (
-                  <li key={`${jobId}/${at}/${String(index)}`}>
-                    <time dateTime={at}>{visitTime.format(new Date(at))}</time> {title}
-                  </li>
-                ))}
-              </AgendaGroup>
-              <AgendaGroup
-                title="New enquiries"
-                count={agenda.enquiries.length}
-                onOpen={() => onOpen("Jobs")}
-              >
-                {agenda.enquiries.slice(0, 3).map(({ id, title }) => (
-                  <li key={id}>{title}</li>
-                ))}
-              </AgendaGroup>
-              <AgendaGroup
-                title="Unpaid invoices"
-                count={agenda.invoices.length}
-                onOpen={() => onOpen("Jobs")}
-              >
-                {agenda.invoices.slice(0, 3).map(({ jobId, title, amount }) => (
-                  <li key={jobId}>
-                    <span className="business-agenda-value">{money(amount)}</span> {title}
-                  </li>
-                ))}
-              </AgendaGroup>
-              <AgendaGroup
-                title="Reminders due"
-                count={agenda.reminders.length}
-                onOpen={() => onOpen("Reminders")}
-              >
-                {agenda.reminders.slice(0, 3).map(({ id, text }) => (
-                  <li key={id}>
-                    <button
-                      className="business-text-button"
-                      type="button"
-                      onClick={() => onOpenReminder(id)}
-                    >
-                      {text}
-                    </button>
-                  </li>
-                ))}
-              </AgendaGroup>
-            </section>
-
-            <section aria-labelledby="business-pipeline-title">
-              <h2 id="business-pipeline-title">Jobs pipeline</h2>
+          <div className="office-board">
+            <section className="office-dispatch">
+              <div className="business-toolbar">
+                <h2>Job desk</h2>
+                <button
+                  type="button"
+                  className="business-text-button"
+                  onClick={() => onOpen("Jobs")}
+                >
+                  Full board
+                </button>
+              </div>
               <ul className="business-pipeline-summary">
                 {(Object.keys(stages) as JobStage[]).map((stage) => (
                   <li key={stage}>
-                    <button type="button" onClick={() => onOpen("Jobs")}>
+                    <button
+                      type="button"
+                      aria-pressed={filter === stage}
+                      onClick={() => setFilter(stage)}
+                    >
                       <span>{stages[stage]}</span>
                       <strong>{agenda.pipeline[stage]}</strong>
                     </button>
                   </li>
                 ))}
               </ul>
+              <div className="office-filters">
+                <button
+                  type="button"
+                  aria-pressed={filter === "next"}
+                  onClick={() => setFilter("next")}
+                >
+                  Next actions · {agenda.queue.length}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={filter === "quotedWork"}
+                  onClick={() => setFilter("quotedWork")}
+                >
+                  Unbilled quotes ·{" "}
+                  {money(
+                    agenda.jobs.reduce(
+                      (sum, j) =>
+                        sum + (j.stage !== "lost" && !j.invoice ? (j.quote?.total ?? 0) : 0),
+                      0,
+                    ),
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={filter === "unpaid"}
+                  onClick={() => setFilter("unpaid")}
+                >
+                  Unpaid · {money(agenda.invoices.reduce((sum, i) => sum + i.amount, 0))}
+                </button>
+              </div>
+              <div className="office-queue">
+                {filter === "next" ? (
+                  agenda.queue.length ? (
+                    agenda.queue.map(({ job, action }) => (
+                      <button type="button" key={job.id} onClick={() => onJob(job.id)}>
+                        <span>{job.title}</span>
+                        <b>{action}</b>
+                      </button>
+                    ))
+                  ) : (
+                    <p>
+                      {agenda.jobs.length
+                        ? "No job actions due."
+                        : "Add your first enquiry to start a quote."}
+                    </p>
+                  )
+                ) : rows.length ? (
+                  rows.map((j) => (
+                    <button type="button" key={j.id} onClick={() => onJob(j.id)}>
+                      <span>{j.title}</span>
+                      <b>
+                        {j.invoice || j.quote
+                          ? money(
+                              j.invoice && !j.invoice.paidAt
+                                ? invoiceBalance(j.invoice)
+                                : (j.invoice?.amount ?? j.quote?.total ?? 0),
+                            )
+                          : j.trade}
+                      </b>
+                    </button>
+                  ))
+                ) : (
+                  <p>No matching jobs.</p>
+                )}
+              </div>
             </section>
-          </>
-        ) : (
-          !records.error && (
-            <p role="status" className="business-muted">
-              Loading business activity…
-            </p>
-          )
-        )}
-
-        <section aria-labelledby="business-team-title">
-          <h2 id="business-team-title">Team</h2>
-          {business.roles.length ? (
-            <ul className="business-home-team business-dashboard-list">
-              {business.roles.map((role) => (
-                <li key={role.id}>
-                  <button
-                    className="business-text-button"
-                    type="button"
-                    onClick={() => onOpen("Team")}
-                  >
-                    {role.name}
+            <aside className="business-agenda office-today">
+              <h2>Today</h2>
+              <div className="office-queue">
+                <button type="button" onClick={() => onOpen("Approvals")}>
+                  <span>Approvals</span>
+                  <b>{agenda.approvals.length}</b>
+                </button>
+                {agenda.approvals.slice(0, 2).map((a) => (
+                  <button type="button" key={a.id} onClick={() => onOpen("Approvals")}>
+                    {a.consequenceSummary}
                   </button>
-                  <span>{role.summary}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="business-muted">No team roles have been set up.</p>
-          )}
-        </section>
+                ))}
+                <button type="button" onClick={() => onOpen("Jobs")}>
+                  <span>Site visits</span>
+                  <b>{agenda.visits.length}</b>
+                </button>
+                {agenda.visits.map((v, i) => (
+                  <button type="button" key={i} onClick={() => onJob(v.jobId)}>
+                    <time>{visitTime.format(new Date(v.at))}</time>
+                    {v.title}
+                  </button>
+                ))}
+                <button type="button" onClick={() => onOpen("Reminders")}>
+                  <span>Reminders due</span>
+                  <b>{agenda.reminders.length}</b>
+                </button>
+                {agenda.reminders.map((r) => (
+                  <button type="button" key={r.id} onClick={() => onOpenReminder(r.id)}>
+                    {r.text}
+                  </button>
+                ))}
+              </div>
+            </aside>
+          </div>
+        ) : (
+          !records.error && <p role="status">Loading business activity...</p>
+        )}
+        {business.roles.length > 0 && (
+          <section>
+            <div className="business-toolbar">
+              <h2>The office</h2>
+              <button type="button" className="business-button" onClick={() => onOpen("Team")}>
+                Open office
+              </button>
+            </div>
+            <Office roles={business.roles} onSelect={onEmployee} />
+          </section>
+        )}
       </div>
+      {directory && transport && agenda && (
+        <Subcontractors
+          version={version}
+          transport={transport}
+          jobs={agenda.jobs}
+          close={() => showDirectory(false)}
+          onJob={onJob}
+        />
+      )}
     </BusinessPage>
-  );
-}
-
-function AgendaGroup({
-  title,
-  count,
-  onOpen,
-  children,
-}: {
-  title: string;
-  count: number;
-  onOpen: () => void;
-  children: ReactNode;
-}): JSX.Element {
-  return (
-    <div className="business-agenda-row" data-attention={count > 0}>
-      <h3>
-        <button type="button" className="business-text-button" onClick={onOpen}>
-          {title}
-        </button>
-      </h3>
-      <span className="business-agenda-count">{count}</span>
-      {count > 0 && <ul className="business-dashboard-list">{children}</ul>}
-    </div>
   );
 }

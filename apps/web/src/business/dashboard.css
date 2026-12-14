@@ -1,243 +1,309 @@
-.business-dashboard {
-  max-width: 80rem;
+﻿.business-dashboard {
+  max-width: 88rem;
   margin-inline: auto;
   overflow-wrap: anywhere;
+  container-type: inline-size;
 }
-
 .business-dashboard h2 {
-  margin: 0 0 0.6rem;
-  font: 400 clamp(1.65rem, 3vw, 2.35rem)/1.12 var(--business-heading);
+  margin: 0;
+  font: 400 clamp(1.7rem, 3vw, 2.4rem)/1.1 var(--business-heading);
   letter-spacing: -0.03em;
 }
-
-.business-dashboard h3,
-.business-dashboard p {
-  margin: 0;
+.business-dashboard h2 span {
+  color: var(--noctis-accent);
+  font:
+    500 1rem/1.5 Inter,
+    sans-serif;
+  letter-spacing: 0;
 }
-
 .business-dashboard h3 {
-  font-size: 0.925rem;
-  font-weight: 600;
+  margin: 0 0 8px;
+  font-size: 0.97rem;
 }
-
-.business-dashboard p {
+.business-dashboard p,
+.office-directory p,
+.business-conversation-link {
+  margin: 4px 0;
   color: var(--business-muted);
-  line-height: 1.55;
-}
-
-.business-dashboard-list {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  min-width: 0;
-}
-
-.business-text-button {
-  display: inline-block;
-  max-width: 100%;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--noctis-text);
-  font: inherit;
-  text-align: start;
-  text-decoration: underline;
-  text-decoration-color: var(--business-line);
-  text-underline-offset: 0.25em;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.business-text-button:hover {
-  text-decoration-color: var(--noctis-accent);
-}
-
-.business-home {
-  display: grid;
-  gap: clamp(26px, 5vw, 58px);
-  padding-block: 8px;
-}
-
-.business-agenda {
-  padding: clamp(16px, 3.3vw, 40px);
-  background: var(--noctis-surface);
-  border: 1px solid var(--business-line);
-  border-top: 2px solid var(--noctis-accent);
-  border-radius: 12px;
-}
-
-.business-agenda h2 {
-  margin-bottom: clamp(16px, 3vw, 27px);
-}
-
-.business-agenda-row {
-  display: grid;
-  grid-template-columns: minmax(8.5rem, 1fr) 2.5rem minmax(0, 2.3fr);
-  align-items: baseline;
-  gap: 8px 16px;
-  padding-block: 13px;
-  border-top: 1px solid var(--business-line);
-}
-
-.business-agenda-row:last-child {
-  padding-bottom: 0;
-}
-
-.business-agenda-count {
-  font: 400 1.55rem/1 var(--business-heading);
-  color: var(--business-muted);
-  text-align: center;
-}
-
-.business-agenda-row[data-attention="true"] .business-agenda-count {
-  color: var(--noctis-text);
-}
-
-.business-agenda-row ul,
-.business-home-team,
-.business-role-work {
-  color: var(--business-muted);
-  font-size: 0.9rem;
+  font-size: 0.89rem;
   line-height: 1.5;
 }
-
-.business-agenda-row time,
-.business-agenda-value {
-  display: inline-block;
-  margin-inline-end: 8px;
-  color: var(--noctis-text);
-  font-variant-numeric: tabular-nums;
+.business-dashboard-list,
+.business-pipeline-summary {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-
+.business-text-button {
+  max-width: 100%;
+  padding: 4px 0;
+  min-height: 30px;
+  background: transparent;
+  border: 0;
+  color: var(--noctis-text);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--business-line);
+}
+.business-text-button:hover {
+  color: var(--noctis-accent);
+}
+.business-home,
+.office-layout,
+.office-board,
+.business-role,
+.business-role-work,
+.office-directory {
+  display: grid;
+  gap: 22px;
+  align-items: start;
+}
+.business-home {
+  gap: 34px;
+}
+.office-board {
+  grid-template-columns: minmax(0, 1.9fr) minmax(16rem, 1fr);
+  gap: clamp(22px, 3vw, 54px);
+}
 .business-pipeline-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
-  margin: 18px 0 0;
-  padding: 0;
+  grid-template-columns: repeat(6, 1fr);
+  margin: 18px 0 12px;
   border-block: 1px solid var(--business-line);
-  list-style: none;
 }
-
-.business-pipeline-summary button {
-  display: grid;
-  width: 100%;
-  gap: 10px;
-  padding: 16px 12px;
-  border: 0;
-  border-top: 2px solid transparent;
-  background: transparent;
+.business-dashboard
+  :is(.business-pipeline-summary, .office-queue, .office-filters, .office-roster, .office-camera)
+  button {
   color: var(--business-muted);
   font: inherit;
-  text-align: start;
+  font-size: 0.84rem;
+  background: transparent;
+  border: 0;
   cursor: pointer;
+  text-align: left;
+  min-height: 40px;
 }
-
-.business-pipeline-summary button:hover {
-  border-top-color: var(--noctis-accent);
-  background: var(--noctis-surface);
+.business-pipeline-summary button {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 8px;
 }
-
 .business-pipeline-summary strong {
+  font: 400 1.9rem/1.2 var(--business-heading);
   color: var(--noctis-text);
-  font: 400 2rem/1 var(--business-heading);
-  font-variant-numeric: tabular-nums;
 }
-
-.business-home-team li {
-  display: grid;
-  grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr);
-  align-items: baseline;
-  gap: 4px 16px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--business-line);
-}
-
-.business-home-team button {
-  font-weight: 600;
-  justify-self: start;
-}
-
-.business-role {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
-  align-items: start;
-  gap: clamp(18px, 3vw, 42px);
-  padding-block: clamp(22px, 4vw, 50px);
-  border-bottom: 1px solid var(--business-line);
-}
-
-.business-role header p {
-  max-width: 36ch;
-}
-
-.business-role-form {
-  padding: clamp(14px, 2.5vw, 24px);
-  background: var(--noctis-surface);
-  border: 1px solid var(--business-line);
-  border-radius: 10px;
-}
-
-.business-role-controls {
+.office-filters,
+.office-camera {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  gap: 5px;
+}
+.office-filters button {
+  padding: 6px 10px;
+  border-radius: 7px;
+}
+.office-queue {
+  max-height: 19rem;
+  overflow: auto;
+}
+.office-queue button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+  padding: 12px 6px;
   gap: 12px;
+  border-bottom: 1px solid var(--business-line) !important;
 }
-
-.business-role-controls label {
-  flex-grow: 1;
+.office-queue button span {
+  color: var(--noctis-text);
+  font-size: 0.94rem;
 }
-
+.office-queue b,
+.office-queue time {
+  color: var(--noctis-accent);
+  font-weight: 500;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.office-queue p {
+  padding: 18px 6px;
+}
+.office-today {
+  padding: 22px;
+  background: var(--noctis-surface);
+  border-top: 2px solid var(--noctis-accent);
+  border-radius: 4px 4px 14px 14px;
+}
+.office-today h2 {
+  margin-bottom: 14px;
+}
+.office-layout {
+  grid-template-columns: minmax(0, 1.85fr) minmax(19rem, 1fr);
+}
+.office-floor {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--business-line);
+  background: var(--noctis-surface);
+  border-radius: 14px;
+}
+.business-home .office-floor {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 2.4fr) minmax(15rem, 1fr);
+}
+.office-stage {
+  position: relative;
+  background: radial-gradient(ellipse at 50% 45%, #354d63, #101e30 78%);
+  min-height: 260px;
+}
+.office-stage canvas {
+  display: block;
+  width: 100%;
+  height: clamp(275px, 39cqw, 600px);
+  touch-action: pan-y;
+}
+.office-camera {
+  position: absolute;
+  inset: auto auto 10px 10px;
+  background: #0a1322ed;
+  border: 1px solid #ffffff30;
+  border-radius: 20px;
+  overflow: hidden;
+  gap: 0;
+}
+.office-camera button {
+  padding: 0 10px;
+  min-width: 34px;
+  color: #ede8df !important;
+}
+.office-camera button:first-child,
+.office-camera button:last-child {
+  font-size: 1.4rem !important;
+  text-align: center !important;
+}
+.office-camera button:disabled {
+  opacity: 0.4;
+}
+.office-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  padding: 8px;
+  gap: 4px;
+  align-content: center;
+}
+.office-roster button {
+  display: flex;
+  flex-direction: column;
+  padding: 9px;
+  gap: 3px;
+  border-radius: 7px;
+}
+.office-roster strong {
+  color: var(--noctis-text);
+  font-weight: 550;
+}
+.office-roster span {
+  font-size: 0.77rem;
+}
+.business-dashboard
+  :is(.business-pipeline-summary, .office-queue, .office-filters, .office-roster, .office-camera)
+  button:is(:hover, [aria-pressed="true"]) {
+  background: var(--business-tint);
+  color: var(--noctis-accent);
+  box-shadow: inset 0 -2px var(--noctis-accent);
+}
+.business-role {
+  gap: 16px;
+  min-width: 0;
+}
+.business-role-form {
+  padding: 16px;
+  background: var(--noctis-surface);
+  border: 1px solid var(--business-line);
+  border-radius: 12px;
+}
+.business-role-controls {
+  display: grid;
+  gap: 14px;
+}
 .business-role-form .business-actions {
   justify-content: flex-start;
+  gap: 6px;
 }
-
-.business-role-work {
-  display: grid;
-  grid-column: 2;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(15px, 3vw, 28px);
+.business-role-form .business-button {
+  padding: 7px 10px;
 }
-
-.business-role-work h3 {
-  margin-bottom: 8px;
-  color: var(--noctis-text);
-}
-
 .business-conversation-link time {
-  display: inline-block;
-  margin-inline-start: 8px;
-  font-size: 0.8rem;
+  margin-left: 10px;
+  font-size: 0.75rem;
 }
-
-.business-conversation-link > span {
+.business-conversation-link span {
   display: block;
 }
-
-@media (max-width: 800px) {
-  .business-role {
+.office-directory {
+  gap: 12px;
+  padding-bottom: 15px;
+}
+.office-directory > div {
+  border-bottom: 1px solid var(--business-line);
+  padding: 8px 0;
+}
+.office-directory button {
+  display: block;
+}
+@container (max-width:900px) {
+  .office-board,
+  .business-home .office-floor,
+  .office-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-
+  .office-stage canvas {
+    height: clamp(265px, 65cqw, 520px);
+  }
+  .office-layout .office-roster {
+    display: flex;
+    overflow: auto;
+    scroll-snap-type: x proximity;
+  }
+  .office-layout .office-roster button {
+    flex: 0 0 118px;
+    scroll-snap-align: start;
+  }
   .business-role-work {
-    grid-column: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-
-@media (max-width: 580px) {
-  .business-agenda-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+@container (max-width:520px) {
+  .business-pipeline-summary {
+    grid-template-columns: repeat(3, 1fr);
   }
-
-  .business-agenda-row ul {
-    grid-column: 1 / -1;
-  }
-
-  .business-home-team li,
   .business-role-work {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 1fr;
+  }
+  .office-filters {
+    gap: 1px;
+  }
+  .office-filters button {
+    padding: 4px 5px;
+  }
+  .office-stage canvas {
+    height: 280px;
+  }
+  .office-camera {
+    bottom: 4px;
+    left: 4px;
+  }
+  .office-camera button {
+    padding: 0 6px;
+  }
+  .office-today {
+    padding: 14px;
   }
 }

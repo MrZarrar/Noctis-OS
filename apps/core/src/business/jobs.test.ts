@@ -13,6 +13,7 @@ import {
   getJob,
   listBooksEntries,
   moveJob,
+  recordPayment,
   taxYearOf,
   updateJob,
 } from "./jobs.js";
@@ -196,4 +197,70 @@ it("escapes CSV delimiters and neutralises spreadsheet formulas", () => {
   expect(booksCsv(listBooksEntries(kernel.db))).toContain(
     '1299,"Timber, fixings",,"\'=HYPERLINK(""example"")",',
   );
+});
+
+it("posts a deposit once, protects it and records only the balance on settlement", () => {
+  const { kernel, job } = setup();
+  const command = {
+    jobId: job.id,
+    expectedRevision: 0,
+    idempotencyKey: "first",
+    amount: 12000,
+    paidAt: "2026-12-02",
+  };
+  const first = recordPayment(kernel, actor, command);
+  expect(first).toMatchObject({
+    ok: true,
+    value: { stage: "enquiry", invoice: { receipts: [{ amount: 12000 }] } },
+  });
+  recordPayment(kernel, actor, command);
+  expect(booksSummary(kernel.db, {}).income).toBe(12000);
+  expect(
+    updateJob(kernel, actor, {
+      ...command,
+      expectedRevision: 1,
+      idempotencyKey: "erase",
+      patch: { invoice: null },
+    }).ok,
+  ).toBe(false);
+  expect(
+    recordPayment(kernel, actor, {
+      ...command,
+      expectedRevision: 1,
+      idempotencyKey: "excess",
+      amount: 31000,
+    }).ok,
+  ).toBe(false);
+  const receipt = listBooksEntries(kernel.db, {})[0];
+  if (!receipt) throw new Error("No receipt");
+  expect(
+    deleteBooksEntry(kernel, actor, {
+      entryId: receipt.id,
+      expectedRevision: 0,
+      idempotencyKey: "erase-deposit",
+    }).ok,
+  ).toBe(false);
+  expect(
+    recordPayment(kernel, actor, {
+      jobId: job.id,
+      expectedRevision: 1,
+      idempotencyKey: "balance",
+      paidAt: "2026-12-10",
+    }),
+  ).toMatchObject({ ok: true, value: { stage: "paid" } });
+  expect(listBooksEntries(kernel.db, {}).map((e) => e.amount)).toEqual([30000, 12000]);
+  expect(booksSummary(kernel.db, {}).income).toBe(42000);
+});
+it("refuses a second job with the same invoice number", () => {
+  const { kernel, customer } = setup();
+  expect(
+    createJob(kernel, actor, {
+      idempotencyKey: "duplicate",
+      customerId: customer.id,
+      trade: "Joinery",
+      title: "Door",
+      source: "phone",
+      invoice,
+    }).ok,
+  ).toBe(false);
 });

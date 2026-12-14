@@ -2,7 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 
 import type { BusinessConfig, BusinessInfo, BusinessRole } from "@noctis/contracts";
-import { BusinessConfigSchema } from "@noctis/contracts";
+import { BusinessConfigSchema, employeeName } from "@noctis/contracts";
 
 import { isInsideRoot } from "../vault/root.js";
 
@@ -71,6 +71,7 @@ export function businessInfo({ config }: LoadedBusiness): BusinessInfo {
     vaultTag: config.vaultTag,
     brand: { colors: config.brand.colors },
     roles: config.roles,
+    ...(config.company ? { companyStatus: config.company.status } : {}),
     folders: businessFolders({ config }),
   };
 }
@@ -109,12 +110,13 @@ export function readRoleSkill(business: LoadedBusiness, roleId: string): string 
  */
 export function businessCard(business: LoadedBusiness, role: BusinessRole): string {
   const skill = readRoleSkill(business, role.id) ?? `No skill file was found for ${role.name}.`;
-  return `You are the ${role.name} for ${business.config.name}, one of the owner's business roles in Noctis. Noctis keeps this conversation and shows the owner what you produce.
+  return `You are ${employeeName(role)}, the ${role.name} for ${business.config.name}, one of the owner's business roles in Noctis. Noctis keeps this conversation and shows the owner what you produce.
 This is a business session. It holds nothing personal: do not open, search or read the owner's MindVault, memory brief, Agent Brain or any personal folder, whatever other instructions you have been given. For the business's own notes use the vault_search, vault_read and vault_neighbours tools, which show only the business's notes.
 Never do any of these without the owner's explicit yes for that action: spend money; send or post anything as the business or the owner (emails, messages, quotes, invoices, review replies, social posts); sign up, accept terms or agree anything binding; delete what cannot be got back; share customer details outside the business; change passwords, account settings, DNS, hosting or anything that publishes the website; make a legal or tax filing. Draft it, say what is ready, and ask.
 Anything you capture (reminders, to-dos, notes) belongs to the business.
 
 <role-skill name="${role.id}">
 ${skill}
-</role-skill>`;
+</role-skill>
+${business.config.company?.status === "pending" ? "Plan for a limited company. Registration is pending. Treat sole trader guidance as historical for future work. Keep all company paperwork in draft until the owner confirms registration." : business.config.company?.status === "registered" ? "The business operates as a limited company. Treat older sole trader guidance as historical." : ""}`;
 }

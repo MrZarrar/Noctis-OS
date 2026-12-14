@@ -14,6 +14,7 @@ import {
   DeleteJobCommandSchema,
   DeleteTradespersonCommandSchema,
   MoveJobCommandSchema,
+  RecordPaymentCommandSchema,
   UpdateCustomerCommandSchema,
   UpdateJobCommandSchema,
   UpdateTradespersonCommandSchema,
@@ -37,6 +38,7 @@ import {
   listJobs as listBusinessJobs,
   listTradespeople,
   moveJob as moveBusinessJob,
+  recordPayment,
   summariseEntries,
   updateCustomer,
   updateJob as updateBusinessJob,
@@ -781,6 +783,11 @@ function replayDeletion(db: NoctisDatabase, id: string, type: string): unknown {
 const COMMANDS: Readonly<Record<string, CommandRoute>> = {
   "business.job.create": businessCommand(CreateJobCommandSchema, createBusinessJob, getBusinessJob),
   "business.job.update": businessCommand(UpdateJobCommandSchema, updateBusinessJob, getBusinessJob),
+  "business.job.record_payment": businessCommand(
+    RecordPaymentCommandSchema,
+    recordPayment,
+    getBusinessJob,
+  ),
   "business.job.move": businessCommand(MoveJobCommandSchema, moveBusinessJob, getBusinessJob),
   "business.job.delete": businessCommand(
     DeleteJobCommandSchema,
@@ -2882,20 +2889,34 @@ async function sendBusinessDocument(
   deps: ApiDeps,
   res: ServerResponse,
   jobId: string,
-  file: "quote.pdf" | "invoice.pdf",
+  file: "quote.pdf" | "invoice.pdf" | "contract.pdf" | "work-order.pdf",
   correlationId: string,
+  tradeId?: string | null,
 ): Promise<void> {
   const job = deps.business === undefined ? undefined : getBusinessJob(deps.kernel.db, jobId);
   if (deps.business === undefined || job === undefined) {
     send(res, 404, errorBody("not_found", "Business resource not found"), correlationId);
     return;
   }
-  const kind = file === "quote.pdf" ? "quote" : "invoice";
+  const kind =
+    file === "work-order.pdf"
+      ? "work-order"
+      : file === "contract.pdf"
+        ? "contract"
+        : file === "quote.pdf"
+          ? "quote"
+          : "invoice";
   let html: string;
   try {
     const customer =
       job.customerId === null ? undefined : getCustomer(deps.kernel.db, job.customerId);
-    html = documentHtml(deps.business, kind, job, customer);
+    html = documentHtml(
+      deps.business,
+      kind,
+      job,
+      customer,
+      kind === "work-order" && tradeId ? getTradesperson(deps.kernel.db, tradeId) : undefined,
+    );
   } catch (error) {
     if (!(error instanceof DocumentUnavailable)) throw error;
     send(res, 409, errorBody("unavailable", error.message), correlationId);
@@ -3383,7 +3404,9 @@ export async function handleRequest(
       }
       // The attachments folder is named once, inside the first segment, so a client
       // writes `/vault/files/attachments/cv.pdf` exactly as the note's embed reads.
-      const inside = relative.startsWith("attachments/") ? relative.slice("attachments/".length) : "";
+      const inside = relative.startsWith("attachments/")
+        ? relative.slice("attachments/".length)
+        : "";
       const file =
         deps.vaultRoot === undefined || inside === ""
           ? undefined
@@ -3485,10 +3508,20 @@ export async function handleRequest(
       req.method === "GET" &&
       segments[0] === "business" &&
       segments[1] === "jobs" &&
-      (segments[3] === "quote.pdf" || segments[3] === "invoice.pdf") &&
+      (segments[3] === "quote.pdf" ||
+        segments[3] === "invoice.pdf" ||
+        segments[3] === "contract.pdf" ||
+        segments[3] === "work-order.pdf") &&
       segments.length === 4
     ) {
-      await sendBusinessDocument(deps, res, segments[2] ?? "", segments[3], correlationId);
+      await sendBusinessDocument(
+        deps,
+        res,
+        segments[2] ?? "",
+        segments[3],
+        correlationId,
+        url.searchParams.get("trade"),
+      );
       return;
     }
 

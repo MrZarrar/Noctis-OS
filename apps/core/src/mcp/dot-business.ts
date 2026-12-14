@@ -18,6 +18,7 @@ import type { Result } from "@noctis/domain";
 import { z } from "zod";
 
 import type { LoadedBusiness } from "../business/config.js";
+import { roleBrief } from "../business/role-report.js";
 import { businessCard, businessInfo, findRole } from "../business/config.js";
 import {
   addBooksEntry,
@@ -176,7 +177,7 @@ export function registerDotBusiness(
     "record_payment",
     {
       description:
-        "Record money already received for a job invoice. This marks the job Paid and adds income to Books without sending or transferring money.",
+        "Record money already received for a job invoice. Supply the amount in pence for a part payment. Omitting it settles the remaining balance. This records income without transferring money.",
       inputSchema: { ...RecordPaymentCommandSchema.shape, dot: dotTransportMetadata },
       annotations: WRITE,
     },
@@ -304,6 +305,21 @@ export function registerDotBusiness(
     },
   );
 
+  server.registerTool(
+    "business_role_report",
+    {
+      description:
+        "When asked for a status report as an employee, use the role id from business_status (marketer means marketing). Respond as that role from its brief and current business records. No session or assignment is created.",
+      inputSchema: { dot: dotTransportMetadata, roleId: z.string().min(1).max(40) },
+      annotations: READ,
+    },
+    ({ roleId }) => {
+      const role = findRole(business, roleId);
+      return role
+        ? text(roleBrief(db, business, role, kernel.clock.now()))
+        : failure("Unknown role. Check business_status.");
+    },
+  );
   server.registerTool(
     "business_role",
     {

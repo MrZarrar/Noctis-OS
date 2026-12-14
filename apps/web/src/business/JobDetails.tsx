@@ -1,8 +1,17 @@
 import type { Job, JobStage } from "@noctis/contracts";
-import { JobStageSchema } from "@noctis/contracts";
+import { JobStageSchema, JobSchema, invoiceBalance, businessDate } from "@noctis/contracts";
 import { useState } from "react";
 import type { CoreTransport } from "../transport/CoreTransport.js";
-import { displayDate, displayTime, money, sources, stages, type JobsData } from "./records.js";
+import {
+  businessCommand,
+  poundsToPence,
+  displayDate,
+  displayTime,
+  money,
+  sources,
+  stages,
+  type JobsData,
+} from "./records.js";
 import { BusinessDialog, formText, Issue, useBusinessAction } from "./ui.js";
 import { JobEditor } from "./JobEditor.js";
 
@@ -36,7 +45,7 @@ export function JobDetails({
   const invoice = job.invoice;
   const quote = job.quote;
   // The branded PDF, rendered on the PC that runs Noctis. Absent where the transport cannot link files.
-  const pdf = (kind: "quote" | "invoice") =>
+  const pdf = (kind: "quote" | "invoice" | "contract") =>
     transport.contentUrl?.(`/business/jobs/${encodeURIComponent(job.id)}/${kind}.pdf`);
 
   return (
@@ -189,6 +198,19 @@ export function JobDetails({
                     </div>
                   )}
                 </dl>
+                {pdf("contract") && (
+                  <p>
+                    <a
+                      className="business-link"
+                      href={pdf("contract")}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Draft contract PDF
+                    </a>
+                    {!job.agreement && " (add terms in Edit job)"}
+                  </p>
+                )}
                 {pdf("quote") && (
                   <a className="business-link" href={pdf("quote")} target="_blank" rel="noreferrer">
                     Open quote PDF
@@ -251,6 +273,66 @@ export function JobDetails({
             ) : (
               <p className="business-muted">No invoice yet.</p>
             )}
+            {invoice?.receipts?.map((r) => (
+              <p key={r.id}>
+                Received {money(r.amount)} on {displayDate(r.date)} {r.method}
+              </p>
+            ))}
+            {invoice && !invoice.paidAt && (
+              <form
+                key={job.revision}
+                className="business-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const form = new FormData(event.currentTarget);
+                  void run(async () => {
+                    await businessCommand(
+                      transport,
+                      "job.record_payment",
+                      {
+                        jobId: job.id,
+                        expectedRevision: job.revision,
+                        idempotencyKey: crypto.randomUUID(),
+                        amount: poundsToPence(formText(form, "receipt")),
+                        paidAt: formText(form, "day"),
+                        method: formText(form, "method") || undefined,
+                      },
+                      JobSchema,
+                    );
+                    saved();
+                  });
+                }}
+              >
+                <h3>Outstanding {money(invoiceBalance(invoice))}</h3>
+                <div className="business-form-grid">
+                  <label>
+                    Amount received (GBP)
+                    <input name="receipt" inputMode="decimal" required />
+                  </label>
+                  <label>
+                    Date received
+                    <input
+                      name="day"
+                      type="date"
+                      required
+                      defaultValue={businessDate(new Date())}
+                      max={businessDate(new Date())}
+                    />
+                  </label>
+                  <label>
+                    Method
+                    <input name="method" maxLength={200} />
+                  </label>
+                </div>
+                <p className="business-muted">
+                  Record money already received. This adds income to Books.
+                </p>
+                <button className="business-button" disabled={busy}>
+                  Record payment
+                </button>
+                <Issue error={error} />
+              </form>
+            )}
             {invoice && pdf("invoice") && (
               <a className="business-link" href={pdf("invoice")} target="_blank" rel="noreferrer">
                 Open invoice PDF
@@ -264,6 +346,24 @@ export function JobDetails({
                 <strong>{money(job.costs.reduce((total, cost) => total + cost.amount, 0))}</strong>
               )}
             </h3>
+            <p className="business-muted">
+              Planned costs stay on this job. Record purchases and subcontractor payments in Books
+              when paid.
+            </p>
+            {data.tradespeople
+              .filter((t) => job.costs.some((c) => c.kind === "trade" && c.tradespersonId === t.id))
+              .map((t) => {
+                const url = transport.contentUrl?.(
+                  `/business/jobs/${job.id}/work-order.pdf?trade=${t.id}`,
+                );
+                return url ? (
+                  <p key={t.id}>
+                    <a href={url} target="_blank" rel="noreferrer" className="business-link">
+                      Draft work order for {t.name}
+                    </a>
+                  </p>
+                ) : null;
+              })}
             {job.costs.length ? (
               <ul className="business-line-list">
                 {job.costs.map((cost, index) => (

@@ -66,7 +66,7 @@ export function Books({
   return (
     <BusinessPage
       title="Books"
-      introduction="CSV exports use the selected transaction period."
+      introduction="Cash received and paid. Exports use the selected dates."
       actions={
         <>
           <button
@@ -215,7 +215,7 @@ function Period({
         <p>
           {displayDate(range.from)} to {displayDate(range.to)}
         </p>
-        <p className="business-profit-label">Profit</p>
+        <p className="business-profit-label">Net cash movement</p>
         <strong className="business-profit" data-negative={summary.profit < 0}>
           {money(summary.profit)}
         </strong>

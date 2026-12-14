@@ -27,3 +27,4 @@ export type { IntelligenceState, IntelligenceProfile } from "./intelligence/core
 export { VESPER_PROFILE } from "./intelligence/core.js";
 export { visualForIdentity } from "./intelligence/visual.js";
 export type { IdentityVisual } from "./intelligence/visual.js";
+export { Office, employeeName } from "./Office.js";

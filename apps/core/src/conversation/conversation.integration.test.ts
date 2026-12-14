@@ -3236,6 +3236,7 @@ describe("a business role conversation", () => {
     const { payload } = lastTurnJob(node);
     expect(payload.businessCard).toContain("Example Joinery");
     expect(payload.businessCard).toContain("Record every receipt.");
+    expect(payload.businessCard).toContain("leadSources");
     expect(payload.prompt).toBe("prompt books-1");
 
     const listed = (await read(core, "/conversations?identityId=vesper&scope=business")).body

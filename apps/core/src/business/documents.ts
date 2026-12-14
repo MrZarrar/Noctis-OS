@@ -1,13 +1,13 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { extname, join } from "node:path";
 
-import type { Customer, Job } from "@noctis/contracts";
+import { invoiceBalance, type Customer, type Job } from "@noctis/contracts";
 
 import { isInsideRoot } from "../vault/root.js";
 import type { LoadedBusiness } from "./config.js";
 import { LOGO_TYPES } from "./config.js";
 
-export type DocumentKind = "quote" | "invoice";
+export type DocumentKind = "quote" | "invoice" | "contract" | "work-order";
 
 export class DocumentUnavailable extends Error {}
 
@@ -53,13 +53,14 @@ const BUILT_IN = `<!doctype html><html><head><meta charset="utf-8"><style>
   .meta { color: #555; }
 </style></head><body>
 <header><img src="{{logo}}" alt=""><strong>{{businessName}}</strong></header>
+{{company}}
 <h1>{{heading}} {{number}}</h1>
 <p class="meta">{{date}}{{dueLine}}</p>
 <p><strong>{{customerName}}</strong><br>{{customerAddress}}</p>
 <p>{{title}}</p>
 <table><thead><tr><th>Description</th><th class="amount">Amount</th></tr></thead><tbody>{{lines}}</tbody></table>
 <p class="total">Total {{total}}</p>
-</body></html>`;
+{{balance}}{{agreement}}</body></html>`;
 
 /**
  * A quote or invoice as HTML, from the business's own template or a plain built-in one.
@@ -70,22 +71,75 @@ export function documentHtml(
   kind: DocumentKind,
   job: Job,
   customer: Customer | undefined,
+  trade?: { id: string; name: string },
 ): string {
+  if (kind === "work-order") {
+    if (!trade) throw new DocumentUnavailable("Select a subcontractor.");
+    const costs = job.costs.filter((c) => c.kind === "trade" && c.tradespersonId === trade.id);
+    if (!costs.length) throw new DocumentUnavailable("Add an agreed cost for this subcontractor.");
+    const total = costs.reduce((sum, c) => sum + c.amount, 0);
+    const order = {
+      ...job,
+      title: "Work order " + job.id.slice(-6),
+      quote: { lines: [{ description: job.trade, amount: total }], total },
+      invoice: null,
+      agreement:
+        "Confirm the specification, site access, agreed dates and payment arrangements before accepting work.",
+    };
+    return documentHtml(business, "contract", order, undefined, trade);
+  }
   const quote = job.quote ?? undefined;
   const invoice = job.invoice ?? undefined;
-  if (kind === "quote" && quote === undefined)
+  if (kind !== "invoice" && quote === undefined)
     throw new DocumentUnavailable("This job has no quote.");
   if (kind === "invoice" && invoice === undefined)
     throw new DocumentUnavailable("This job has no invoice.");
 
-  const lines = quote?.lines ?? [{ description: job.title, amount: invoice?.amount ?? 0 }];
+  const lines = (kind === "invoice" && quote?.total !== invoice?.amount
+    ? undefined
+    : quote?.lines) ?? [{ description: job.title, amount: invoice?.amount ?? 0 }];
   const total = kind === "invoice" ? (invoice?.amount ?? 0) : (quote?.total ?? 0);
+  const company = business.config.company;
   const values: Record<string, string> = {
+    company:
+      company?.status === "registered"
+        ? "<p>" +
+          escape(
+            [
+              company.legalName,
+              "Company number " + company.number,
+              company.jurisdiction,
+              "Registered office " + company.office,
+            ].join(" / "),
+          ) +
+          "</p>"
+        : company?.status === "pending"
+          ? "<p><strong>Draft / Registration pending</strong></p>"
+          : "",
+    balance:
+      kind === "invoice" && invoice
+        ? "<p>Received " +
+          formatPounds(invoice.amount - invoiceBalance(invoice)) +
+          " / Balance " +
+          formatPounds(invoiceBalance(invoice)) +
+          "</p>"
+        : "",
     businessName: escape(business.config.name),
     logo: logoDataUri(business),
     accent: business.config.brand.colors.accent,
     background: business.config.brand.colors.background,
-    heading: kind === "quote" ? "Quote" : "Invoice",
+    heading:
+      kind === "contract" && trade
+        ? "Draft subcontractor work order"
+        : kind === "contract"
+          ? "Draft customer agreement"
+          : kind === "quote"
+            ? "Quote"
+            : "Invoice",
+    agreement:
+      kind === "contract"
+        ? `<h2>Scope and terms</h2><div style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(job.agreement || "Add the agreed scope, exclusions, timing, payment schedule and change process.")}</div><p class="meta">Draft for review only. Confirm the contracting parties, terms and cancellation arrangements before signing.</p>`
+        : "",
     number: escape(kind === "invoice" ? (invoice?.number ?? "") : ""),
     date: escape(kind === "invoice" ? date(invoice?.issuedAt) : date(job.updatedAt)),
     dueLine: escape(
@@ -97,7 +151,7 @@ export function documentHtml(
           ? ""
           : ` · Valid until ${quote.validUntil}`,
     ),
-    customerName: escape(customer?.name ?? ""),
+    customerName: escape(trade?.name ?? customer?.name ?? ""),
     customerAddress: escape([customer?.address, customer?.postcode].filter(Boolean).join(", ")),
     title: escape(job.title),
     lines: lines
@@ -109,10 +163,9 @@ export function documentHtml(
     total: formatPounds(total),
   };
 
-  return (ownTemplate(business, kind) ?? BUILT_IN).replace(
-    /\{\{(\w+)\}\}/g,
-    (match, key: string) => values[key] ?? match,
-  );
+  return (
+    kind === "contract" || company ? BUILT_IN : (ownTemplate(business, kind) ?? BUILT_IN)
+  ).replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
 }
 
 /**

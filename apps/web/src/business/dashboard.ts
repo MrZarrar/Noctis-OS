@@ -5,8 +5,11 @@ import {
   ReminderSchema,
   UuidSchema,
   businessDate,
+  invoiceBalance,
   type BusinessRole,
   type JobStage,
+  type Job,
+  type ModelRef,
 } from "@noctis/contracts";
 import { z } from "zod";
 import { productivityCommand } from "../core-client.js";
@@ -61,20 +64,28 @@ export const roleModels = {
   "gpt-6.1-sol": "GPT-6.1 Sol",
 } as const;
 
-export type RoleModel = keyof typeof roleModels;
-
-function isRoleModel(model: string | null): model is RoleModel {
-  return model !== null && Object.hasOwn(roleModels, model);
+export type RoleModel = string;
+export function officeModels(models: readonly ModelRef[]): Record<string, string> {
+  const entries = new Map<string, string>();
+  for (const m of models)
+    if (m.providerId === "codex" && !entries.has(m.model)) entries.set(m.model, m.label ?? m.model);
+  return entries.size ? Object.fromEntries(entries) : roleModels;
 }
 
-export function roleModel(role: BusinessRole, storage?: Pick<Storage, "getItem">): RoleModel {
+export function roleModel(
+  role: BusinessRole,
+  storage?: Pick<Storage, "getItem">,
+  options: Record<string, string> = roleModels,
+): RoleModel {
   try {
     const saved = (storage ?? globalThis.localStorage)?.getItem(`noctis.roleModel.${role.id}`);
-    if (saved !== undefined && isRoleModel(saved)) return saved;
+    if (saved && Object.hasOwn(options, saved)) return saved;
   } catch {
     // The configured model still works when the browser blocks storage.
   }
-  return isRoleModel(role.model) ? role.model : "gpt-6.1-terra";
+  return Object.hasOwn(options, role.model)
+    ? role.model
+    : (Object.keys(options)[0] ?? "gpt-6.1-terra");
 }
 
 export function storeRoleModel(
@@ -160,16 +171,56 @@ export async function loadBusinessHome(transport: CoreTransport, now = new Date(
 
   return {
     today,
+    jobs,
+    queue: workQueue(jobs, today),
     approvals: approvals.filter(isWaiting),
     visits: jobs
+      .filter((job) => job.stage !== "lost")
       .flatMap((job) => job.visits.map((visit) => ({ ...visit, jobId: job.id, title: job.title })))
       .filter(({ at }) => businessDate(new Date(at)) === today)
       .toSorted((first, second) => Date.parse(first.at) - Date.parse(second.at)),
     enquiries: jobs.filter(({ stage }) => stage === "enquiry"),
     invoices: jobs.flatMap(({ id, title, invoice }) =>
-      invoice && !invoice.paidAt ? [{ ...invoice, jobId: id, title }] : [],
+      invoice && !invoice.paidAt
+        ? [{ ...invoice, amount: invoiceBalance(invoice), jobId: id, title }]
+        : [],
     ),
     reminders: reminders.filter(({ business, status }) => business && status === "due"),
     pipeline,
   };
+}
+
+export function workQueue(jobs: readonly Job[], today: string) {
+  return jobs
+    .flatMap((job) => {
+      if (job.stage === "lost" || job.invoice?.paidAt) return [];
+      const due = job.invoice?.dueAt;
+      const overdue = due && (due.includes("T") ? businessDate(new Date(due)) : due) < today;
+      const action = overdue
+        ? "Overdue"
+        : job.stage === "done" && !job.invoice
+          ? "Raise invoice"
+          : job.stage === "enquiry" && !job.quote
+            ? "Prepare quote"
+            : job.quote &&
+                !job.quote.sentAt &&
+                !job.quote.acceptedAt &&
+                ["enquiry", "quoted"].includes(job.stage)
+              ? "Review quote"
+              : job.stage === "quoted" && job.quote?.acceptedAt
+                ? "Book visit"
+                : job.stage === "booked" &&
+                    !job.tradespersonIds.length &&
+                    !job.visits.some((v) => v.tradespersonIds.length)
+                  ? "Assign trade"
+                  : job.stage === "booked" && !job.visits.length
+                    ? "Schedule visit"
+                    : undefined;
+      return action ? [{ job, action }] : [];
+    })
+    .sort(
+      (a, b) =>
+        Number(b.action === "Overdue") - Number(a.action === "Overdue") ||
+        a.job.updatedAt.localeCompare(b.job.updatedAt),
+    );
 }

@@ -5,6 +5,7 @@ import {
   JobSchema,
   TradespersonSchema,
   businessDate,
+  invoiceBalance,
   type AddBooksEntryCommandSchema,
   type BooksEntry,
   type BooksRange,
@@ -317,16 +318,26 @@ function ledgerDate(date: string): string {
 function postInvoice(db: NoctisDatabase, job: Job): Result<Job> {
   const entry = getBooksEntry(db, job.id);
   const invoice = job.invoice;
+  if (
+    invoice &&
+    listJobs(db).some(
+      (other) =>
+        other.id !== job.id && other.invoice?.number.toLowerCase() === invoice.number.toLowerCase(),
+    )
+  )
+    return refused("That invoice number is already in use.");
+  const remaining = invoice
+    ? invoice.amount - (invoice.receipts ?? []).reduce((sum, r) => sum + r.amount, 0)
+    : 0;
   if (job.stage === "paid" && !invoice)
     return refused("Add an invoice before moving this job to Paid.");
   if (
     entry &&
-    (!invoice?.paidAt ||
-      entry.amount !== invoice.amount ||
-      entry.date !== ledgerDate(invoice.paidAt))
+    (!invoice?.paidAt || entry.amount !== remaining || entry.date !== ledgerDate(invoice.paidAt))
   ) {
     return refused("The recorded payment amount and date are locked to the books entry.");
   }
+  if (entry && job.stage !== "paid") return refused("A settled invoice must stay in Paid.");
   if (!invoice || (job.stage !== "paid" && !invoice.paidAt) || entry) return ok(job);
   const paidAt = invoice.paidAt ?? ledgerDate(job.updatedAt);
   // A generated income entry uses the job ID in the separate ledger table.
@@ -334,7 +345,7 @@ function postInvoice(db: NoctisDatabase, job: Job): Result<Job> {
     id: job.id,
     date: ledgerDate(paidAt),
     kind: "income",
-    amount: invoice.amount,
+    amount: remaining,
     category: "Job invoice",
     jobId: job.id,
     revision: 0,
@@ -388,6 +399,23 @@ function changeJob(
     if (!valid.ok) return valid;
     const posted = postInvoice(db, next);
     if (!posted.ok) return posted;
+    const receipts = next.invoice?.receipts ?? [];
+    if (receipts.length > (current.invoice?.receipts?.length ?? 0)) {
+      const receipt = receipts.at(-1);
+      if (!receipt || getBooksEntry(db, receipt.id)) return refused("Invalid receipt.");
+      books.save(db, {
+        id: receipt.id,
+        jobId: next.id,
+        date: receipt.date,
+        amount: receipt.amount,
+        kind: "income",
+        category: "Job part payment",
+        note: receipt.method,
+        revision: 0,
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
     const { stage } = posted.value;
     const change =
       stage === current.stage
@@ -416,6 +444,7 @@ export function updateJob(
     photoLinks: "photos",
     tradespersonIds: "tradespeople",
     visits: "visits",
+    agreement: "agreement terms",
     quote: "quote",
     invoice: "invoice",
     costs: "costs",
@@ -427,6 +456,15 @@ export function updateJob(
       Object.entries(command.patch).filter(([, value]) => value !== undefined),
     );
     const next = JobSchema.parse({ ...job, ...patch });
+    if (job.invoice?.receipts?.length || job.invoice?.paidAt) {
+      if (
+        !next.invoice ||
+        next.invoice.number !== job.invoice.number ||
+        next.invoice.amount !== job.invoice.amount
+      )
+        return refused("The invoice number and total are locked after a payment.");
+      next.invoice.receipts = job.invoice.receipts;
+    }
     const fields = (Object.keys(labels) as (keyof typeof labels)[])
       .filter((key) => JSON.stringify(next[key]) !== JSON.stringify(job[key]))
       .map((key) => labels[key]);
@@ -457,6 +495,26 @@ export function recordPayment(
 ): Result<Job> {
   return changeJob(kernel, context, "business.job.record_payment", command, (job) => {
     if (!job.invoice) return refused("Add an invoice before recording a payment.");
+    if (job.invoice.paidAt) return refused("This invoice is settled.");
+    const remaining = invoiceBalance(job.invoice);
+    if (command.amount !== undefined) {
+      if (command.amount <= 0 || command.amount > remaining)
+        return refused("Enter a payment within the outstanding balance.");
+      if (command.amount < remaining) {
+        const previous = job.invoice.receipts ?? [];
+        if (previous.length >= 200) return refused("Too many part payments.");
+        const receipt = {
+          id: kernel.ids.nextId(),
+          date: ledgerDate(command.paidAt ?? now(kernel)),
+          method: command.method,
+          amount: command.amount,
+        };
+        return ok({
+          job: { ...job, invoice: { ...job.invoice, receipts: [...previous, receipt] } },
+          change: "Part payment recorded",
+        });
+      }
+    }
     const invoice = {
       ...job.invoice,
       paidAt: command.paidAt ?? job.invoice.paidAt ?? now(kernel),
@@ -472,6 +530,8 @@ export function deleteJob(
   command: z.infer<typeof DeleteJobCommandSchema>,
 ): Result<{ id: string }> {
   return mutate(kernel, context, "business.job.delete", jobs, command.jobId, command, (db, job) => {
+    if (job.invoice?.paidAt || job.invoice?.receipts?.length)
+      return refused("The books retain jobs with received payments.");
     jobs.delete(db, job.id);
     return ok({ id: job.id });
   });
@@ -506,7 +566,7 @@ export function deleteBooksEntry(
     command.entryId,
     command,
     (db, current) => {
-      if (current.id === current.jobId)
+      if (current.kind === "income" && current.jobId)
         return refused("The books retain income recorded against a paid invoice.");
       books.delete(db, current.id);
       return ok({ id: current.id });

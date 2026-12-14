@@ -94,6 +94,7 @@ const job = {
     )
     .max(200)
     .default([]),
+  agreement: note.optional(),
   quote: JobQuoteSchema.nullish(),
   invoice: JobInvoiceSchema.nullish(),
   costs: z
@@ -127,6 +128,21 @@ export const JobSchema = z
   .object({
     ...record,
     ...job,
+    invoice: JobInvoiceSchema.extend({
+      receipts: z
+        .array(
+          z
+            .object({
+              id: UuidSchema,
+              amount: PenceSchema.positive(),
+              date: BusinessDateSchema,
+              method: name.optional(),
+            })
+            .strict(),
+        )
+        .max(200)
+        .optional(),
+    }).nullish(),
     stage: JobStageSchema,
     timeline: z.array(z.object({ at: UtcTimestampSchema, actor: name, change: note }).strict()),
   })
@@ -212,12 +228,22 @@ export const DeleteBooksEntryCommandSchema = z
   .object({ ...revision, entryId: UuidSchema })
   .strict();
 export const RecordPaymentCommandSchema = z
-  .object({ ...jobMutation, paidAt: dateOrTimestamp.optional(), method: name.optional() })
+  .object({
+    ...jobMutation,
+    amount: PenceSchema.positive().optional(),
+    paidAt: dateOrTimestamp.optional(),
+    method: name.optional(),
+  })
   .strict();
 
 export type Customer = z.infer<typeof CustomerSchema>;
 export type Tradesperson = z.infer<typeof TradespersonSchema>;
 export type Job = z.infer<typeof JobSchema>;
+export function invoiceBalance(invoice: NonNullable<Job["invoice"]>) {
+  return invoice.paidAt
+    ? 0
+    : invoice.amount - (invoice.receipts ?? []).reduce((sum, r) => sum + r.amount, 0);
+}
 export type JobStage = z.infer<typeof JobStageSchema>;
 export type BooksEntry = z.infer<typeof BooksEntrySchema>;
 export type BooksRange = z.infer<typeof BooksRangeSchema>;

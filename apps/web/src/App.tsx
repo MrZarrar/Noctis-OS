@@ -172,6 +172,8 @@ function Workbench({
   /** Absent for the packaged shell and a token build, which have no session to end. */
   onSignedOut?: () => void;
 }): JSX.Element {
+  const [officeRole, setOfficeRole] = useState<string>();
+  const [jobFocus, setJobFocus] = useState<string>();
   const [productivityFocus, setProductivityFocus] = useState<{ id: string; task: boolean }>();
   usePalaceSession(transport);
   const initialPage = useRef(pageFor(businessOn, linkedScreen(window.location.href)));
@@ -396,6 +398,8 @@ function Workbench({
 
   /** `list` false is the core's way in: it means "the chat I am in", not "my chats". */
   const select = (item: RailItem, list = true): void => {
+    setJobFocus(undefined);
+    setOfficeRole(undefined);
     setProductivityFocus(undefined);
     if (item === "Threads" && list) {
       setThreadsList(true);
@@ -636,6 +640,14 @@ function Workbench({
             transport={transport}
             version={conversation.businessRevision ?? 0}
             onOpen={select}
+            onJob={(id) => {
+              select("Jobs");
+              setJobFocus(id);
+            }}
+            onEmployee={(id) => {
+              select("Team");
+              setOfficeRole(id);
+            }}
             onOpenReminder={(id) => {
               setProductivityFocus({ id, task: false });
               show("Reminders");
@@ -645,6 +657,8 @@ function Workbench({
 
         {businessOn && business && active === "Team" && (
           <Team
+            initialRole={officeRole}
+            models={conversation.models}
             roles={business.roles}
             transport={transport}
             version={conversation.businessRevision ?? 0}
@@ -658,6 +672,7 @@ function Workbench({
 
         {businessOn && active === "Jobs" && (
           <Jobs
+            focus={jobFocus}
             transport={transport}
             version={conversation.businessRevision ?? 0}
             onOpenTodo={(id) => {

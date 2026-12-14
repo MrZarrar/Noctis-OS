@@ -44,6 +44,13 @@ function business(): string {
       },
       roles: [
         {
+          id: "marketing",
+          name: "Marketing",
+          summary: "Inbound channels",
+          runner: "jarvis",
+          model: "gpt-6.1-sol",
+        },
+        {
           id: "bookkeeper",
           name: "Bookkeeper",
           summary: "The books",
@@ -234,4 +241,34 @@ it("starts a role session on the role's ChatGPT model", async () => {
     kind: "message",
     command: { threadId: THREAD, model: { providerId: "codex", model: "gpt-6.1-terra" } },
   });
+});
+
+it("reports only this role's work and recorded lead sources without launching a session", async () => {
+  const t = await setup();
+  const dot = await t.connect("dot");
+  for (const body of ["Bookkeeper: Reconcile", "Manager: Unrelated"])
+    await call(dot, "create_business_todo", { text: body });
+  const customer = JSON.parse(
+    text(await call(dot, "add_customer", { name: "Private Client", idempotencyKey: "client" })),
+  ) as { id: string };
+  await call(dot, "add_enquiry", {
+    customerId: customer.id,
+    title: "Fit door",
+    source: "website",
+    trade: "Joinery",
+    idempotencyKey: "lead",
+  });
+  const result = text(await call(dot, "business_role_report", { roleId: "bookkeeper" }));
+  expect(result).toContain("Record every receipt.");
+  expect(result).toContain("Reconcile");
+  expect(result).toContain('"website":1');
+  expect(result).not.toContain("Unrelated");
+  expect(result).not.toContain("Private Client");
+  const marketing = text(await call(dot, "business_role_report", { roleId: "marketing" }));
+  expect(marketing).toContain("Cleo");
+  expect(marketing).toContain('"website":1');
+  expect(marketing).not.toContain("Reconcile");
+  expect(marketing).not.toContain("unpaidPence");
+  expect(t.calls).toEqual([]);
+  expect((await call(dot, "business_role_report", { roleId: "unknown" })).isError).toBe(true);
 });

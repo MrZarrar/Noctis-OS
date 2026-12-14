@@ -190,3 +190,27 @@ it("loads the owner's agenda and stage counts using the London business date", a
   expect(agenda.reminders.map(({ id: reminderId }) => reminderId)).toEqual([id(9)]);
   expect(agenda.pipeline).toEqual({ enquiry: 1, quoted: 0, booked: 1, done: 1, paid: 1, lost: 1 });
 });
+
+it("offers the live personal model catalogue, with no employer account or duplicates", async () => {
+  const { officeModels } = await import("./dashboard.js");
+  expect(
+    officeModels([
+      { providerId: "codex", model: "custom", label: "Personal" },
+      { providerId: "codex", model: "custom" },
+      { providerId: "claude", model: "work" },
+    ]),
+  ).toEqual({ custom: "Personal" });
+});
+it("prioritises overdue money and unfinished paperwork, excluding lost work", async () => {
+  const { workQueue } = await import("./dashboard.js");
+  const { JobSchema } = await import("@noctis/contracts");
+  const invoice = { amount: 20000, number: "1", issuedAt: "2026-05-01", dueAt: "2026-06-01" };
+  expect(
+    workQueue(
+      [job(1, "done"), job(2, "lost"), { ...job(3, "done"), invoice }, job(4, "paid")].map((j) =>
+        JobSchema.parse(j),
+      ),
+      "2026-06-02",
+    ).map((x) => x.action),
+  ).toEqual(["Overdue", "Raise invoice"]);
+});

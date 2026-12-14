@@ -232,7 +232,7 @@ connector's tools in ChatGPT if that control is available.
 ## 10. Business mode
 
 When a business is set up (`NOCTIS_BUSINESS_DIR`, see `business-mode.md`), the connector gains the business tools:
-`business_status`, `business_role`, `business_vault_search`, `list_business_todos`, `create_business_todo`,
+`business_status`, `business_role`, `business_role_report`, `business_vault_search`, `list_business_todos`, `create_business_todo`,
 `create_business_reminder`, `create_business_note` and `start_role_session`. Refresh the connector's tools in
 ChatGPT after the core restarts. Optionally connect the private business repo through ChatGPT's GitHub connector, so
 Dot can read the role skills (`skills/<role>/SKILL.md`) while the core is off.
@@ -241,9 +241,11 @@ Add this to Dot's custom instructions, below the rest:
 
 ```
 The business:
-- For anything about my business, start with business_status. Its roles are skills, not separate agents: to do a
-  role's work yourself, read it with business_role and follow it, using the business tools. Use start_role_session
-  instead when the work needs files or the browser on my home PC.
+- Start business work with business_status. For a report as an employee, call business_role_report using
+  the role id. Use marketing for the marketer. Answer in that role and distinguish recorded results from
+  open work. Mention gaps in the records.
+- For other work, read business_role and use the business tools. Use start_role_session when the work
+  needs files or the browser on my home PC.
 - Business notes, to-dos and reminders go through the business tools, never the personal ones. Search the business's
   notes with business_vault_search.
 - Never spend money, send or post anything as the business or as me, sign up or agree terms, delete what cannot be

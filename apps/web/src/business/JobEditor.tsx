@@ -94,6 +94,7 @@ export function JobEditor({
     </option>
   ));
   const paid = Boolean(job.invoice?.paidAt);
+  const locked = paid || Boolean(job.invoice?.receipts?.length);
   const todoOptions = data.todos.map(({ id, text }) => ({ id, label: text }));
   const conversationOptions = data.conversations.map(({ id, title }) => ({ id, label: title }));
 
@@ -122,6 +123,7 @@ export function JobEditor({
             tradespersonIds: selectedValues(form, "tradespeople"),
             todoIds: selectedValues(form, "todos"),
             threadIds: selectedValues(form, "conversations"),
+            agreement: formText(form, "agreement"),
             quote: quoteLines.length
               ? {
                   lines: quoteLines,
@@ -315,6 +317,22 @@ export function JobEditor({
         />
       </section>
       <section className="business-detail-section">
+        <h3>Customer agreement</h3>
+        <label>
+          Agreement terms
+          <textarea
+            name="agreement"
+            rows={5}
+            defaultValue={job.agreement}
+            maxLength={20000}
+            placeholder="Scope, exclusions, dates, payments and how changes are agreed"
+          />
+        </label>
+        <p className="business-muted">
+          The draft uses the saved quote. Review the terms before sharing.
+        </p>
+      </section>
+      <section className="business-detail-section">
         <h3>Invoice</h3>
         <div className="business-form-grid">
           <label className="business-full">
@@ -322,7 +340,8 @@ export function JobEditor({
             <input
               value={invoiceNumber}
               onChange={(event) => setInvoiceNumber(event.target.value)}
-              required={paid}
+              required={locked}
+              readOnly={locked}
               maxLength={200}
             />
           </label>
@@ -333,8 +352,8 @@ export function JobEditor({
                 <input
                   name="invoiceAmount"
                   inputMode="decimal"
-                  defaultValue={currencyValue(job.invoice?.amount)}
-                  readOnly={paid}
+                  defaultValue={currencyValue(job.invoice?.amount ?? job.quote?.total)}
+                  readOnly={locked}
                   required
                 />
               </label>
@@ -369,7 +388,10 @@ export function JobEditor({
         </div>
       </section>
       <section className="business-detail-section">
-        <h3>Costs</h3>
+        <h3>Planned costs</h3>
+        <p className="business-muted">
+          Select a subcontractor on a trade cost to prepare their work order.
+        </p>
         <Rows
           label="Cost"
           rows={costs}

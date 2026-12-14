@@ -1,10 +1,11 @@
-import type { BusinessRole } from "@noctis/contracts";
+import { Office, employeeName } from "@noctis/ui";
+import type { BusinessRole, ModelRef } from "@noctis/contracts";
 import { useId, useRef, useState } from "react";
 import {
   giveToJarvis,
   loadTeam,
   roleModel,
-  roleModels,
+  officeModels,
   roleWork,
   runInNoctis,
   storeRoleModel,
@@ -19,22 +20,32 @@ import "../business/dashboard.css";
 export function Team({
   transport,
   roles,
+  models,
+  initialRole,
   version,
   onOpenThread,
   onOpenTodo,
 }: {
   transport: CoreTransport | undefined;
   roles: readonly BusinessRole[];
+  models: readonly ModelRef[];
+  initialRole: string | undefined;
   version: number;
   onOpenThread: (id: string) => void;
   onOpenTodo: (id: string) => void;
 }): JSX.Element {
   const records = useBusinessRecords(transport, loadTeam, version);
+  const [selected, setSelected] = useState(initialRole ?? roles[0]?.id);
+  const data = records.data;
+  const counts = data
+    ? new Map(roles.map((r) => [r.id, roleWork(r, data).todos.length]))
+    : undefined;
+  const choices = officeModels(models);
 
   return (
     <BusinessPage
-      title="Team"
-      introduction="See who handles each part of the business and give them work."
+      title="The office"
+      introduction="Select a desk for a report or an assignment. Numbers beside names count open tasks."
       actions={
         <button type="button" className="business-button business-quiet" onClick={records.refresh}>
           Refresh
@@ -48,72 +59,80 @@ export function Team({
           Loading team activity…
         </p>
       )}
-      <div className="business-dashboard">
-        {roles.map((role) => {
-          const work = records.data && roleWork(role, records.data);
-          return (
-            <article className="business-role" key={role.id} aria-label={role.name}>
-              <header>
-                <h2>{role.name}</h2>
-                <p>{role.summary}</p>
-              </header>
-              {transport && (
-                <RoleActions
-                  role={role}
-                  transport={transport}
-                  refresh={records.refresh}
-                  onOpenThread={onOpenThread}
-                />
-              )}
-              {work && (
-                <div className="business-role-work">
-                  <div>
-                    <h3>Open to-dos</h3>
-                    {work.todos.length ? (
-                      <ul className="business-dashboard-list">
-                        {work.todos.map(({ id, text }) => (
-                          <li key={id}>
-                            <button
-                              className="business-text-button"
-                              type="button"
-                              onClick={() => onOpenTodo(id)}
-                            >
-                              {text}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p>No open to-dos.</p>
-                    )}
+      <div className="business-dashboard office-layout">
+        {roles.length > 0 && (
+          <Office roles={roles} selected={selected} counts={counts} onSelect={setSelected} />
+        )}
+        {roles
+          .filter((r) => r.id === selected)
+          .map((role) => {
+            const work = records.data && roleWork(role, records.data);
+            return (
+              <article className="business-role" key={role.id} aria-label={role.name}>
+                <header>
+                  <h2>
+                    {employeeName(role)} <span>{role.name}</span>
+                  </h2>
+                  <p>{role.summary}</p>
+                </header>
+                {transport && (
+                  <RoleActions
+                    role={role}
+                    choices={choices}
+                    transport={transport}
+                    refresh={records.refresh}
+                    onOpenThread={onOpenThread}
+                  />
+                )}
+                {work && (
+                  <div className="business-role-work">
+                    <div>
+                      <h3>Open to-dos</h3>
+                      {work.todos.length ? (
+                        <ul className="business-dashboard-list">
+                          {work.todos.map(({ id, text }) => (
+                            <li key={id}>
+                              <button
+                                className="business-text-button"
+                                type="button"
+                                onClick={() => onOpenTodo(id)}
+                              >
+                                {text}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p>No open to-dos.</p>
+                      )}
+                    </div>
+                    <div>
+                      <h3>Recent conversations</h3>
+                      {work.conversations.length ? (
+                        <ul className="business-dashboard-list">
+                          {work.conversations.map(({ id, title, preview, lastActiveAt }) => (
+                            <li key={id} className="business-conversation-link">
+                              <button
+                                className="business-text-button"
+                                type="button"
+                                onClick={() => onOpenThread(id)}
+                              >
+                                {title || "Untitled conversation"}
+                              </button>
+                              <time dateTime={lastActiveAt}>{displayDate(lastActiveAt)}</time>
+                              {preview && <span>{preview}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p>No recent conversations.</p>
+                      )}
+                    </div>
                   </div>
-                  <div>
-                    <h3>Recent conversations</h3>
-                    {work.conversations.length ? (
-                      <ul className="business-dashboard-list">
-                        {work.conversations.map(({ id, title, preview, lastActiveAt }) => (
-                          <li key={id} className="business-conversation-link">
-                            <button
-                              className="business-text-button"
-                              type="button"
-                              onClick={() => onOpenThread(id)}
-                            >
-                              {title || "Untitled conversation"}
-                            </button>
-                            <time dateTime={lastActiveAt}>{displayDate(lastActiveAt)}</time>
-                            {preview && <span>{preview}</span>}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p>No recent conversations.</p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </article>
-          );
-        })}
+                )}
+              </article>
+            );
+          })}
       </div>
     </BusinessPage>
   );
@@ -121,17 +140,21 @@ export function Team({
 
 function RoleActions({
   role,
+  choices,
   transport,
   refresh,
   onOpenThread,
 }: {
   role: BusinessRole;
+  choices: Record<string, string>;
   transport: CoreTransport;
   refresh: () => void;
   onOpenThread: (id: string) => void;
 }): JSX.Element {
   const prompt = useId();
-  const [model, setModel] = useState(() => roleModel(role));
+  const [chosen, setModel] = useState<string>();
+  const model =
+    chosen && Object.hasOwn(choices, chosen) ? chosen : roleModel(role, undefined, choices);
   const [notice, setNotice] = useState("");
   const { run, busy, error } = useBusinessAction();
   const assignment = useRef<{ text: string; key: string }>();
@@ -146,10 +169,15 @@ function RoleActions({
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
-        const text = formText(new FormData(form), "text");
-        if (!text) return;
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
         const action = submitter instanceof HTMLButtonElement ? submitter.value : role.runner;
+        const text =
+          action === "report"
+            ? "Give me a short status report as " +
+              role.name +
+              ". Use the latest business data, open tasks and recent work. Include what changed, evidence, blockers and the next decision for me. Identify missing information. Read only."
+            : formText(new FormData(form), "text");
+        if (!text) return;
         void run(async () => {
           setNotice("");
           if (action === "jarvis") {
@@ -158,7 +186,7 @@ function RoleActions({
             await giveToJarvis(transport, role, text, assignment.current.key);
             assignment.current = undefined;
             form.reset();
-            setNotice("Assigned to Jarvis.");
+            setNotice("Queued for Jarvis as a business to-do.");
             refresh();
             return;
           }
@@ -182,7 +210,9 @@ function RoleActions({
     >
       <label className="business-form-field" htmlFor={prompt}>
         What should {role.name} do?
-        <input
+        <textarea
+          rows={3}
+          placeholder="Describe the outcome you need"
           id={prompt}
           name="text"
           required
@@ -197,12 +227,12 @@ function RoleActions({
             value={model}
             disabled={busy}
             onChange={(event) => {
-              const value = event.currentTarget.value as RoleModel;
+              const value = event.currentTarget.value;
               setModel(value);
               storeRoleModel(role.id, value);
             }}
           >
-            {Object.entries(roleModels).map(([value, name]) => (
+            {Object.entries(choices).map(([value, name]) => (
               <option value={value} key={value}>
                 {name}
               </option>
@@ -210,6 +240,15 @@ function RoleActions({
           </select>
         </label>
         <div className="business-actions">
+          <button
+            type="submit"
+            formNoValidate
+            value="report"
+            className="business-button"
+            disabled={busy}
+          >
+            Status report
+          </button>
           {actions.map((action) => (
             <button
               key={action}
@@ -218,7 +257,7 @@ function RoleActions({
               className={`business-button${action === role.runner ? " business-primary" : ""}`}
               disabled={busy}
             >
-              {action === "jarvis" ? "Give to Jarvis" : "Run in Noctis"}
+              {action === "jarvis" ? "Give to Jarvis" : "Wake in Noctis"}
             </button>
           ))}
         </div>

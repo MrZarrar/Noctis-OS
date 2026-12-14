@@ -9,7 +9,12 @@ notes, in its own colours. It is off unless `NOCTIS_BUSINESS_DIR` names a folder
   "name": "Example Joinery",
   "vaultTag": "example-joinery",
   "brand": {
-    "colors": { "background": "#101820", "surface": "#1b2633", "text": "#f4efe6", "accent": "#b08d57" },
+    "colors": {
+      "background": "#101820",
+      "surface": "#1b2633",
+      "text": "#f4efe6",
+      "accent": "#b08d57"
+    },
     "logo": "brand/logo.svg"
   }
 }
@@ -28,3 +33,28 @@ Routes: `GET /business` (name, tag and colours, never a path; 404 when off) and
 Folders: `workspaceGrantId` names the shared folder role sessions work in, and `folders` lists the grant ids of
 any other shared folders that belong to the business, such as its repos. In business mode the conversation list
 shows conversations that carry a role or run in one of these folders, and the folder picker offers only these.
+
+## Working from Home
+
+Select a stage or outstanding balance to open the matching jobs. Open a job to edit quote lines,
+customer agreement terms and visits. Add subcontractors on Home. Select one on a trade cost to
+prepare a separate draft work order showing only that subcontractor's total. Review the scope and
+terms before use. Planned job costs stay separate from actual money paid in Books.
+
+Record each receipt on the job in pounds. The API takes integer pence. A part payment creates
+one income entry and locks the invoice number and total. Moving to Paid records all remaining
+money as received. Use it only after settlement. Books tracks cash movements and exports CSV.
+
+For a planned limited company, add `"company": {"status":"pending"}` to the private business.json.
+After registration, set status to `registered` and supply legalName, number, jurisdiction and office
+in that object. Restart the core to load a changed profile. With a company profile the built-in PDF
+layouts show the current company details or a pending registration notice. Keep copies of issued
+documents as the PDF links regenerate from current records.
+
+## Office
+
+Select a desk or use the keyboard-accessible roster. Status report starts a role conversation on
+the selected Codex model. Give to Jarvis queues a business to-do. A direct request in Jarvis can
+use `business_role_report` without starting a session. The brief includes lead counts, up to 20
+matching tasks and five recent role previews from the available lists. Previews can include
+requests and partial replies. Finance roles also receive month-to-date cash totals.

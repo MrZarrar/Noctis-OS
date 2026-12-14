@@ -1,4 +1,5 @@
-import { businessCard, findRole } from "../business/config.js";
+import { roleBrief } from "../business/role-report.js";
+import { findRole } from "../business/config.js";
 import type { LoadedBusiness } from "../business/config.js";
 import type {
   BusinessRole,
@@ -805,7 +806,7 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
               ),
         ...(businessRole === undefined || deps.business === undefined
           ? {}
-          : { businessCard: businessCard(deps.business, businessRole) }),
+          : { businessCard: roleBrief(tx, deps.business, businessRole, kernel.clock.now()) }),
         primaryRootGrantId,
         ...(session === undefined ? {} : { sessionRef: session.sessionRef }),
         ...(session?.forkPending === true ? { forkSession: true } : {}),

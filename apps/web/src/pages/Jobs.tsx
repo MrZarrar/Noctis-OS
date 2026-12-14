@@ -35,20 +35,22 @@ const pipeline = ["enquiry", "quoted", "booked", "done", "paid"] as const;
 const DRAG_TYPE = "application/x-noctis-job";
 
 export function Jobs({
+  focus,
   transport,
   version,
   onOpenTodo,
   onOpenThread,
 }: {
+  focus: string | undefined;
   transport: CoreTransport | undefined;
   version: number;
   onOpenTodo: (id: string) => void;
   onOpenThread: (id: string) => void;
 }): JSX.Element {
   const records = useBusinessRecords(transport, loadJobs, version);
-  const [view, setView] = useState<"pipeline" | "lost">("pipeline");
-  const [chosen, setChosen] = useState<string>();
-  const [adding, setAdding] = useState(false);
+  const [view, setView] = useState<"pipeline" | "lost">(focus === "lost" ? "lost" : "pipeline");
+  const [chosen, setChosen] = useState<string | undefined>(focus === "new" ? undefined : focus);
+  const [adding, setAdding] = useState(focus === "new");
   const [dropTarget, setDropTarget] = useState<JobStage>();
   const [announcement, setAnnouncement] = useState("");
   const { run, busy, error } = useBusinessAction();

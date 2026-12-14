@@ -119,3 +119,67 @@ it.skipIf(!edge)(
   },
   30_000,
 );
+
+it("drafts the customer agreement with escaped terms, without disclosing costs", () => {
+  const html = documentHtml(
+    business(),
+    "contract",
+    {
+      ...job,
+      agreement: "Two visits <check>",
+      costs: [{ kind: "trade", amount: 500, note: "Private rate" }],
+    },
+    customer,
+  );
+  expect(html).toContain("Draft");
+  expect(html).toContain("Two visits &lt;check&gt;");
+  expect(html).toContain("Door &amp; frame");
+  expect(html).not.toContain("Private rate");
+  expect(() => documentHtml(business(), "contract", { ...job, quote: null }, customer)).toThrow(
+    /quote/i,
+  );
+});
+it("does not print the full quote lines against a different invoice amount", () => {
+  expect(
+    documentHtml(
+      business(),
+      "invoice",
+      { ...job, invoice: { number: "D1", issuedAt: "2026-12-01", amount: 5000 } },
+      customer,
+    ),
+  ).not.toContain("Door &amp; frame");
+});
+
+it("labels pre-registration paperwork and shows actual registered details only once provided", () => {
+  const b = business();
+  b.config.company = { status: "pending" };
+  expect(documentHtml(b, "invoice", job, customer)).toContain("Registration pending");
+  b.config.company = {
+    status: "registered",
+    legalName: "Example Ltd",
+    number: "12345678",
+    office: "1 Lane",
+    jurisdiction: "England and Wales",
+  };
+  const html = documentHtml(b, "invoice", job, customer);
+  expect(html).toContain("12345678");
+  expect(html).toContain("1 Lane");
+});
+
+it("limits the draft work order to one subcontractor's agreed costs", () => {
+  const builder = { id: job.id, name: "Builder & Son" };
+  const order = {
+    ...job,
+    agreement: "Private terms",
+    costs: [
+      { kind: "trade" as const, tradespersonId: builder.id, amount: 45000, note: "Internal" },
+      { kind: "trade" as const, tradespersonId: customer.id, amount: 60000 },
+    ],
+  };
+  const html = documentHtml(business(), "work-order", order, customer, builder);
+  expect(html).toContain("Builder &amp; Son");
+  expect(html).toContain("450.00");
+  for (const hidden of ["1,734.50", "600.00", "Ada", "Private terms", "Internal", "1 Oak Lane"])
+    expect(html).not.toContain(hidden);
+  expect(() => documentHtml(business(), "work-order", job, customer, builder)).toThrow(/cost/i);
+});

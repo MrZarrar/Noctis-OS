@@ -65,6 +65,12 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     plugins: [react()],
+    optimizeDeps: {
+      include: [
+        "three/examples/jsm/geometries/RoundedBoxGeometry.js",
+        "three/examples/jsm/utils/BufferGeometryUtils.js",
+      ],
+    },
     server: { proxy },
     preview: { proxy },
     build: {
