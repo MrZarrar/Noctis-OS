@@ -1,4 +1,4 @@
-﻿import { motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -96,8 +96,10 @@ export function Desk({
   useEffect(() => {
     if (long) setExpanded(true);
   }, [long]);
+  // Not on a phone: focusing there throws the keyboard up over the room on arrival.
   useEffect(() => {
-    if (!dimmed) field.current?.focus({ preventScroll: true });
+    if (!dimmed && !window.matchMedia("(pointer: coarse)").matches)
+      field.current?.focus({ preventScroll: true });
   }, [dimmed, expanded]);
 
   const submit = (event: KeyboardEvent<HTMLTextAreaElement>): void => {

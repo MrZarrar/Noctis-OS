@@ -1,20 +1,24 @@
-﻿import { fieldStyle } from "../layout/Page.js";
+import type { CSSProperties } from "react";
+
+import { fieldStyle } from "../layout/Page.js";
 import { snoozeUntil } from "./productivity-view.js";
 export function SnoozeChoices({
   disabled,
   onSnooze,
   onPc,
   nodes = [],
+  style,
 }: {
   disabled: boolean;
   onSnooze: (until: string) => void;
   onPc: (nodeId: string) => void;
   nodes?: readonly { id: string; hostId: string }[];
+  style?: CSSProperties;
 }) {
   return (
     <select
       aria-label="Other snooze times"
-      style={{ ...fieldStyle, width: "auto", maxWidth: "100%" }}
+      style={{ ...fieldStyle, width: "auto", maxWidth: "100%", ...style }}
       disabled={disabled}
       value=""
       onChange={(e) => {

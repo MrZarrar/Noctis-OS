@@ -1,4 +1,4 @@
-﻿import { ArrowLeft, ChevronUp, Search } from "lucide-react";
+import { ArrowLeft, ChevronUp, Search } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
 export type SearchScope = "palace" | "room";
@@ -13,10 +13,15 @@ export interface ChromeProps {
   onExplore: (exploring: boolean) => void;
   onLeave?: () => void;
   onReturnToAtrium?: () => void;
-  /** Shown in the atrium: rooms with no painted door, such as the French study. */
-  doors?: ReadonlyArray<{ label: string; onClick: () => void }>;
+  /**
+   * Shown in the atrium. A `painted` door is also in the artwork, so it only
+   * shows as a button where the artwork is too small to tap (the phone).
+   */
+  doors?: ReadonlyArray<{ label: string; onClick: () => void; painted?: boolean }>;
   /** False in rooms with their own controls instead of a palace search. */
   searchable?: boolean;
+  /** False where "this room" and "all of the palace" are the same search (the atrium). */
+  scopable?: boolean;
 }
 
 export function Chrome({
@@ -31,6 +36,7 @@ export function Chrome({
   onReturnToAtrium,
   doors = [],
   searchable = true,
+  scopable = true,
 }: ChromeProps): JSX.Element {
   const reduced = useReducedMotion() ?? false;
 
@@ -78,25 +84,27 @@ export function Chrome({
                   style={{ pointerEvents: "auto" }}
                 />
               </div>
-              <div className="palace-search-scope" role="radiogroup" aria-label="Where to search">
-                {(
-                  [
-                    ["palace", "All of the palace"],
-                    ["room", roomName],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={scope === value}
-                    onClick={() => onScope(value)}
-                    style={{ pointerEvents: "auto" }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              {scopable && query.trim() !== "" && (
+                <div className="palace-search-scope" role="radiogroup" aria-label="Where to search">
+                  {(
+                    [
+                      ["palace", "All of the palace"],
+                      ["room", roomName],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={scope === value}
+                      onClick={() => onScope(value)}
+                      style={{ pointerEvents: "auto" }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </>
           )}
           {!searchable && <p className="palace-room-name">{roomName}</p>}
@@ -106,7 +114,11 @@ export function Chrome({
                 <button
                   key={door.label}
                   type="button"
-                  className="palace-french-door"
+                  className={
+                    door.painted === true
+                      ? "palace-french-door palace-door-painted"
+                      : "palace-french-door"
+                  }
                   onClick={door.onClick}
                   style={{ pointerEvents: "auto" }}
                 >

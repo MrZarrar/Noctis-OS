@@ -128,20 +128,24 @@ export function ProductivityPresence({
           <ActionButton disabled={busy} onAction={() => act(r)} pendingLabel="Saving...">
             Done
           </ActionButton>
-          <ActionButton
-            disabled={busy}
-            style={buttonStyle}
-            onAction={() => act(r, { until: new Date(Date.now() + 3600000).toISOString() })}
-            pendingLabel="Snoozing..."
-          >
-            Snooze 1 hour
-          </ActionButton>
-          <SnoozeChoices
-            disabled={busy}
-            nodes={nodes}
-            onSnooze={(until) => void act(r, { until })}
-            onPc={(atPcNodeId) => void act(r, { atPcNodeId })}
-          />
+          {/* One row on a phone: the select shrinks rather than wrapping under the button. */}
+          <div style={{ display: "flex", gap: 8, flex: "1 1 100%", minWidth: 0 }}>
+            <ActionButton
+              disabled={busy}
+              style={buttonStyle}
+              onAction={() => act(r, { until: new Date(Date.now() + 3600000).toISOString() })}
+              pendingLabel="Snoozing..."
+            >
+              Snooze 1 hour
+            </ActionButton>
+            <SnoozeChoices
+              disabled={busy}
+              nodes={nodes}
+              onSnooze={(until) => void act(r, { until })}
+              onPc={(atPcNodeId) => void act(r, { atPcNodeId })}
+              style={{ flex: "1 1 0", minWidth: 0 }}
+            />
+          </div>
         </div>
       ))}
       {reminders.length > 3 && (

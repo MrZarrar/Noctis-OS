@@ -5,6 +5,7 @@
   container-type: size;
   background: #eadbc0;
   color: #35291b;
+  color-scheme: light;
   font-family: Georgia, "Times New Roman", serif;
 }
 
@@ -78,6 +79,9 @@
   top: 50%;
   left: 15px;
   transform: translateY(-50%);
+  /* Above the input, whose backdrop blur paints it as its own layer. */
+  z-index: 1;
+  pointer-events: none;
 }
 
 .palace-search input {
@@ -279,6 +283,18 @@
   font-size: 13px;
   color: #3e3020;
 }
+.palace-details-fields > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.palace-details-fields :is(input:not([type="checkbox"]), select) {
+  box-sizing: border-box;
+  background: #fffaf0;
+  color: #2f2416;
+  border: 1px solid #a5895d66;
+  border-radius: 6px;
+}
 
 .palace-collection {
   position: absolute;
@@ -380,7 +396,53 @@
   box-shadow: 0 12px 40px #30200f38;
 }
 
+/* The painted doors are buttons only where the artwork is too small to tap. */
+.palace-door-painted {
+  display: none;
+}
+
 @container (max-width: 700px) or (max-aspect-ratio: 3 / 2) or (min-aspect-ratio: 11 / 5) or (max-height: 520px) {
+  .palace-canvas {
+    /* The picture's height; a room's list takes at least half the screen. */
+    --stage: calc(100cqw * 941 / 1672);
+    /* Where the picture starts: below the heading, which is shorter without doors or scope. */
+    --top: 250px;
+  }
+  .palace-scene:not(:has(.palace-doors, .palace-search-scope)) .palace-canvas {
+    --top: 200px;
+  }
+  .palace-scene:has(.palace-collection) .palace-canvas {
+    --stage: max(calc(100cqw * 941 / 1672), 52cqh);
+  }
+  .palace-door-painted {
+    display: block;
+  }
+  /* One swipeable row of doors, so the heading never spills onto the picture. */
+  .palace-heading .palace-doors {
+    flex-wrap: nowrap;
+    /* Centred when the row fits, scrollable from the first door when it does not. */
+    justify-content: safe center;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 2px 0 6px;
+  }
+  .palace-heading .palace-doors > button {
+    flex: none;
+  }
+  /* Zooming out of a picture this small shows nothing new. */
+  .palace-explore-anchor {
+    display: none;
+  }
+  .palace-details-fields {
+    display: grid;
+  }
+  .palace-details-fields > label:not(:has([type="checkbox"])) {
+    justify-content: space-between;
+  }
+  .palace-details-fields > label > :is(input:not([type="checkbox"]), select) {
+    width: 64%;
+  }
   .palace-canvas {
     left: 0;
     top: 0;
@@ -392,10 +454,10 @@
     transform: none;
   }
   .palace-controls {
-    min-height: max(730px, calc(496px + 100cqw * 941 / 1672));
+    min-height: max(730px, calc(var(--top) + 322px + var(--stage)));
   }
   .palace-art-viewport {
-    inset: 250px 0 auto;
+    inset: var(--top) 0 auto;
     height: calc(100cqw * 941 / 1672);
   }
   .palace-heading-anchor {
@@ -434,8 +496,9 @@
     z-index: 3;
     left: 18px;
     right: 18px;
-    top: calc(266px + 100cqw * 941 / 1672);
-    bottom: 20px;
+    top: calc(var(--top) + 16px + var(--stage));
+    /* Room for the companion orb, which floats over the bottom corner. */
+    bottom: 96px;
     width: auto;
     height: auto;
     min-height: 210px;
@@ -459,15 +522,17 @@
     max-height: 35cqh;
   }
   .palace-collection {
-    top: 246px;
+    top: calc(var(--top) - 4px);
     left: 18px;
     right: 18px;
     bottom: auto;
     width: auto;
-    height: calc(100cqw * 941 / 1672);
+    height: var(--stage);
     z-index: 2;
   }
-  .palace-scene[data-room="library"] .palace-heading h1 {
+  .palace-scene[data-room="library"] .palace-heading h1,
+  .palace-scene[data-room="french"] .palace-heading h1,
+  .palace-scene[data-room="french"] .palace-room-name {
     color: #35291b;
     text-shadow: none;
   }

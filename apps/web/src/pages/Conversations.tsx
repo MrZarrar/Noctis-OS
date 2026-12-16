@@ -8,6 +8,7 @@ import { z } from "zod";
 import { folderName } from "../conversation/PromptForm.js";
 import type { RuntimeRootOption } from "../conversation/useConversation.js";
 import { SectionHeading, buttonStyle, glass } from "../layout/Page.js";
+import { useIsMobile } from "../layout/useIsMobile.js";
 import type { CoreTransport } from "../transport/CoreTransport.js";
 import { LiveSessionList, LiveSessionView } from "./LiveSessions.js";
 import {
@@ -107,6 +108,9 @@ export function Conversations({
   /** Bumped after a rename or an archive, so the list reads again. */
   const [changes, setChanges] = useState(0);
   const [renaming, setRenaming] = useState<{ id: string; title: string }>();
+  // On a phone the row actions fold behind one button, so titles keep the width.
+  const mobile = useIsMobile();
+  const [actionsFor, setActionsFor] = useState<string>();
   const [search, setSearch] = useState("");
   const now = Date.now();
 
@@ -401,33 +405,46 @@ export function Conversations({
                             </span>
                           </button>
                           {/* Free chat is where a message with no thread goes: it keeps its name and place. */}
-                          {conversation.kind === "named" && (
-                            <>
+                          {conversation.kind === "named" &&
+                            mobile &&
+                            actionsFor !== conversation.id && (
                               <button
                                 type="button"
-                                aria-label={`Rename ${label}`}
-                                disabled={busy}
-                                onClick={() => setRenaming({ id: conversation.id, title: label })}
+                                aria-label={`Actions for ${label}`}
+                                onClick={() => setActionsFor(conversation.id)}
                                 style={actionStyle}
                               >
-                                Rename
+                                ...
                               </button>
-                              <button
-                                type="button"
-                                aria-label={`${archived ? "Restore" : "Archive"} ${label}`}
-                                disabled={busy}
-                                onClick={() =>
-                                  void change("conversation.archive_thread", {
-                                    threadId: conversation.id,
-                                    archived: !archived,
-                                  })
-                                }
-                                style={actionStyle}
-                              >
-                                {archived ? "Restore" : "Archive"}
-                              </button>
-                            </>
-                          )}
+                            )}
+                          {conversation.kind === "named" &&
+                            (!mobile || actionsFor === conversation.id) && (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-label={`Rename ${label}`}
+                                  disabled={busy}
+                                  onClick={() => setRenaming({ id: conversation.id, title: label })}
+                                  style={actionStyle}
+                                >
+                                  Rename
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`${archived ? "Restore" : "Archive"} ${label}`}
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void change("conversation.archive_thread", {
+                                      threadId: conversation.id,
+                                      archived: !archived,
+                                    })
+                                  }
+                                  style={actionStyle}
+                                >
+                                  {archived ? "Restore" : "Archive"}
+                                </button>
+                              </>
+                            )}
                         </li>
                       );
                     })}

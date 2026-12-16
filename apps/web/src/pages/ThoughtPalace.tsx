@@ -83,16 +83,20 @@ export function ThoughtPalace({
           exploring={french ? false : exploring}
           onExplore={setExploring}
           searchable={!french}
+          scopable={room !== "atrium"}
           {...(room === "atrium"
             ? {
                 doors: (
                   [
-                    ["The screening room", "screening"],
-                    ["Reading and watching", "lists"],
-                    ["French study", "french"],
+                    ["Library", "library", true],
+                    ["Gallery", "gallery", true],
+                    ["The screening room", "screening", false],
+                    ["Reading and watching", "lists", false],
+                    ["French study", "french", false],
                   ] as const
-                ).map(([label, to]) => ({
+                ).map(([label, to, painted]) => ({
                   label,
+                  painted,
                   onClick: () => {
                     setExploring(false);
                     setRoom(to);

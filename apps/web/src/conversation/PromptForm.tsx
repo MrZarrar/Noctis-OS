@@ -88,6 +88,27 @@ const MAX_FILES = 8;
 export const ATTACHMENT_ONLY_TEXT = "(attached files)";
 
 /** What a send carries as its text, or undefined when there is nothing to send. */
+/**
+ * Whether Enter sends. A phone's on-screen keyboard has no Shift+Enter, so
+ * there Enter is a new line and the Send button sends. Enter that confirms a
+ * word still being composed (predictive text, IME) never sends.
+ */
+export function enterSends(
+  event: { key: string; shiftKey: boolean; isComposing: boolean },
+  touch: boolean,
+): boolean {
+  return event.key === "Enter" && !event.shiftKey && !event.isComposing && !touch;
+}
+
+/** A finger rather than a mouse is the main pointer, so the keyboard is likely on screen. */
+function touchKeyboard(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches
+  );
+}
+
 export function sendableText(text: string, fileCount: number): string | undefined {
   if (text.trim() !== "") {
     return text;
@@ -365,8 +386,8 @@ export function withEffort(model: ModelRef, effort: ModelRef["effort"]): ModelRe
 
 /**
  * The prompt and its model selector, shared by Presence and Chat (0.3: a
- * per-turn override beside the per-identity default). Enter sends, Shift+Enter
- * breaks a line — the textarea is a message box, not a document.
+ * per-turn override beside the per-identity default). With a hardware keyboard
+ * Enter sends and Shift+Enter breaks a line; on a phone Enter breaks a line.
  */
 export function PromptForm({
   identityId,
@@ -645,6 +666,7 @@ export function PromptForm({
             value={text}
             disabled={disabled}
             rows={mobile && !expanded ? 1 : 2}
+            enterKeyHint={touchKeyboard() ? "enter" : "send"}
             onChange={(event) => {
               setText(event.target.value);
 
@@ -678,7 +700,16 @@ export function PromptForm({
               }
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (
+                enterSends(
+                  {
+                    key: event.key,
+                    shiftKey: event.shiftKey,
+                    isComposing: event.nativeEvent.isComposing,
+                  },
+                  touchKeyboard(),
+                )
+              ) {
                 event.preventDefault();
                 submit();
               }

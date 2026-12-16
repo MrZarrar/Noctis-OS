@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   PromptForm,
   effortLevels,
+  enterSends,
   offersCompact,
   withEffort,
   lastRun,
@@ -304,4 +305,21 @@ it("offers Compact on a Claude thread that has a conversation and is not mid-tur
   expect(offersCompact({ ...thread, threadId: undefined })).toBe(false);
   expect(offersCompact({ ...thread, steering: true })).toBe(false);
   expect(offersCompact({ ...thread, providerId: "codex" })).toBe(false);
+});
+
+describe("enterSends", () => {
+  const enter = { key: "Enter", shiftKey: false, isComposing: false };
+
+  it("sends on Enter with a hardware keyboard, and Shift+Enter adds a line", () => {
+    expect(enterSends(enter, false)).toBe(true);
+    expect(enterSends({ ...enter, shiftKey: true }, false)).toBe(false);
+  });
+
+  it("leaves Enter as a new line on a touch keyboard", () => {
+    expect(enterSends(enter, true)).toBe(false);
+  });
+
+  it("never sends while a word is still being composed", () => {
+    expect(enterSends({ ...enter, isComposing: true }, false)).toBe(false);
+  });
 });

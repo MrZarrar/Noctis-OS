@@ -34,7 +34,7 @@ describe("Palace room navigation", () => {
     const markup = renderToStaticMarkup(
       createElement(Chrome, {
         roomName: "The library",
-        query: "",
+        query: "dune",
         onQuery: () => undefined,
         scope: "palace",
         onScope: () => undefined,
@@ -50,6 +50,45 @@ describe("Palace room navigation", () => {
     expect(markup.match(/<input[^>]*>/)?.[0]).toContain("pointer-events:auto");
     expect(markup).toMatch(/class="palace-heading-anchor"><div/);
     expect(markup).not.toContain("translateX(-50%)");
+  });
+
+  it("offers the search scope only while searching a room", () => {
+    const chrome = (query: string, scopable: boolean): string =>
+      renderToStaticMarkup(
+        createElement(Chrome, {
+          roomName: "The library",
+          query,
+          onQuery: () => undefined,
+          scope: "palace",
+          onScope: () => undefined,
+          exploring: false,
+          onExplore: () => undefined,
+          scopable,
+        }),
+      );
+    expect(chrome("", true)).not.toContain("radiogroup");
+    expect(chrome("dune", true)).toContain("radiogroup");
+    expect(chrome("dune", false)).not.toContain("radiogroup");
+  });
+
+  it("marks doors that are also painted in the room, so only the phone shows them", () => {
+    const markup = renderToStaticMarkup(
+      createElement(Chrome, {
+        roomName: "The atrium",
+        query: "",
+        onQuery: () => undefined,
+        scope: "palace",
+        onScope: () => undefined,
+        exploring: false,
+        onExplore: () => undefined,
+        doors: [
+          { label: "Library", onClick: () => undefined, painted: true },
+          { label: "French study", onClick: () => undefined },
+        ],
+      }),
+    );
+    expect(markup).toMatch(/class="palace-french-door palace-door-painted"[^>]*>Library/);
+    expect(markup).toMatch(/class="palace-french-door"[^>]*>French study/);
   });
 
   it("writes on the scene's paper without a full-width replacement sheet", () => {
