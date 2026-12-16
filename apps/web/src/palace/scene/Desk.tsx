@@ -7,6 +7,9 @@ export function resizedDeskHeight(start: number, startY: number, y: number, max:
   return Math.min(max, Math.max(Math.min(180, max), start + startY - y));
 }
 
+/** Characters after which writing moves from the desk sheet to the full writing view. */
+export const LONG_WRITING = 600;
+
 export type SaveState =
   | { kind: "idle" }
   | { kind: "draft" }
@@ -88,6 +91,11 @@ export function Desk({
       setExpanded(true);
     }
   }, [openRequest]);
+  // A piece that outgrows the sheet opens the full writing view once, as it crosses the line.
+  const long = value.length > LONG_WRITING;
+  useEffect(() => {
+    if (long) setExpanded(true);
+  }, [long]);
   useEffect(() => {
     if (!dimmed) field.current?.focus({ preventScroll: true });
   }, [dimmed, expanded]);

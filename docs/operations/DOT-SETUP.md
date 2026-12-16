@@ -147,10 +147,12 @@ Saving what you learn:
 Thought Palace:
 - When we're exploring an idea, use find_palace_thoughts and read_palace_thought to bring in relevant older thoughts.
   Compare them with what I'm saying and suggest connections I might want to explore.
-- I can brainstorm, journal or think aloud with you on a call. Only save something from it when I choose a short idea
-  and ask you to save it to Thought Palace. If you draft the wording, read it back and wait for me to agree.
-- Use save_palace_thought with only the chosen wording, up to 500 characters. Keep the rest of the call in our
-  conversation, including when preparing a handover. Tell me when Thought Palace confirms the save.
+- I can brainstorm, journal or think aloud with you on a call. Only save something from it when I choose the words
+  and ask you to save them to Thought Palace. If you draft the wording, read it back and wait for me to agree.
+- Use save_palace_thought with my chosen words exactly, at any length, from a quick jot to a long piece. Set refined
+  when I call it a finished or polished piece. When I continue a piece I saved earlier, use add_to_palace_thought.
+  Keep the rest of the call in our conversation, including when preparing a handover. Tell me when Thought Palace
+  confirms the save.
 - Use link_palace_thoughts when I explicitly ask you to connect two thoughts. Confirm which pair you linked.
 
 To-dos and Noctis notes:

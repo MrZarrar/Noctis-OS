@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PalaceEntry } from "@noctis/contracts";
 import { parsePalaceEntry, serializePalaceEntry } from "./entry.js";
+import { pagePalaceEntries } from "./list.js";
 import { isSensitiveNote, keysFor, parseNote } from "../vault/markdown.js";
 
 const id = "01a05c32-8000-7000-8000-000000000001";
@@ -94,5 +95,41 @@ describe("palace Markdown", () => {
     const escaped = parsePalaceEntry(serializePalaceEntry(prose), id, entry.contentHash);
     expect(escaped.entry.connections).toEqual([]);
     expect(escaped.entry.body).toContain("&lt;!-- noctis:palace -->");
+  });
+});
+
+describe("palace works and refined writing", () => {
+  const film = (kind: "film" | "show" | "book", n: number): PalaceEntry => ({
+    ...entry,
+    id: `01a05c32-8000-7000-8000-00000000010${n}`,
+    kind,
+    title: `Work ${n}`,
+    body: "",
+    author: "Christopher Nolan",
+    readingStatus: "reading",
+  });
+
+  it("round-trips a film with its status and a refined thought about it", () => {
+    const prestige = film("film", 1);
+    expect(
+      parsePalaceEntry(serializePalaceEntry(prestige), prestige.id, entry.contentHash).entry,
+    ).toMatchObject({ kind: "film", author: "Christopher Nolan", readingStatus: "reading" });
+    const piece = { ...entry, refined: true, bookId: prestige.id };
+    const parsed = parsePalaceEntry(serializePalaceEntry(piece), id, entry.contentHash).entry;
+    expect(parsed).toMatchObject({ refined: true, bookId: prestige.id });
+    expect(serializePalaceEntry(entry)).not.toContain("refined");
+  });
+
+  it("puts films and shows in the screening room and every work in the lists", () => {
+    const [book, movie, show] = [film("book", 1), film("film", 2), film("show", 3)];
+    const filmNote = { ...entry, id: "01a05c32-8000-7000-8000-000000000201", bookId: movie.id };
+    const bookNote = { ...entry, id: "01a05c32-8000-7000-8000-000000000202", bookId: book.id };
+    const all = [book, movie, show, filmNote, bookNote, entry];
+    const ids = (room: "library" | "gallery" | "screening" | "lists") =>
+      pagePalaceEntries(all, { room, archived: "false", limit: 100 }).entries.map((e) => e.id);
+    expect(ids("screening")).toEqual([movie.id, show.id, filmNote.id].sort());
+    expect(ids("library")).toEqual([book.id, bookNote.id].sort());
+    expect(ids("lists")).toEqual([book.id, movie.id, show.id].sort());
+    expect(ids("gallery")).toEqual([entry.id, filmNote.id, bookNote.id].sort());
   });
 });

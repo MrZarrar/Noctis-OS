@@ -24,7 +24,7 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
   const [query, setQuery] = useState("");
   const [archived, setArchived] = useState(false);
   const [entries, setEntries] = useState<PalaceEntry[]>([]);
-  const [books, setBooks] = useState<PalaceEntry[]>([]);
+  const [works, setWorks] = useState<PalaceEntry[]>([]);
   const [notebook, setNotebook] = useState<PalaceEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<string>();
   const [draft, setDraft] = useState<PalaceDraft>(newPalaceDraft);
@@ -102,9 +102,9 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
     let active = true;
     const privacy = privacySequence.current;
     void api
-      .list({ kind: "book", archived: "all", limit: 200 })
+      .list({ room: "lists", archived: "all", limit: 200 })
       .then((page) => {
-        if (active && privacy === privacySequence.current) setBooks(page.entries);
+        if (active && privacy === privacySequence.current) setWorks(page.entries);
       })
       .catch(() => undefined);
     return () => {
@@ -149,7 +149,7 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
       setConflict(undefined);
       setRecoverable([]);
       setEntries((values) => values.filter((value) => !value.sensitive));
-      setBooks((values) => values.filter((value) => !value.sensitive));
+      setWorks((values) => values.filter((value) => !value.sensitive));
       setNotebook((values) => values.filter((value) => !value.sensitive));
       setUnlocked(false);
       reload();
@@ -471,7 +471,7 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
     archived,
     setArchived,
     entries,
-    books,
+    works,
     notebook,
     nextCursor,
     draft,

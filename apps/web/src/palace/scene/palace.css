@@ -482,6 +482,13 @@
 }
 
 /* The French study: Réplique's room. */
+.palace-doors {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
 .palace-french-door {
   border: 1px solid #b297694d;
   border-radius: 999px;

@@ -1,5 +1,10 @@
-import { PalaceKindSchema, UuidSchema } from "@noctis/contracts";
-import type { PalaceContents } from "@noctis/contracts";
+import {
+  PALACE_WORK_KINDS,
+  PalaceKindSchema,
+  PalaceRoomSchema,
+  UuidSchema,
+} from "@noctis/contracts";
+import type { PalaceContents, PalaceEntry, PalaceKind } from "@noctis/contracts";
 import { useEffect, useState } from "react";
 
 import { Chrome } from "../palace/scene/Chrome.js";
@@ -7,6 +12,7 @@ import type { SearchScope } from "../palace/scene/Chrome.js";
 import { Collection } from "../palace/scene/Collection.js";
 import { Desk } from "../palace/scene/Desk.js";
 import { FrenchStudy } from "../palace/scene/FrenchStudy.js";
+import { statusLabel } from "../palace/scene/groups.js";
 import type { SaveState } from "../palace/scene/Desk.js";
 import { PalaceScene } from "../palace/scene/PalaceScene.js";
 import type { RoomId } from "../palace/scene/rooms.js";
@@ -50,9 +56,11 @@ export function ThoughtPalace({
   const french = room === "french";
   const searching = !french && palace.query.trim() !== "";
   const scoped = room !== "atrium" && (!searching || scope === "room");
+  const dataRoom = PalaceRoomSchema.safeParse(room);
   const { setRoom: setDataRoom, setThisRoom } = palace;
   useEffect(() => {
-    if (room === "library" || room === "gallery") setDataRoom(room);
+    const parsed = PalaceRoomSchema.safeParse(room);
+    if (parsed.success) setDataRoom(parsed.data);
     setThisRoom(scoped);
   }, [room, scoped, setDataRoom, setThisRoom]);
 
@@ -77,10 +85,19 @@ export function ThoughtPalace({
           searchable={!french}
           {...(room === "atrium"
             ? {
-                onFrench: () => {
-                  setExploring(false);
-                  setRoom("french");
-                },
+                doors: (
+                  [
+                    ["The screening room", "screening"],
+                    ["Reading and watching", "lists"],
+                    ["French study", "french"],
+                  ] as const
+                ).map(([label, to]) => ({
+                  label,
+                  onClick: () => {
+                    setExploring(false);
+                    setRoom(to);
+                  },
+                })),
               }
             : {})}
           {...(onLeave === undefined ? {} : { onLeave })}
@@ -97,6 +114,7 @@ export function ThoughtPalace({
           <Collection
             title={searching ? "Search" : ROOMS[room].name}
             entries={palace.entries}
+            {...(searching || !dataRoom.success ? {} : { room: dataRoom.data })}
             {...(openId === undefined ? {} : { openId })}
             onOpen={(id) => {
               void palace.open(id);
@@ -129,7 +147,9 @@ export function ThoughtPalace({
             state={saveState(palace)}
             dimmed={exploring}
             disabled={palace.loadingEntry}
-            allowEmptyBody={contents.kind === "book" && Boolean(contents.title?.trim())}
+            allowEmptyBody={
+              PALACE_WORK_KINDS.includes(contents.kind) && Boolean(contents.title?.trim())
+            }
             {...(openId === undefined ? {} : { entryId: openId })}
             openRequest={openRequest}
             placeholder={
@@ -215,8 +235,19 @@ function DeskActions({ palace }: { palace: Palace }): JSX.Element {
 
 const FIELD = { font: "inherit", padding: "5px 7px", maxWidth: "15rem" } as const;
 
+const KIND_LABEL: Record<PalaceKind, string> = {
+  thought: "thought",
+  book: "book",
+  film: "film",
+  show: "show",
+  quote: "quote",
+  art: "art idea",
+  letter: "letter",
+};
+
 function DeskDetails({ palace }: { palace: Palace }): JSX.Element {
   const contents = palace.draft.command.contents;
+  const work = PALACE_WORK_KINDS.includes(contents.kind);
 
   const optional = (
     key: "title" | "author" | "bookId" | "location" | "readingLane",
@@ -240,25 +271,28 @@ function DeskDetails({ palace }: { palace: Palace }): JSX.Element {
               ...contents,
               kind: PalaceKindSchema.parse(event.target.value),
             };
-            if (next.kind !== "book") {
+            if (!PALACE_WORK_KINDS.includes(next.kind)) {
               delete next.author;
               delete next.edition;
               delete next.readingStatus;
               delete next.readingLane;
+            } else {
+              next.readingStatus ??= "planned";
+              delete next.bookId;
+              delete next.refined;
             }
-            if (next.kind === "book") next.readingStatus ??= "planned";
-            if (next.kind === "quote" && next.bookId === undefined && palace.books[0] !== undefined)
-              next.bookId = palace.books[0].id;
+            if (next.kind === "quote" && next.bookId === undefined && palace.works[0] !== undefined)
+              next.bookId = palace.works[0].id;
             palace.update(next, true);
           }}
         >
           {PalaceKindSchema.options.map((kind) => (
             <option
               key={kind}
-              disabled={kind === "quote" && palace.books.length === 0}
+              disabled={kind === "quote" && palace.works.length === 0}
               value={kind}
             >
-              {kind === "art" ? "art idea" : kind}
+              {KIND_LABEL[kind]}
             </option>
           ))}
         </select>
@@ -269,7 +303,7 @@ function DeskDetails({ palace }: { palace: Palace }): JSX.Element {
         <input
           style={FIELD}
           maxLength={200}
-          required={contents.kind === "book"}
+          required={work}
           value={contents.title ?? ""}
           onChange={(event) => {
             optional("title", event.target.value);
@@ -293,10 +327,14 @@ function DeskDetails({ palace }: { palace: Palace }): JSX.Element {
         />
       </label>
 
-      {contents.kind === "book" ? (
+      {work ? (
         <>
           <label>
-            Author{" "}
+            {contents.kind === "book"
+              ? "Author"
+              : contents.kind === "film"
+                ? "Director"
+                : "Creator"}{" "}
             <input
               style={FIELD}
               maxLength={200}
@@ -307,7 +345,7 @@ function DeskDetails({ palace }: { palace: Palace }): JSX.Element {
             />
           </label>
           <label>
-            Reading{" "}
+            Status{" "}
             <select
               style={FIELD}
               value={contents.readingStatus ?? ""}
@@ -322,13 +360,15 @@ function DeskDetails({ palace }: { palace: Palace }): JSX.Element {
               }}
             >
               <option value="">Unspecified</option>
-              {["planned", "reading", "paused", "finished"].map((value) => (
-                <option key={value}>{value}</option>
+              {(["planned", "reading", "paused", "finished"] as const).map((value) => (
+                <option key={value} value={value}>
+                  {statusLabel({ ...contents, readingStatus: value } as PalaceEntry)}
+                </option>
               ))}
             </select>
           </label>
           <label>
-            Reading group{" "}
+            List{" "}
             <input
               style={FIELD}
               maxLength={100}
@@ -341,7 +381,7 @@ function DeskDetails({ palace }: { palace: Palace }): JSX.Element {
         </>
       ) : (
         <label>
-          {contents.kind === "quote" ? "Source book" : "Book"}{" "}
+          {contents.kind === "quote" ? "Source" : "About"}{" "}
           <select
             style={FIELD}
             required={contents.kind === "quote"}
@@ -351,9 +391,9 @@ function DeskDetails({ palace }: { palace: Palace }): JSX.Element {
             }}
           >
             <option value="">None</option>
-            {palace.books.map((entry) => (
+            {palace.works.map((entry) => (
               <option key={entry.id} value={entry.id}>
-                {entry.title}
+                {entry.title} ({entry.kind})
               </option>
             ))}
           </select>
@@ -371,6 +411,22 @@ function DeskDetails({ palace }: { palace: Palace }): JSX.Element {
               optional("location", event.target.value);
             }}
           />
+        </label>
+      )}
+
+      {!work && contents.kind !== "quote" && (
+        <label title="A polished piece, shown apart from jottings in the gallery">
+          <input
+            type="checkbox"
+            checked={contents.refined === true}
+            onChange={(event) => {
+              const next = { ...contents };
+              if (event.target.checked) next.refined = true;
+              else delete next.refined;
+              palace.update(next, true);
+            }}
+          />{" "}
+          Refined
         </label>
       )}
 

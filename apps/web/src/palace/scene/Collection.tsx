@@ -1,10 +1,15 @@
-import type { PalaceEntry } from "@noctis/contracts";
+import type { PalaceEntry, PalaceRoom } from "@noctis/contracts";
 import { motion, useReducedMotion } from "motion/react";
+import { Fragment } from "react";
+
+import { groupEntries, statusLabel } from "./groups.js";
 
 /** A line of context under an entry's name: what it is, and its book or status. */
 function describe(entry: PalaceEntry): string {
   const parts = [entry.kind === "art" ? "art idea" : entry.kind];
-  if (entry.readingStatus !== undefined) parts.push(entry.readingStatus);
+  const status = statusLabel(entry);
+  if (status !== undefined) parts.push(status);
+  if (entry.refined === true) parts.push("refined");
   if (entry.location !== undefined) parts.push(entry.location);
   if (entry.archived) parts.push("archived");
   return parts.join(" · ");
@@ -22,6 +27,8 @@ function label(entry: PalaceEntry): string {
 export interface CollectionProps {
   title: string;
   entries: readonly PalaceEntry[];
+  /** Sections the room's entries into its groups; a search shows one plain list. */
+  room?: PalaceRoom;
   openId?: string;
   onOpen: (id: string) => void;
   onMore?: () => void;
@@ -38,6 +45,7 @@ export interface CollectionProps {
 export function Collection({
   title,
   entries,
+  room,
   openId,
   onOpen,
   onMore,
@@ -82,44 +90,62 @@ export function Collection({
           </p>
         )}
 
-        {entries.map((entry) => {
-          const open = entry.id === openId;
-          return (
-            <button
-              key={entry.id}
-              type="button"
-              aria-current={open ? "true" : undefined}
-              onClick={() => {
-                onOpen(entry.id);
-              }}
-              style={{
-                textAlign: "left",
-                display: "grid",
-                gap: 3,
-                padding: "11px 13px",
-                border: 0,
-                borderRadius: 9,
-                cursor: "pointer",
-                background: open ? "rgba(255,230,180,0.17)" : "transparent",
-                boxShadow: open ? "inset 0 0 0 1px rgba(255,226,170,0.4)" : "none",
-                transition: "background 160ms",
-              }}
-            >
-              <span style={{ font: "400 15px/1.35 Georgia, serif", color: "#f6ead3" }}>
-                {label(entry)}
-              </span>
-              <span
-                style={{
-                  font: "400 12px/1.3 Georgia, serif",
-                  color: "#c3ad88",
-                  letterSpacing: "0.02em",
-                }}
-              >
-                {describe(entry)}
-              </span>
-            </button>
-          );
-        })}
+        {(room === undefined ? [{ heading: "", entries }] : groupEntries(room, entries)).map(
+          (group) => (
+            <Fragment key={group.heading}>
+              {group.heading !== "" && (
+                <h3
+                  style={{
+                    margin: "10px 0 2px",
+                    padding: "0 13px",
+                    font: "italic 400 14px/1.3 Georgia, serif",
+                    color: "#e8d3a4",
+                  }}
+                >
+                  {group.heading}
+                </h3>
+              )}
+              {group.entries.map((entry) => {
+                const open = entry.id === openId;
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    aria-current={open ? "true" : undefined}
+                    onClick={() => {
+                      onOpen(entry.id);
+                    }}
+                    style={{
+                      textAlign: "left",
+                      display: "grid",
+                      gap: 3,
+                      padding: "11px 13px",
+                      border: 0,
+                      borderRadius: 9,
+                      cursor: "pointer",
+                      background: open ? "rgba(255,230,180,0.17)" : "transparent",
+                      boxShadow: open ? "inset 0 0 0 1px rgba(255,226,170,0.4)" : "none",
+                      transition: "background 160ms",
+                    }}
+                  >
+                    <span style={{ font: "400 15px/1.35 Georgia, serif", color: "#f6ead3" }}>
+                      {label(entry)}
+                    </span>
+                    <span
+                      style={{
+                        font: "400 12px/1.3 Georgia, serif",
+                        color: "#c3ad88",
+                        letterSpacing: "0.02em",
+                      }}
+                    >
+                      {describe(entry)}
+                    </span>
+                  </button>
+                );
+              })}
+            </Fragment>
+          ),
+        )}
 
         {onMore !== undefined && (
           <button

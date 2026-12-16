@@ -664,13 +664,22 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
     "save_palace_thought",
     {
       description:
-        "Save one short idea as a new Thought Palace thought. Use only when the owner explicitly asks to save that idea to Thought Palace. If you draft the wording, read it back and wait for the owner to agree. Send only the chosen wording. Never send a call transcript, conversation summary, or other ideas.",
+        "Save the owner's writing as a new Thought Palace thought, word for word and at any length: a quick jot or a long finished piece. Use only when the owner explicitly asks to save it to Thought Palace. If you draft the wording, read it back and wait for the owner to agree. Send only the owner's chosen words, never a call transcript or conversation summary. Set refined when the owner calls it a finished or polished piece.",
       inputSchema: z.strictObject({
-        idea: z.string().trim().min(1).max(500).describe("The short idea the owner chose to save."),
+        idea: z
+          .string()
+          .trim()
+          .min(1)
+          .max(100_000)
+          .describe("The owner's writing, exactly as they want it kept."),
+        refined: z
+          .boolean()
+          .optional()
+          .describe("True for a polished piece, absent for a jotting."),
       }),
       annotations: FREE,
     },
-    ({ idea }) =>
+    ({ idea, refined }) =>
       palaceAction("write", (palace) => {
         const entryId = kernel.ids.nextId();
         const saved = savePalaceEntry(palace, context(), {
@@ -682,12 +691,41 @@ export function registerDotTools(server: McpServer, deps: DotDeps, clientId: str
             tags: [],
             sensitive: false,
             archived: false,
+            ...(refined === true ? { refined } : {}),
             connections: [],
           },
         });
         return saved.ok
           ? text({ entryId: saved.value.entryId })
           : failure("Thought Palace refused the save.");
+      }),
+  );
+
+  server.registerTool(
+    "add_to_palace_thought",
+    {
+      description:
+        "Add more of the owner's writing to the end of an existing Thought Palace thought, as a new paragraph. Use when the owner continues a piece they saved earlier and asks to add to it. The existing words stay as they are.",
+      inputSchema: z.strictObject({
+        entryId: UuidSchema,
+        text: z.string().trim().min(1).max(100_000).describe("The words to add, exactly as given."),
+      }),
+      annotations: FREE,
+    },
+    ({ entryId, text: addition }) =>
+      palaceAction("write", (palace) => {
+        const entry = readDotThought(palace, entryId);
+        if (entry === undefined) return failure("That thought is not available in Thought Palace.");
+        const contents = PalaceContentsSchema.strip().parse(entry);
+        const body = `${contents.body.trimEnd()}\n\n${addition}`;
+        if (body.length > 100_000) return failure("That would make the thought too long to keep.");
+        const saved = savePalaceEntry(palace, context(), {
+          idempotencyKey: randomUUID(),
+          entryId,
+          expectedHash: entry.contentHash,
+          contents: { ...contents, body },
+        });
+        return saved.ok ? text({ entryId }) : failure("Thought Palace refused the addition.");
       }),
   );
 

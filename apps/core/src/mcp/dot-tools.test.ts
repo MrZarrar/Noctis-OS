@@ -171,6 +171,7 @@ describe("the Dot scope", () => {
         "list_folders",
         "save_inbox_note",
         "save_palace_thought",
+        "add_to_palace_thought",
         "find_palace_thoughts",
         "read_palace_thought",
         "link_palace_thoughts",
@@ -198,6 +199,7 @@ describe("the Dot scope", () => {
     for (const name of [
       "save_inbox_note",
       "save_palace_thought",
+      "add_to_palace_thought",
       "link_palace_thoughts",
       "create_reminder",
       "create_todo",
@@ -223,7 +225,11 @@ describe("the Dot scope", () => {
     const t = await setup();
     const client = await t.connect("dot");
     const idea = "Try a five-minute walk before making the decision.";
-    for (const args of [{ idea: " " }, { idea: "x".repeat(501) }, { idea, transcript: "Full call" }]) {
+    for (const args of [
+      { idea: " " },
+      { idea: "x".repeat(100_001) },
+      { idea, transcript: "Full call" },
+    ]) {
       const invalid = await client.callTool({ name: "save_palace_thought", arguments: args });
       expect(invalid.isError).toBe(true);
     }
@@ -234,7 +240,32 @@ describe("the Dot scope", () => {
       { kernel: t.kernel, root: t.root, env: {}, principal: "owner" },
       { room: "gallery", archived: "false", limit: 100 },
     );
-    expect(entries).toEqual([expect.objectContaining({ id: entryId, kind: "thought", body: idea })]);
+    expect(entries).toEqual([
+      expect.objectContaining({ id: entryId, kind: "thought", body: idea }),
+    ]);
+  });
+
+  it("saves long writing word for word, marks it refined and adds to it later", async () => {
+    const t = await setup();
+    const client = await t.connect("dot");
+    const piece =
+      "Sometimes I find myself closing my eyes.\n\n" + "A whole moment of bliss. ".repeat(200);
+    const saved = await client.callTool({
+      name: "save_palace_thought",
+      arguments: { idea: piece, refined: true },
+    });
+    expect(saved.isError).not.toBe(true);
+    const { entryId } = JSON.parse(text(saved)) as { entryId: string };
+    const added = await client.callTool({
+      name: "add_to_palace_thought",
+      arguments: { entryId, text: "One more line." },
+    });
+    expect(added.isError).not.toBe(true);
+    const deps = { kernel: t.kernel, root: t.root, env: {}, principal: "owner" };
+    expect(readPalaceEntry(deps, entryId)).toMatchObject({
+      refined: true,
+      body: `${piece.trim()}\n\nOne more line.`,
+    });
   });
 
   it("refuses to save a Palace thought when Vault writes are off", async () => {

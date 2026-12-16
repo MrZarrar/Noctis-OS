@@ -2,8 +2,18 @@ import { z } from "zod";
 import { IdempotencyKeySchema, UtcTimestampSchema, UuidSchema } from "./primitives.js";
 import { ContentHashSchema } from "./vault.js";
 
-export const PalaceKindSchema = z.enum(["thought", "book", "quote", "art", "letter"]);
-export const PalaceRoomSchema = z.enum(["library", "gallery"]);
+export const PalaceKindSchema = z.enum([
+  "thought",
+  "book",
+  "quote",
+  "art",
+  "letter",
+  "film",
+  "show",
+]);
+/** Books, films and shows: the kinds that carry a status and can have notes pointing at them. */
+export const PALACE_WORK_KINDS: readonly string[] = ["book", "film", "show"];
+export const PalaceRoomSchema = z.enum(["library", "gallery", "screening", "lists"]);
 export const PalaceConnectionSchema = z
   .object({
     relationship: z.enum(["related", "inspired_by", "responds_to"]),
@@ -20,6 +30,9 @@ export const PalaceContentsSchema = z
     tags: z.array(z.string().min(1).max(100)).max(50),
     sensitive: z.boolean(),
     archived: z.boolean(),
+    /** A polished piece, as opposed to a raw jotting. */
+    refined: z.boolean().optional(),
+    /** The book, film or show this entry is about. */
     bookId: UuidSchema.optional(),
     location: z.string().max(1000).optional(),
     author: z.string().max(200).optional(),
@@ -30,17 +43,25 @@ export const PalaceContentsSchema = z
   })
   .strict()
   .superRefine((entry, context) => {
+    const work = PALACE_WORK_KINDS.includes(entry.kind);
     if (entry.kind === "quote" && entry.bookId === undefined)
-      context.addIssue({ code: "custom", path: ["bookId"], message: "A quote needs a book" });
-    if (entry.kind === "book" && !entry.title?.trim())
-      context.addIssue({ code: "custom", path: ["title"], message: "A book needs a title" });
+      context.addIssue({ code: "custom", path: ["bookId"], message: "A quote needs a source" });
+    if (work && !entry.title?.trim())
+      context.addIssue({
+        code: "custom",
+        path: ["title"],
+        message: `A ${entry.kind} needs a title`,
+      });
     if (
-      entry.kind !== "book" &&
+      !work &&
       [entry.author, entry.edition, entry.readingStatus, entry.readingLane].some(
         (value) => value !== undefined,
       )
     )
-      context.addIssue({ code: "custom", message: "Book details belong on a book" });
+      context.addIssue({
+        code: "custom",
+        message: "Reading details belong on a book, film or show",
+      });
   });
 
 export const PalaceEntrySchema = PalaceContentsSchema.extend({

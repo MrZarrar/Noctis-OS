@@ -13,8 +13,8 @@ export interface ChromeProps {
   onExplore: (exploring: boolean) => void;
   onLeave?: () => void;
   onReturnToAtrium?: () => void;
-  /** Shown in the atrium: the way into the French study, which has no painted door. */
-  onFrench?: () => void;
+  /** Shown in the atrium: rooms with no painted door, such as the French study. */
+  doors?: ReadonlyArray<{ label: string; onClick: () => void }>;
   /** False in rooms with their own controls instead of a palace search. */
   searchable?: boolean;
 }
@@ -29,7 +29,7 @@ export function Chrome({
   onExplore,
   onLeave,
   onReturnToAtrium,
-  onFrench,
+  doors = [],
   searchable = true,
 }: ChromeProps): JSX.Element {
   const reduced = useReducedMotion() ?? false;
@@ -100,15 +100,20 @@ export function Chrome({
             </>
           )}
           {!searchable && <p className="palace-room-name">{roomName}</p>}
-          {onFrench !== undefined && (
-            <button
-              type="button"
-              className="palace-french-door"
-              onClick={onFrench}
-              style={{ pointerEvents: "auto" }}
-            >
-              French study
-            </button>
+          {doors.length > 0 && (
+            <div className="palace-doors">
+              {doors.map((door) => (
+                <button
+                  key={door.label}
+                  type="button"
+                  className="palace-french-door"
+                  onClick={door.onClick}
+                  style={{ pointerEvents: "auto" }}
+                >
+                  {door.label}
+                </button>
+              ))}
+            </div>
           )}
         </motion.div>
       </div>
