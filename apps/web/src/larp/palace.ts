@@ -12,6 +12,7 @@ import { vaultIsUnlocked } from "./vault.js";
 import { makePalaceEntries } from "./palace-data.js";
 
 const entries: PalaceEntry[] = makePalaceEntries();
+const originals = new Map<string, string>();
 let version = 1;
 for (const entry of entries) entry.contentHash = (version++).toString(16).padStart(64, "0");
 const replays = new Map<string, { request: string; response: CoreResponse }>();
@@ -25,6 +26,12 @@ export const palaceArea: LarpArea = {
   request(method, path, body) {
     const { segments, query } = parsePath(path);
     if (method === "GET" && segments[0] === "palace" && segments[1] === "entries") {
+      if (segments.length === 5 && segments[3] === "originals") {
+        const entry = entries.find((item) => item.id === segments[2] && visible(item));
+        const file = entry?.originals?.find((file) => file.hash === segments[4]);
+        const data = file && originals.get(segments[2] + ":" + file.hash);
+        return data ? ok({ data }) : refused(404, "not_found", "Original unavailable");
+      }
       if (segments.length === 3) {
         const entry = entries.find((entry) => entry.id === segments[2] && visible(entry));
         return entry === undefined
@@ -36,6 +43,23 @@ export const palaceArea: LarpArea = {
       if (!parsed.success) return refused(400, "invalid_request", "Check the palace filters");
       const options = parsed.data;
       const search = options.query?.toLowerCase() ?? "";
+      const inRoom = (entry: PalaceEntry) => {
+        const screen =
+          ["film", "show"].includes(entry.kind) ||
+          ["film", "show"].includes(entries.find((item) => item.id === entry.bookId)?.kind ?? "");
+        switch (options.room) {
+          case "lists":
+            return ["film", "show", "book"].includes(entry.kind);
+          case "gallery":
+            return !["film", "show", "book", "quote"].includes(entry.kind);
+          case "screening":
+            return screen;
+          case "library":
+            return !screen && (entry.kind === "book" || entry.bookId !== undefined);
+          default:
+            return true;
+        }
+      };
       const matching = entries
         .filter(
           (entry) =>
@@ -44,11 +68,8 @@ export const palaceArea: LarpArea = {
             (options.kind === undefined || entry.kind === options.kind) &&
             (options.bookId === undefined || entry.bookId === options.bookId) &&
             (options.cursor === undefined || entry.id > options.cursor) &&
-            (options.room === undefined ||
-              (options.room === "library"
-                ? entry.kind === "book" || entry.bookId !== undefined
-                : entry.kind !== "book" && entry.kind !== "quote")) &&
-            `${entry.title ?? ""}\n${entry.body}\n${entry.tags.join(" ")}\n${entry.author ?? ""}`
+            inRoom(entry) &&
+            `${entry.title ?? ""}\n${entry.body}\n${entry.transcript ?? ""}\n${entry.tags.join(" ")}\n${entry.author ?? ""}`
               .toLowerCase()
               .includes(search),
         )
@@ -102,6 +123,9 @@ export const palaceArea: LarpArea = {
       contentHash: (version++).toString(16).padStart(64, "0"),
     });
     const index = entries.findIndex((value) => value.id === entry.id);
+    if ("contents" in command)
+      for (const upload of command.uploads ?? [])
+        originals.set(entry.id + ":" + upload.hash, upload.data);
     if (index === -1) entries.push(entry);
     else entries[index] = entry;
     const response = ok({

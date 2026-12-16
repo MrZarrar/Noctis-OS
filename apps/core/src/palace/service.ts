@@ -2,6 +2,7 @@ import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import {
   ArchivePalaceCommandSchema,
+  MAX_ORIGINAL_BYTES,
   PalaceListQuerySchema,
   PalaceReceiptSchema,
   SavePalaceCommandSchema,
@@ -10,11 +11,12 @@ import {
 import type {
   ArchivePalaceCommand,
   PalaceEntry,
+  PalaceOriginal,
   PalaceListQuery,
   PalaceReceipt,
   SavePalaceCommand,
 } from "@noctis/contracts";
-import { conflict } from "@noctis/domain";
+import { conflict, PalaceFormatError } from "@noctis/domain";
 import { ok, pagePalaceEntries, parsePalaceEntry, serializePalaceEntry } from "@noctis/domain";
 import type { ParsedPalaceEntry, Result } from "@noctis/domain";
 import type { CommandContext, Kernel } from "../kernel.js";
@@ -83,6 +85,86 @@ export function readPalaceEntry(deps: PalaceDeps, id: string): PalaceEntry | und
   return parsed === undefined || (parsed.entry.sensitive && !unlocked(deps))
     ? undefined
     : parsed.entry;
+}
+
+const suffix = {
+  "application/pdf": "pdf",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+function originalPath(id: string, file: PalaceOriginal) {
+  return `palace/originals/${UuidSchema.parse(id)}/${file.hash}.${suffix[file.type]}`;
+}
+
+function matches(file: PalaceOriginal, bytes: Buffer) {
+  if (hashOf(bytes) !== file.hash) return false;
+  switch (file.type) {
+    case "application/pdf":
+      return bytes.subarray(0, 5).toString() === "%PDF-";
+    case "image/png":
+      return bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
+    case "image/jpeg":
+      return bytes.subarray(0, 3).toString("hex") === "ffd8ff";
+    case "image/webp":
+      return (
+        bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP"
+      );
+  }
+}
+
+function existingOriginal(root: VaultRoot, path: string, file: PalaceOriginal) {
+  const absolute = guardedPath(root, path);
+  try {
+    const stat = lstatSync(absolute);
+    if (!stat.isFile() || stat.size > MAX_ORIGINAL_BYTES)
+      throw new PalaceFormatError("Invalid original");
+    const bytes = readFileSync(absolute);
+    if (!matches(file, bytes)) throw new PalaceFormatError("Original changed on disk");
+    return bytes;
+  } catch (error) {
+    if (missing(error)) return undefined;
+    throw error;
+  }
+}
+
+export function readOriginal(deps: PalaceDeps, id: string, hash: string) {
+  const file = readPalaceEntry(deps, id)?.originals?.find((item) => item.hash === hash);
+  if (!file) return undefined;
+  const bytes = existingOriginal(rootFor(deps), originalPath(id, file), file);
+  return bytes && { data: bytes.toString("base64") };
+}
+
+// Immutable files are written first. A retry can reuse them after an interrupted note save.
+function storeOriginals(
+  deps: PalaceDeps,
+  command: SavePalaceCommand,
+  previous: PalaceEntry | undefined,
+) {
+  const uploads = command.uploads ?? [];
+  const files = command.contents.originals ?? [];
+  const root = rootFor(deps);
+  if (
+    new Set(files.map((f) => f.hash)).size !== files.length ||
+    uploads.some((upload) => !files.some((f) => f.hash === upload.hash)) ||
+    uploads.reduce((sum, u) => sum + u.data.length, 0) > (MAX_ORIGINAL_BYTES * 4) / 3 + 24
+  )
+    throw new PalaceFormatError("Invalid original set");
+  const writes = [];
+  for (const file of files) {
+    const upload = uploads.find((u) => u.hash === file.hash);
+    if (
+      !upload &&
+      previous?.originals?.some((old) => old.hash === file.hash && old.type === file.type)
+    )
+      continue;
+    if (!upload) throw new PalaceFormatError("Missing original");
+    const path = originalPath(command.entryId, file);
+    const contents = Buffer.from(upload.data, "base64");
+    if (!matches(file, contents)) throw new PalaceFormatError("Invalid original");
+    if (!existingOriginal(root, path, file)) writes.push({ path, contents });
+  }
+  for (const write of writes) writeNoteAtomically({ root, env: deps.env }, write);
 }
 
 export function listPalaceEntries(deps: PalaceDeps, input: PalaceListQuery) {
@@ -180,6 +262,7 @@ function mutate(
     { scope, key: command.idempotencyKey, resultId: receiptId },
     () => {
       guardedPath(root, path);
+      if ("contents" in command) storeOriginals(deps, command, current?.entry);
       const contentHash = writeNoteAtomically(
         { root, env: deps.env },
         {

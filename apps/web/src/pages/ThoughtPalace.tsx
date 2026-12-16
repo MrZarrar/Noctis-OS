@@ -48,7 +48,7 @@ export function ThoughtPalace({
   const linked = UuidSchema.safeParse(new URL(window.location.href).searchParams.get("entry"));
   const palace = usePalace(transport, focusId ?? (linked.success ? linked.data : undefined));
   const [room, setRoom] = useState<RoomId>("atrium");
-  const [exploring, setExploring] = useState(false);
+  const [exploring, setExploring] = useState(true);
   const [openRequest, setOpenRequest] = useState(0);
   const [scope, setScope] = useState<SearchScope>("palace");
   const contents = palace.draft.command.contents;
@@ -64,7 +64,17 @@ export function ThoughtPalace({
     setThisRoom(scoped);
   }, [room, scoped, setDataRoom, setThisRoom]);
 
-  const showCollection = (room !== "atrium" && !french) || searching;
+  const showCollection = !french && !exploring;
+  const travel = (to: RoomId) => {
+    palace.setQuery("");
+    setScope("palace");
+    setRoom(to);
+    setExploring(true);
+  };
+  const open = (id: string) => {
+    void palace.open(id);
+    setOpenRequest((value) => value + 1);
+  };
   const openId =
     palace.draft.command.expectedHash === undefined ? undefined : palace.draft.command.entryId;
 
@@ -73,7 +83,15 @@ export function ThoughtPalace({
       aria-label="Thought Palace"
       style={{ position: "relative", flex: 1, minHeight: 0, overflow: "hidden" }}
     >
-      <PalaceScene room={room} onRoomChange={setRoom} exploring={french ? false : exploring}>
+      <PalaceScene
+        room={room}
+        onRoomChange={travel}
+        entries={palace.entries}
+        api={palace.api}
+        onOpen={open}
+        {...(palace.nextCursor ? { onMore: () => void palace.loadMore() } : {})}
+        exploring={french ? false : exploring}
+      >
         <Chrome
           roomName={ROOMS[room].name}
           query={palace.query}
@@ -84,47 +102,25 @@ export function ThoughtPalace({
           onExplore={setExploring}
           searchable={!french}
           scopable={room !== "atrium"}
-          {...(room === "atrium"
-            ? {
-                doors: (
-                  [
-                    ["Library", "library", true],
-                    ["Gallery", "gallery", true],
-                    ["The screening room", "screening", false],
-                    ["Reading and watching", "lists", false],
-                    ["French study", "french", false],
-                  ] as const
-                ).map(([label, to, painted]) => ({
-                  label,
-                  painted,
-                  onClick: () => {
-                    setExploring(false);
-                    setRoom(to);
-                  },
-                })),
-              }
-            : {})}
           {...(onLeave === undefined ? {} : { onLeave })}
           {...(room === "atrium"
             ? {}
             : {
                 onReturnToAtrium: () => {
-                  setRoom("atrium");
+                  travel("atrium");
                 },
               })}
         />
 
         {showCollection && (
           <Collection
-            title={searching ? "Search" : ROOMS[room].name}
+            title={
+              searching ? "Search results" : room === "atrium" ? "All entries" : ROOMS[room].name
+            }
             entries={palace.entries}
             {...(searching || !dataRoom.success ? {} : { room: dataRoom.data })}
             {...(openId === undefined ? {} : { openId })}
-            onOpen={(id) => {
-              void palace.open(id);
-              setOpenRequest((value) => value + 1);
-              setExploring(false);
-            }}
+            onOpen={open}
             {...(palace.nextCursor === undefined
               ? {}
               : {
@@ -139,30 +135,51 @@ export function ThoughtPalace({
 
         {french && <FrenchStudy api={palace.api} dimmed={false} />}
 
-        {!french && (
-          <Desk
-            value={contents.body}
-            onChange={(body) => {
-              palace.update({ body });
-            }}
-            onSave={() => {
-              void palace.save();
-            }}
-            state={saveState(palace)}
-            dimmed={exploring}
-            disabled={palace.loadingEntry}
-            allowEmptyBody={
-              PALACE_WORK_KINDS.includes(contents.kind) && Boolean(contents.title?.trim())
-            }
-            {...(openId === undefined ? {} : { entryId: openId })}
-            openRequest={openRequest}
-            placeholder={
-              openId === undefined ? "What is on your mind?" : (contents.title ?? "Your writing")
-            }
-            actions={<DeskActions palace={palace} />}
-            details={<DeskDetails palace={palace} />}
-          />
-        )}
+        <Desk
+          room={room}
+          onCreate={palace.startNew}
+          value={contents.body}
+          onChange={(body) => {
+            palace.update({ body });
+          }}
+          onSave={() => {
+            void palace.save();
+          }}
+          state={saveState(palace)}
+          dimmed={french}
+          folio={{
+            api: palace.api,
+            id: palace.draft.command.entryId,
+            files: contents.originals ?? [],
+            uploads: palace.draft.command.uploads ?? [],
+            transcript: contents.transcript ?? "",
+            onTranscript: (transcript) => palace.update({ transcript }),
+            change: (originals, uploads) =>
+              palace.update(
+                {
+                  originals,
+                  ...(originals.some((o) => o.role === "manuscript") &&
+                  contents.refined === undefined &&
+                  !PALACE_WORK_KINDS.includes(contents.kind)
+                    ? { refined: true }
+                    : {}),
+                },
+                false,
+                uploads,
+              ),
+          }}
+          disabled={palace.loadingEntry}
+          allowEmptyBody={
+            PALACE_WORK_KINDS.includes(contents.kind) && Boolean(contents.title?.trim())
+          }
+          {...(openId === undefined ? {} : { entryId: openId })}
+          openRequest={openRequest}
+          placeholder={
+            contents.title ?? (openId === undefined ? "What is on your mind?" : "Your writing")
+          }
+          actions={<DeskActions palace={palace} />}
+          details={<DeskDetails palace={palace} />}
+        />
       </PalaceScene>
     </section>
   );
@@ -245,7 +262,7 @@ const KIND_LABEL: Record<PalaceKind, string> = {
   film: "film",
   show: "show",
   quote: "quote",
-  art: "art idea",
+  art: "art",
   letter: "letter",
 };
 

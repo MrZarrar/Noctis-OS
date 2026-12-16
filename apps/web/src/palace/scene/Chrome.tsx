@@ -1,5 +1,4 @@
-import { ArrowLeft, ChevronUp, Search } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { ArrowLeft, Search } from "lucide-react";
 
 export type SearchScope = "palace" | "room";
 
@@ -13,11 +12,6 @@ export interface ChromeProps {
   onExplore: (exploring: boolean) => void;
   onLeave?: () => void;
   onReturnToAtrium?: () => void;
-  /**
-   * Shown in the atrium. A `painted` door is also in the artwork, so it only
-   * shows as a button where the artwork is too small to tap (the phone).
-   */
-  doors?: ReadonlyArray<{ label: string; onClick: () => void; painted?: boolean }>;
   /** False in rooms with their own controls instead of a palace search. */
   searchable?: boolean;
   /** False where "this room" and "all of the palace" are the same search (the atrium). */
@@ -34,12 +28,10 @@ export function Chrome({
   onExplore,
   onLeave,
   onReturnToAtrium,
-  doors = [],
+
   searchable = true,
   scopable = true,
 }: ChromeProps): JSX.Element {
-  const reduced = useReducedMotion() ?? false;
-
   return (
     <>
       {onReturnToAtrium !== undefined && (
@@ -49,7 +41,7 @@ export function Chrome({
           onClick={onReturnToAtrium}
           style={{ pointerEvents: "auto" }}
         >
-          <ArrowLeft size={16} aria-hidden /> Back to the atrium
+          <ArrowLeft size={16} aria-hidden /> Atrium
         </button>
       )}
       {onLeave !== undefined && (
@@ -59,17 +51,13 @@ export function Chrome({
           onClick={onLeave}
           style={{ pointerEvents: "auto" }}
         >
-          <ArrowLeft size={16} aria-hidden /> Back to Noctis
+          <ArrowLeft size={16} aria-hidden /> Noctis
         </button>
       )}
 
       <div className="palace-heading-anchor">
-        <motion.div
-          className="palace-heading"
-          animate={{ y: exploring ? -10 : 0 }}
-          transition={{ duration: reduced ? 0 : 0.6, ease: [0.2, 0, 0, 1] }}
-        >
-          <h1>Thought Palace</h1>
+        <div className="palace-heading">
+          <h1>{roomName === "The atrium" ? "Thought Palace" : roomName}</h1>
           <hr aria-hidden />
           {searchable && (
             <>
@@ -77,8 +65,12 @@ export function Chrome({
                 <Search size={17} aria-hidden />
                 <input
                   type="search"
+                  maxLength={500}
                   value={query}
-                  onChange={(event) => onQuery(event.target.value)}
+                  onChange={(event) => {
+                    onQuery(event.target.value);
+                    onExplore(false);
+                  }}
                   placeholder={scope === "room" ? `Search ${roomName.toLowerCase()}` : "Search"}
                   aria-label={scope === "room" ? `Search ${roomName}` : "Search the whole palace"}
                   style={{ pointerEvents: "auto" }}
@@ -107,27 +99,7 @@ export function Chrome({
               )}
             </>
           )}
-          {!searchable && <p className="palace-room-name">{roomName}</p>}
-          {doors.length > 0 && (
-            <div className="palace-doors">
-              {doors.map((door) => (
-                <button
-                  key={door.label}
-                  type="button"
-                  className={
-                    door.painted === true
-                      ? "palace-french-door palace-door-painted"
-                      : "palace-french-door"
-                  }
-                  onClick={door.onClick}
-                  style={{ pointerEvents: "auto" }}
-                >
-                  {door.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </motion.div>
+        </div>
       </div>
 
       {searchable && (
@@ -139,12 +111,7 @@ export function Chrome({
             aria-pressed={exploring}
             style={{ pointerEvents: "auto" }}
           >
-            <ChevronUp
-              size={17}
-              aria-hidden
-              style={{ transform: exploring ? "rotate(180deg)" : "none" }}
-            />
-            {exploring ? "Return to the desk" : "Explore the palace"}
+            {exploring ? "Browse" : "Hide index"}
           </button>
         </div>
       )}

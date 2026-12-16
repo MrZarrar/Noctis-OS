@@ -60,6 +60,12 @@ export function createPalaceApi(transport: CoreTransport | undefined) {
     },
     read: (id: string) =>
       request(PalaceEntrySchema, "GET", `/palace/entries/${encodeURIComponent(id)}`),
+    original: (id: string, hash: string) =>
+      request(
+        z.object({ data: z.string() }),
+        "GET",
+        `/palace/entries/${encodeURIComponent(id)}/originals/${encodeURIComponent(hash)}`,
+      ),
     save: (command: SavePalaceCommand) =>
       request(
         PalaceReceiptSchema,

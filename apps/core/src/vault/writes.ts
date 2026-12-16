@@ -75,7 +75,7 @@ export function hashOf(contents: string | Buffer): string {
 
 export interface AtomicWrite {
   path: string;
-  contents: string;
+  contents: string | Buffer;
   /**
    * The hash the file is expected to have right now. Absent means the file must
    * not exist. Either way the check is against the disk, not against the index.

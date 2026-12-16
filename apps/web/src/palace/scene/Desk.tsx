@@ -1,14 +1,15 @@
-import { motion, useReducedMotion } from "motion/react";
 import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import type { PalaceOriginal, SavePalaceCommand } from "@noctis/contracts";
+import { MAX_ORIGINAL_BYTES } from "@noctis/contracts";
+import type { PalaceApi } from "../api.js";
+import type { RoomId } from "./rooms.js";
+import { Folio } from "./Folio.js";
+import { prepareOriginal } from "./originals.js";
 
 export function resizedDeskHeight(start: number, startY: number, y: number, max: number): number {
   return Math.min(max, Math.max(Math.min(180, max), start + startY - y));
 }
-
-/** Characters after which writing moves from the desk sheet to the full writing view. */
-export const LONG_WRITING = 600;
 
 export type SaveState =
   | { kind: "idle" }
@@ -44,6 +45,8 @@ export interface DeskProps {
   onSave: () => void;
   state: SaveState;
   dimmed: boolean;
+  room?: RoomId;
+  onCreate?: (kind: "film" | "show" | "book") => Promise<void> | void;
   placeholder?: string;
   details?: ReactNode;
   actions?: ReactNode;
@@ -51,6 +54,15 @@ export interface DeskProps {
   allowEmptyBody?: boolean;
   entryId?: string;
   openRequest?: number;
+  folio?: {
+    api: PalaceApi;
+    id: string;
+    files: PalaceOriginal[];
+    uploads: NonNullable<SavePalaceCommand["uploads"]>;
+    transcript: string;
+    onTranscript: (value: string) => void;
+    change: (files: PalaceOriginal[], uploads: NonNullable<SavePalaceCommand["uploads"]>) => void;
+  };
 }
 
 export function Desk({
@@ -59,6 +71,8 @@ export function Desk({
   onSave,
   state,
   dimmed,
+  room,
+  onCreate,
   placeholder = "What is on your mind?",
   details,
   actions,
@@ -66,163 +80,324 @@ export function Desk({
   allowEmptyBody = false,
   entryId,
   openRequest = 0,
+  folio,
 }: DeskProps): JSX.Element {
-  const reduced = useReducedMotion() ?? false;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const metadata = useRef<HTMLDetailsElement>(null);
+  const kinds = (["book", "film", "show"] as const).filter(
+    (kind) =>
+      room === "lists" ||
+      (room === "library" && kind === "book") ||
+      (room === "screening" && kind !== "book"),
+  );
   const field = useRef<HTMLTextAreaElement>(null);
-  const desk = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ startY: number; startHeight: number } | null>(null);
-  const [scene, setScene] = useState<Element | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  const upload = useRef<HTMLInputElement>(null);
+  const role = useRef<PalaceOriginal["role"]>("manuscript");
+  const [selected, select] = useState(0);
+  const [wide, setWide] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
   const [height, setHeight] = useState<number>();
-  const canSave = !disabled && state.kind !== "saving" && (allowEmptyBody || value.trim() !== "");
-
+  const drag = useRef<{ startY: number; startHeight: number } | null>(null);
+  const file = folio?.files[selected] ?? folio?.files[0];
+  const locked = busy || disabled || state.kind === "saving";
+  const canSave =
+    !locked && (allowEmptyBody || !!value.trim() || !!file || !!folio?.transcript.trim());
+  const current = useRef(folio);
+  current.current = folio;
+  function show() {
+    setHeight(undefined);
+    if (!dialog.current?.open) dialog.current?.showModal();
+    if (!file && !window.matchMedia("(pointer: coarse)").matches) field.current?.focus();
+  }
   useEffect(() => {
-    setScene(desk.current?.closest(".palace-scene") ?? null);
-  }, []);
+    if (openRequest > 0 || entryId) show();
+  }, [openRequest, entryId]);
   useEffect(() => {
-    if (entryId !== undefined) {
-      setHeight(undefined);
-      setExpanded(true);
+    select(0);
+    setProblem("");
+    setReading(!!entryId);
+    setWide(false);
+  }, [folio?.id, entryId, openRequest]);
+  useEffect(() => {
+    if (dimmed) dialog.current?.close();
+  }, [dimmed]);
+  async function attach(files: File[]) {
+    if (!folio || !files.length) return;
+    setProblem("");
+    setBusy(true);
+    try {
+      if (folio.files.length + files.length > 8)
+        throw new Error("Each entry can hold eight originals.");
+      const total =
+        folio.uploads.reduce((sum, item) => sum + item.data.length * 0.75, 0) +
+        files.reduce((sum, item) => sum + item.size, 0);
+      if (total > MAX_ORIGINAL_BYTES) throw new Error("Save up to 18 MB at a time, then add more.");
+      const next = [...folio.files],
+        uploads = [...folio.uploads];
+      for (const item of files) {
+        const prepared = await prepareOriginal(item, role.current);
+        if (next.some((f) => f.hash === prepared.file.hash))
+          throw new Error("That original is already attached.");
+        next.push(prepared.file);
+        uploads.push(prepared.upload);
+      }
+      if (current.current?.id !== folio.id) return;
+      current.current.change(next, uploads);
+      select(folio.files.length);
+      setReading(false);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Could not open that file.");
+    } finally {
+      setBusy(false);
     }
-  }, [entryId]);
-  useEffect(() => {
-    if (openRequest > 0) {
-      setHeight(undefined);
-      setExpanded(true);
-    }
-  }, [openRequest]);
-  // A piece that outgrows the sheet opens the full writing view once, as it crosses the line.
-  const long = value.length > LONG_WRITING;
-  useEffect(() => {
-    if (long) setExpanded(true);
-  }, [long]);
-  // Not on a phone: focusing there throws the keyboard up over the room on arrival.
-  useEffect(() => {
-    if (!dimmed && !window.matchMedia("(pointer: coarse)").matches)
-      field.current?.focus({ preventScroll: true });
-  }, [dimmed, expanded]);
-
-  const submit = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+  }
+  function choose(kind: PalaceOriginal["role"]) {
+    role.current = kind;
+    upload.current?.click();
+  }
+  function submit(event: KeyboardEvent<HTMLDialogElement>) {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && canSave) {
       event.preventDefault();
-      if (canSave) onSave();
+      onSave();
     }
-  };
-
-  const content = (
-    <motion.div
-      ref={desk}
-      className="palace-desk"
-      animate={{ opacity: dimmed ? 0 : 1, y: dimmed ? 24 : 0 }}
-      transition={{ duration: reduced ? 0 : 0.5, ease: [0.2, 0, 0, 1] }}
-      style={{
-        pointerEvents: dimmed ? "none" : "auto",
-        ...(expanded && height !== undefined ? { height } : {}),
-      }}
-      {...(dimmed ? { inert: "" } : {})}
-    >
-      {expanded ? (
-        <>
-          <button type="button" className="palace-full-close" onClick={() => setExpanded(false)}>
-            Back to room
-          </button>
-          <button
-            type="button"
-            className="palace-resize"
-            aria-label="Resize writing view"
-            title="Drag to resize"
-            onPointerDown={(event) => {
-              if (desk.current === null) return;
-              drag.current = {
-                startY: event.clientY,
-                startHeight: desk.current.getBoundingClientRect().height,
-              };
-              event.currentTarget.setPointerCapture(event.pointerId);
-            }}
-            onPointerMove={(event) => {
-              if (drag.current === null || scene === null) return;
+  }
+  return (
+    <>
+      {!dimmed && onCreate && kinds.length > 0 && (
+        <div className="palace-add-work">
+          {kinds.map((kind) => (
+            <button
+              type="button"
+              key={kind}
+              disabled={locked}
+              onClick={() => {
+                void Promise.resolve(onCreate(kind)).then(() => {
+                  setReading(false);
+                  show();
+                  requestAnimationFrame(() => {
+                    if (!metadata.current) return;
+                    metadata.current.open = true;
+                    metadata.current.querySelector("input")?.focus();
+                  });
+                });
+              }}
+            >
+              Add {kind}
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        className="palace-full-open"
+        hidden={dimmed}
+        aria-label="Open full writing view"
+        onClick={() => {
+          setReading(false);
+          show();
+        }}
+      >
+        {entryId ? "Open desk" : "Write"}
+      </button>
+      <dialog
+        ref={dialog}
+        className="palace-desk"
+        onKeyDown={submit}
+        style={height ? { height } : undefined}
+      >
+        <button
+          type="button"
+          className="palace-resize"
+          aria-label="Resize writing view"
+          onPointerDown={(event) => {
+            drag.current = { startHeight: dialog.current!.clientHeight, startY: event.clientY };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            if (drag.current)
               setHeight(
                 resizedDeskHeight(
                   drag.current.startHeight,
                   drag.current.startY,
                   event.clientY,
-                  scene.clientHeight - 24,
+                  window.innerHeight - 24,
                 ),
               );
-            }}
-            onPointerUp={() => {
-              drag.current = null;
-            }}
-            onPointerCancel={() => {
-              drag.current = null;
-            }}
-            onKeyDown={(event) => {
-              if (
-                scene === null ||
-                desk.current === null ||
-                !["ArrowUp", "ArrowDown"].includes(event.key)
-              )
-                return;
-              event.preventDefault();
+          }}
+          onPointerUp={() => {
+            drag.current = null;
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp")
               setHeight(
                 resizedDeskHeight(
-                  desk.current.getBoundingClientRect().height,
+                  dialog.current!.clientHeight,
                   0,
                   event.key === "ArrowUp" ? -40 : 40,
-                  scene.clientHeight - 24,
+                  window.innerHeight - 24,
                 ),
               );
+          }}
+        />
+        <div className="folio-bar">
+          <button
+            type="button"
+            className="palace-full-close"
+            onClick={() => dialog.current?.close()}
+          >
+            Back to room
+          </button>
+          <strong>{placeholder}</strong>
+          {file && (
+            <button type="button" onClick={() => setWide(!wide)}>
+              {wide ? "Show text" : "Original only"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setReading(!reading);
+              setWide(false);
             }}
           >
-            <span />
+            {reading ? "Edit" : "Read"}
           </button>
-        </>
-      ) : (
-        <button
-          type="button"
-          className="palace-full-open"
-          aria-label="Open full writing view"
-          onClick={() => {
-            setHeight(undefined);
-            setExpanded(true);
-          }}
-        >
-          Expand
-        </button>
-      )}
-      <label htmlFor="palace-desk">{placeholder}</label>
-      <textarea
-        id="palace-desk"
-        ref={field}
-        value={value}
-        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value)}
-        onKeyDown={submit}
-        disabled={disabled}
-        rows={2}
-        spellCheck
-      />
-      <div className="palace-desk-footer">
-        <button type="button" className="palace-save" onClick={onSave} disabled={!canSave}>
-          Save
-        </button>
-        {actions}
-        <span
-          className="palace-save-state"
-          data-problem={state.kind === "failed" || state.kind === "conflict"}
-          aria-live="polite"
-        >
-          {statusLine(state)}
-        </span>
-        {details !== undefined && (
-          <details className="palace-details">
-            <summary>Details</summary>
-            <div className="palace-details-fields">{details}</div>
-          </details>
+        </div>
+        {file && folio && (
+          <div className="folio-bar folio-tabs">
+            {folio.files.map((item, i) => (
+              <button
+                key={item.hash}
+                type="button"
+                aria-pressed={item === file}
+                onClick={() => select(i)}
+              >
+                {item.role === "artwork" ? "Art" : "Manuscript"} · {item.name}
+              </button>
+            ))}
+            {!reading && (
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => {
+                  folio.change(
+                    folio.files.filter((f) => f !== file),
+                    folio.uploads.filter((u) => u.hash !== file.hash),
+                  );
+                  select(0);
+                  setWide(false);
+                }}
+              >
+                Detach
+              </button>
+            )}
+          </div>
         )}
-      </div>
-    </motion.div>
+        <div className="palace-spread" data-split={!!file && !wide}>
+          {file && folio && (
+            <Folio
+              key={folio.id + file.hash}
+              api={folio.api}
+              id={folio.id}
+              file={file}
+              pending={folio.uploads.find((u) => u.hash === file.hash)?.data}
+            />
+          )}
+          {(!file || !wide) && (
+            <div className="palace-paper">
+              {reading ? (
+                <article>
+                  {folio?.transcript && (
+                    <>
+                      <h3>Transcript</h3>
+                      <p>{folio.transcript}</p>
+                    </>
+                  )}
+                  {value && (
+                    <>
+                      {folio?.transcript && <h3>Notes</h3>}
+                      <p>{value}</p>
+                    </>
+                  )}
+                  {!value && !folio?.transcript && <p>Use Edit to add your notes.</p>}
+                </article>
+              ) : (
+                <>
+                  {folio && (file || folio.transcript) && (
+                    <textarea
+                      aria-label="Searchable transcript"
+                      placeholder="Paste or type the transcript for search..."
+                      value={folio.transcript}
+                      disabled={locked}
+                      onChange={(e) => folio.onTranscript(e.target.value)}
+                      maxLength={100000}
+                    />
+                  )}
+                  <textarea
+                    aria-label="Writing"
+                    placeholder={file ? "Your notes..." : placeholder}
+                    ref={field}
+                    value={value}
+                    disabled={locked}
+                    maxLength={100000}
+                    onChange={(e: ChangeEvent<HTMLTextAreaElement>) => onChange(e.target.value)}
+                    spellCheck
+                  />
+                </>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="palace-desk-footer">
+          {!reading && (
+            <>
+              <button type="button" className="palace-save" onClick={onSave} disabled={!canSave}>
+                Save
+              </button>
+              {folio && (
+                <>
+                  <input
+                    hidden
+                    type="file"
+                    ref={upload}
+                    multiple
+                    accept="image/png,image/jpeg,image/webp,application/pdf"
+                    onChange={(e) => {
+                      void attach(Array.from(e.target.files ?? []));
+                      e.target.value = "";
+                    }}
+                  />
+                  <button type="button" disabled={locked} onClick={() => choose("manuscript")}>
+                    Add handwriting
+                  </button>
+                  <button type="button" disabled={locked} onClick={() => choose("artwork")}>
+                    Add artwork
+                  </button>
+                </>
+              )}
+              {details && (
+                <details className="palace-details" ref={metadata}>
+                  <summary>Details</summary>
+                  <div className="palace-details-fields">{details}</div>
+                </details>
+              )}
+            </>
+          )}
+          {actions}
+          <span
+            className="palace-save-state"
+            data-problem={!!problem || state.kind === "failed" || state.kind === "conflict"}
+            aria-live="polite"
+          >
+            {busy ? "Preparing original..." : problem || statusLine(state)}
+          </span>
+        </div>
+      </dialog>
+    </>
   );
-  return expanded && scene !== null
-    ? createPortal(<div className="palace-writing-focus">{content}</div>, scene)
-    : content;
 }

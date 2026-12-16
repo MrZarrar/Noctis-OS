@@ -8,8 +8,78 @@ import { openDatabase } from "../db/connection.js";
 import { migrate } from "../db/migrate.js";
 import { createEventBroker } from "../events/broker.js";
 import { createLogger } from "../logging.js";
-import { VaultConflict } from "../vault/writes.js";
-import { readPalaceEntry, savePalaceEntry, archivePalaceEntry } from "./service.js";
+import { hashOf, VaultConflict } from "../vault/writes.js";
+import {
+  readPalaceEntry,
+  savePalaceEntry,
+  archivePalaceEntry,
+  readOriginal,
+  listPalaceEntries,
+} from "./service.js";
+
+it("stores originals separately, finds transcripts and checks the parent entry on every read", () => {
+  const root = { path: mkdtempSync(join(tmpdir(), "noctis-folio-")), live: false };
+  const db = openDatabase(":memory:");
+  const clock = { now: () => Date.parse("2026-11-06T12:00:00Z") };
+  migrate(db, { directory: join(process.cwd(), "apps/core/migrations"), clock });
+  const kernel = {
+    db,
+    clock,
+    ids: createIdFactory(clock),
+    broker: createEventBroker(),
+    logger: createLogger({ sink: () => undefined, level: "error" }),
+  };
+  const deps = { kernel, root, env: { NOCTIS_VAULT_ALLOW_WRITES: "true" }, principal: "bearer" };
+  const context = {
+    correlationId: kernel.ids.nextId(),
+    actorId: "local",
+    actorType: "user" as const,
+  };
+  const entryId = kernel.ids.nextId();
+  const bytes = Buffer.from("%PDF-1.7\nAn original document");
+  const hash = hashOf(bytes);
+  const contents: PalaceContents = {
+    kind: "thought",
+    body: "Footnote",
+    tags: [],
+    sensitive: false,
+    archived: false,
+    connections: [],
+    refined: true,
+    transcript: "One snowy evening",
+    originals: [{ hash, name: "Page.pdf", type: "application/pdf", role: "manuscript" }],
+  };
+  const command = {
+    entryId,
+    contents,
+    idempotencyKey: "folio",
+    uploads: [{ hash, data: bytes.toString("base64") }],
+  };
+  try {
+    expect(() => savePalaceEntry({ ...deps, env: {} }, context, command)).toThrow();
+    expect(() =>
+      savePalaceEntry(deps, context, { ...command, uploads: [{ hash, data: "YQ==" }] }),
+    ).toThrow();
+    expect(() =>
+      savePalaceEntry(deps, context, {
+        ...command,
+        contents: { ...contents, originals: [{ ...contents.originals![0]!, type: "image/png" }] },
+      }),
+    ).toThrow();
+    expect(savePalaceEntry(deps, context, command).ok).toBe(true);
+    const page = listPalaceEntries(deps, { query: "SNOWY", limit: 10, archived: "false" });
+    expect(page.entries[0]?.originals).toEqual(contents.originals);
+    expect(JSON.stringify(page)).not.toContain(bytes.toString("base64"));
+    expect(readOriginal(deps, entryId, hash)?.data).toBe(bytes.toString("base64"));
+    expect(readOriginal(deps, kernel.ids.nextId(), hash)).toBeUndefined();
+    expect(readOriginal(deps, entryId, "../secret")).toBeUndefined();
+    const path = join(root.path, "palace", "entries", entryId + ".md");
+    writeFileSync(path, readFileSync(path, "utf8").replace("sensitive: false", "sensitive: true"));
+    expect(readOriginal(deps, entryId, hash)).toBeUndefined();
+  } finally {
+    db.close();
+  }
+});
 
 it("refuses stale saves, creates over existing files, changed retry payloads and locked edits without changing bytes", () => {
   const root = { path: mkdtempSync(join(tmpdir(), "noctis-palace-conflict-")), live: false };

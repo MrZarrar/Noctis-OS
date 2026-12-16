@@ -17,10 +17,18 @@ describe("Palace room navigation", () => {
       }),
     );
 
-  it("keeps the room doors in the accessibility tree", () => {
+  it("renders a real canvas and keeps every room reachable without graphics", () => {
     const markup = render();
-    expect(markup).toContain(">Library</span>");
-    expect(markup.slice(0, markup.indexOf(">Library</span>"))).not.toContain('aria-hidden="true"');
+    expect(markup).toContain("<canvas");
+    expect(markup).not.toContain("/palace/atrium.png");
+    for (const label of [
+      "Library",
+      "Gallery",
+      "Screening room",
+      "Reading and watching",
+      "French study",
+    ])
+      expect(markup).toContain(label);
   });
 
   it("lets pointer input reach doors through empty space around the fixed controls", () => {
@@ -71,27 +79,7 @@ describe("Palace room navigation", () => {
     expect(chrome("dune", false)).not.toContain("radiogroup");
   });
 
-  it("marks doors that are also painted in the room, so only the phone shows them", () => {
-    const markup = renderToStaticMarkup(
-      createElement(Chrome, {
-        roomName: "The atrium",
-        query: "",
-        onQuery: () => undefined,
-        scope: "palace",
-        onScope: () => undefined,
-        exploring: false,
-        onExplore: () => undefined,
-        doors: [
-          { label: "Library", onClick: () => undefined, painted: true },
-          { label: "French study", onClick: () => undefined },
-        ],
-      }),
-    );
-    expect(markup).toMatch(/class="palace-french-door palace-door-painted"[^>]*>Library/);
-    expect(markup).toMatch(/class="palace-french-door"[^>]*>French study/);
-  });
-
-  it("writes on the scene's paper without a full-width replacement sheet", () => {
+  it("keeps the writing desk accessible over the 3D room", () => {
     const markup = renderToStaticMarkup(
       createElement(Desk, {
         value: "An unfinished thought",
@@ -105,6 +93,23 @@ describe("Palace room navigation", () => {
     expect(markup).not.toContain("linear-gradient");
     expect(markup).toContain("An unfinished thought");
     expect(markup).toContain("Draft saved on this device");
+  });
+
+  it("offers film and show capture directly in the screening room", () => {
+    const markup = renderToStaticMarkup(
+      createElement(Desk, {
+        value: "",
+        onChange: () => undefined,
+        onSave: () => undefined,
+        state: { kind: "idle" },
+        dimmed: false,
+        room: "screening",
+        onCreate: () => undefined,
+      }),
+    );
+    expect(markup).toContain("Add film");
+    expect(markup).toContain("Add show");
+    expect(markup).not.toContain("Add book");
   });
 
   it("shows the demo save limit instead of a permanent-save confirmation", () => {

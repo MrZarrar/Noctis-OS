@@ -25,7 +25,7 @@ export function pagePalaceEntries(entries: PalaceEntry[], options: PalaceListQue
         (options.bookId === undefined || entry.bookId === options.bookId) &&
         (options.room === undefined || inRoom(entry, options.room)) &&
         (options.cursor === undefined || entry.id > options.cursor) &&
-        `${entry.title ?? ""}\n${entry.body}\n${entry.tags.join(" ")}\n${entry.author ?? ""}`
+        `${entry.title ?? ""}\n${entry.body}\n${entry.transcript ?? ""}\n${entry.tags.join(" ")}\n${entry.author ?? ""}`
           .toLocaleLowerCase()
           .includes(query),
     )

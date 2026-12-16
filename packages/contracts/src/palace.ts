@@ -22,11 +22,28 @@ export const PalaceConnectionSchema = z
   })
   .strict();
 
+export const MAX_ORIGINAL_BYTES = 18 * 1024 * 1024;
+export const PalaceOriginalSchema = z
+  .object({
+    name: z
+      .string()
+      .min(1)
+      .max(255)
+      .regex(/^[^/\\]+$/),
+    hash: z.string().regex(/^[a-f0-9]{64}$/),
+    type: z.enum(["application/pdf", "image/png", "image/jpeg", "image/webp"]),
+    role: z.enum(["manuscript", "artwork"]),
+  })
+  .strict();
+export type PalaceOriginal = z.infer<typeof PalaceOriginalSchema>;
+
 export const PalaceContentsSchema = z
   .object({
     kind: PalaceKindSchema,
     title: z.string().min(1).max(200).optional(),
     body: z.string().max(100_000),
+    transcript: z.string().max(100_000).optional(),
+    originals: z.array(PalaceOriginalSchema).max(8).optional(),
     tags: z.array(z.string().min(1).max(100)).max(50),
     sensitive: z.boolean(),
     archived: z.boolean(),
@@ -75,6 +92,20 @@ export const SavePalaceCommandSchema = z
   .object({
     ...CommandBase,
     contents: PalaceContentsSchema,
+    uploads: z
+      .array(
+        z
+          .object({
+            hash: PalaceOriginalSchema.shape.hash,
+            data: z
+              .string()
+              .min(1)
+              .max((MAX_ORIGINAL_BYTES * 4) / 3),
+          })
+          .strict(),
+      )
+      .max(8)
+      .optional(),
     expectedHash: ContentHashSchema.optional(),
   })
   .strict();

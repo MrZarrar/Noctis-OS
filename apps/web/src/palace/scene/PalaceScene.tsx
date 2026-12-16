@@ -1,205 +1,168 @@
-import { ArrowRight } from "lucide-react";
-import type { TransformTemplate } from "motion/react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
-import { useCallback, useRef, useState } from "react";
-
-import type { CameraStop } from "./camera.js";
-import { OVERSCAN } from "./camera.js";
-import type { Hotspot, RoomId } from "./rooms.js";
-import { ROOMS } from "./rooms.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { PalaceEntry } from "@noctis/contracts";
+import type { PalaceApi } from "../api.js";
+import { cameraPose } from "./camera.js";
+import type { RoomId } from "./rooms.js";
+import { ROOMS, wings } from "./rooms.js";
+import type { Exhibit, startWorld } from "./world.js";
 import "./palace.css";
-
-/**
- * Motion's own transform order is translate then scale, which would measure the
- * translate against an already-scaled box and let the focal point slide as the
- * zoom changes. The camera needs the opposite order, so the template writes it
- * rather than animating one opaque transform string.
- */
-const transformTemplate: TransformTemplate = ({ x, y, scale }) =>
-  `scale(${String(scale ?? 1)}) translate(${String(x ?? "0%")}, ${String(y ?? "0%")})`;
-
-function target(stop: CameraStop): { x: string; y: string; scale: number } {
-  return {
-    x: `${((0.5 - stop.focus.x) * 100).toFixed(4)}%`,
-    y: `${((0.5 - stop.focus.y) * 100).toFixed(4)}%`,
-    scale: stop.zoom,
-  };
-}
-
-/** Arriving already moving forward, so the room settles towards you. */
-function arrival(stop: CameraStop): CameraStop {
-  return { focus: stop.focus, zoom: stop.zoom * 1.12 };
-}
-
-const EASE_IN = [0.4, 0, 1, 1] as const;
-const EASE_OUT = [0, 0, 0.2, 1] as const;
-const EASE_STANDARD = [0.2, 0, 0, 1] as const;
 
 export interface PalaceSceneProps {
   room: RoomId;
   onRoomChange: (room: RoomId) => void;
-  /** True while the owner is looking around rather than writing. */
   exploring: boolean;
-  /** The fixed layer: desk, editor, search. Never transformed, never scaled. */
   children?: ReactNode;
+  entries?: PalaceEntry[];
+  api?: PalaceApi;
+  onOpen?: (id: string) => void;
+  onMore?: () => void;
 }
 
-/**
- * The palace itself: one plate per room with the camera on it, the doors as real
- * buttons anchored to the artwork, and the writing surface held still above it.
- */
 export function PalaceScene({
   room,
   onRoomChange,
   exploring,
   children,
+  entries,
+  api,
+  onOpen,
+  onMore,
 }: PalaceSceneProps): JSX.Element {
   const reduced = useReducedMotion() ?? false;
-  const current = ROOMS[room];
-  const [loaded, setLoaded] = useState<Partial<Record<RoomId, boolean>>>({});
-  // Read by the plate on its way out, so the room it leaves accelerates towards
-  // the door that was actually clicked rather than a fixed direction.
-  const leaving = useRef<CameraStop>(current.wide);
-
-  const resting = exploring ? current.wide : current.desk;
-
-  const travel = useCallback(
-    (hotspot: Hotspot) => {
-      leaving.current = hotspot.enter;
-      onRoomChange(hotspot.to);
-    },
-    [onRoomChange],
-  );
-
-  const seconds = (ms: number): number => (reduced ? 0 : ms / 1000);
-
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const labels = useRef<HTMLDivElement>(null);
+  const world = useRef<ReturnType<typeof startWorld>>();
+  const [fallback, setFallback] = useState(false);
+  const [page, setPage] = useState(0);
+  const [count, setCount] = useState(5);
+  const all = useMemo<Exhibit[]>(() => {
+    if (room === "atrium") return wings.map((id) => ({ room: id, label: ROOMS[id].name }));
+    if (room === "french") return [];
+    return (entries ?? [])
+      .slice()
+      .sort(
+        (a, b) =>
+          Number(!!b.originals?.length) - Number(!!a.originals?.length) ||
+          Number(!!b.refined) - Number(!!a.refined) ||
+          b.updatedAt.localeCompare(a.updatedAt),
+      )
+      .map((entry) => ({
+        room,
+        entry,
+        label: entry.title || entry.body.slice(0, 52) || entry.originals?.[0]?.name || "Untitled",
+      }));
+  }, [room, room === "atrium" || room === "french" ? undefined : entries]);
+  const pages = Math.max(1, Math.ceil(all.length / count));
+  const index = Math.min(page, pages - 1);
+  const items = useMemo(() => all.slice(index * count, (index + 1) * count), [all, count, index]);
+  const activate = (i: number) => {
+    const item = items[i];
+    if (!item) return;
+    if (item.entry) onOpen?.(item.entry.id);
+    else onRoomChange(item.room);
+  };
+  const click = useRef(activate);
+  click.current = activate;
+  const update = useRef(() => {});
+  update.current = () => {
+    if (labels.current)
+      world.current?.set(items, Array.from(labels.current.querySelectorAll("button")), api);
+  };
+  useEffect(() => {
+    setPage(0);
+  }, [room, count]);
+  useEffect(() => {
+    update.current();
+  }, [items, api]);
+  useEffect(() => {
+    const node = canvas.current!;
+    const observer = new ResizeObserver(() => {
+      if (node.clientHeight) setCount(cameraPose(node.clientWidth / node.clientHeight).count);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    let dead = false;
+    if (fallback) return;
+    const fail = () => {
+      if (!dead) setFallback(true);
+    };
+    void import("./world.js")
+      .then(({ startWorld }) => {
+        if (dead) return;
+        world.current = startWorld(canvas.current!, room, reduced, (i) => click.current(i), fail);
+        update.current();
+      })
+      .catch(fail);
+    return () => {
+      dead = true;
+      world.current?.destroy();
+      world.current = undefined;
+    };
+  }, [room, reduced, fallback]);
   return (
-    <div className="palace-scene" data-room={room}>
+    <div
+      className="palace-scene"
+      data-room={room}
+      data-fallback={fallback}
+      data-exploring={exploring}
+    >
       <div className="palace-canvas">
-        <div className="palace-art-viewport">
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.div
-              key={room}
-              transformTemplate={transformTemplate}
-              initial={{ opacity: 0, ...target(arrival(resting)) }}
-              animate={{ opacity: 1, ...target(resting) }}
-              // Leaving accelerates and arriving decelerates, so a door reads as
-              // walking through it rather than as a crossfade between two pictures.
-              exit={{
-                opacity: 0,
-                ...target(leaving.current),
-                transition: { duration: seconds(620), ease: EASE_IN },
-              }}
-              transition={{
-                opacity: { duration: seconds(420), ease: EASE_STANDARD },
-                default: {
-                  duration: seconds(exploring ? 2200 : 900),
-                  ease: exploring ? EASE_STANDARD : EASE_OUT,
-                },
-              }}
-              style={{
-                position: "absolute",
-                // Overscanned and recentred, so every camera stop has picture to
-                // pan into instead of dragging an edge into frame.
-                left: `${String((100 - OVERSCAN * 100) / 2)}%`,
-                top: `${String((100 - OVERSCAN * 100) / 2)}%`,
-                width: `${String(OVERSCAN * 100)}%`,
-                height: `${String(OVERSCAN * 100)}%`,
-                willChange: "transform, opacity",
-              }}
+        <canvas
+          ref={canvas}
+          tabIndex={0}
+          aria-label="Palace view. Drag or use arrow keys to look around. Scroll to move. Home resets the view."
+        />
+        <div className="palace-vignette" />
+        <div className="palace-plaques" ref={labels}>
+          {items.map((item, i) => (
+            <button
+              key={item.entry?.id ?? item.room}
+              title={item.label}
+              onClick={() => activate(i)}
             >
-              <img
-                src={current.plate}
-                alt=""
-                onLoad={() => {
-                  setLoaded((was) => ({ ...was, [room]: true }));
-                }}
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "fill",
-                  display: "block",
-                  // The scene fades up once it has something to show. Writing is
-                  // already available underneath either way.
-                  opacity: loaded[room] === true ? 1 : 0,
-                  transition: `opacity ${String(seconds(600))}s ${"cubic-bezier(0, 0, 0.2, 1)"}`,
-                }}
-              />
-
-              {current.hotspots.map((hotspot) => (
-                <DoorButton
-                  key={hotspot.id}
-                  hotspot={hotspot}
-                  onEnter={() => {
-                    travel(hotspot);
-                  }}
-                />
-              ))}
-            </motion.div>
-          </AnimatePresence>
+              {item.label}
+            </button>
+          ))}
         </div>
-        <div
-          className="palace-controls"
-          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
-        >
+        <div className="palace-controls" style={{ pointerEvents: "none" }}>
           {children}
         </div>
+        {room !== "french" && (
+          <div className="palace-steps">
+            {pages > 1 && (
+              <button
+                type="button"
+                aria-label="Previous exhibits"
+                onClick={() => setPage((index + pages - 1) % pages)}
+              >
+                ‹
+              </button>
+            )}
+            {pages > 1 && (
+              <span>
+                {index + 1} / {pages}
+              </span>
+            )}
+            {pages > 1 && (
+              <button
+                type="button"
+                aria-label="Next exhibits"
+                onClick={() => setPage((index + 1) % pages)}
+              >
+                ›
+              </button>
+            )}
+            {index === pages - 1 && room !== "atrium" && onMore && (
+              <button onClick={onMore}>Load more</button>
+            )}
+            {!fallback && <button onClick={() => world.current?.reset()}>Centre view</button>}
+          </div>
+        )}
       </div>
     </div>
-  );
-}
-
-/**
- * A doorway. The art carries no lettering, so the name lives here as real text
- * that a screen reader can read and a keyboard can reach, revealed on hover or
- * focus rather than painted permanently over the scene.
- */
-function DoorButton({ hotspot, onEnter }: { hotspot: Hotspot; onEnter: () => void }): JSX.Element {
-  const [lit, setLit] = useState(false);
-
-  return (
-    <button
-      type="button"
-      className="palace-door"
-      onClick={onEnter}
-      onPointerEnter={() => {
-        setLit(true);
-      }}
-      onPointerLeave={() => {
-        setLit(false);
-      }}
-      onFocus={() => {
-        setLit(true);
-      }}
-      onBlur={() => {
-        setLit(false);
-      }}
-      style={{
-        position: "absolute",
-        left: `${String(hotspot.rect.x * 100)}%`,
-        top: `${String(hotspot.rect.y * 100)}%`,
-        width: `${String(hotspot.rect.width * 100)}%`,
-        height: `${String(hotspot.rect.height * 100)}%`,
-        display: "flex",
-        alignItems: "flex-start",
-        justifyContent: "center",
-        border: 0,
-        borderRadius: "48% 48% 6% 6%",
-        cursor: "pointer",
-        background: lit
-          ? "linear-gradient(180deg, rgba(255,232,186,0.26), rgba(255,210,140,0.05))"
-          : "transparent",
-        boxShadow: lit
-          ? "0 0 0 1px rgba(255,226,170,0.45), 0 0 60px rgba(255,205,130,0.3)"
-          : "none",
-        transition: "background 220ms cubic-bezier(0.2,0,0,1), box-shadow 220ms",
-      }}
-    >
-      <span className="palace-door-sign">
-        <span>{hotspot.label}</span>
-        <ArrowRight size={18} aria-hidden />
-      </span>
-    </button>
   );
 }

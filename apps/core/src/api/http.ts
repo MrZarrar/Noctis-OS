@@ -53,6 +53,7 @@ import { handleMcpRequest, MCP_PATH } from "../mcp/server.js";
 import type { McpDeps } from "../mcp/server.js";
 import {
   ArchivePalaceCommandSchema,
+  MAX_ORIGINAL_BYTES,
   PalaceListQuerySchema,
   SavePalaceCommandSchema,
 } from "@noctis/contracts";
@@ -62,6 +63,7 @@ import {
   listPalaceEntries,
   PalaceUnavailable,
   readPalaceEntry,
+  readOriginal,
   restorePalaceEntry,
   savePalaceEntry,
 } from "../palace/service.js";
@@ -1429,6 +1431,15 @@ function handleRead(
   if (segments[0] === "palace" && segments[1] === "entries") {
     return palaceResponse(() => {
       const palace = palaceDeps(deps, principal);
+      if (segments.length === 5 && segments[3] === "originals") {
+        const parsed = UuidSchema.safeParse(segments[2]);
+        const original = parsed.success
+          ? readOriginal(palace, parsed.data, segments[4] ?? "")
+          : undefined;
+        return original
+          ? { status: 200, body: original }
+          : { status: 404, body: errorBody("not_found", "Original unavailable") };
+      }
       if (segments.length === 2) {
         const filters = PalaceListQuerySchema.parse(Object.fromEntries(url.searchParams));
         return { status: 200, body: listPalaceEntries(palace, filters) };
@@ -3653,7 +3664,10 @@ export async function handleRequest(
       return;
     }
 
-    const raw = await readBody(req, MAX_BODY_BYTES);
+    const raw = await readBody(
+      req,
+      name === "palace.save" ? MAX_BODY_BYTES + (MAX_ORIGINAL_BYTES * 4) / 3 : MAX_BODY_BYTES,
+    );
 
     if (raw === "too_large") {
       send(res, 413, errorBody("payload_too_large", "Request body is too large"), correlationId);

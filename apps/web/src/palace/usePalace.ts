@@ -1,4 +1,4 @@
-import type { PalaceContents, PalaceEntry, PalaceRoom } from "@noctis/contracts";
+import type { PalaceContents, PalaceEntry, PalaceRoom, SavePalaceCommand } from "@noctis/contracts";
 import { PalaceContentsSchema } from "@noctis/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CoreTransport } from "../transport/CoreTransport.js";
@@ -6,6 +6,7 @@ import { createPalaceApi, palaceDraftScope, PalaceRequestError } from "./api.js"
 import {
   clearSensitiveDrafts,
   listDrafts,
+  hasSensitiveDrafts,
   newPalaceDraft,
   newPalaceId,
   protectSensitiveDrafts,
@@ -154,12 +155,16 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
       setUnlocked(false);
       reload();
     };
+    let lastUnlocked: boolean | undefined;
     const check = async () => {
       try {
         const status = await api.passcode();
         if (!mounted.current) return;
         setUnlocked(status.unlocked);
-        if (!status.unlocked) clearSensitiveDrafts(scope);
+        if (!status.unlocked && (lastUnlocked !== false || hasSensitiveDrafts(scope)))
+          clearSensitiveDrafts(scope);
+        if (status.unlocked && lastUnlocked === false) reload();
+        lastUnlocked = status.unlocked;
       } catch (error) {
         if (
           mounted.current &&
@@ -180,13 +185,18 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
     };
   }, [api, scope, replaceDraft, reload]);
 
-  const update = (fields: Partial<PalaceContents>, replace = false) => {
+  const update = (
+    fields: Partial<PalaceContents>,
+    replace = false,
+    uploads?: SavePalaceCommand["uploads"],
+  ) => {
     if (busy.current || loadingEntry) return;
     const current = draftRef.current;
     const next: PalaceDraft = {
       draftId: current.draftId,
       command: {
         ...current.command,
+        ...(uploads === undefined ? {} : { uploads }),
         idempotencyKey: newPalaceId(),
         contents: replace ? (fields as PalaceContents) : { ...current.command.contents, ...fields },
       },
@@ -215,10 +225,12 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
       const receipt = await api.save(current.command);
       await removeDraft(scope, draftKey);
       if (privacy !== privacySequence.current || !mounted.current) return true;
+      const saved = { ...current.command };
+      delete saved.uploads;
       replaceDraft({
         draftId: current.draftId,
         command: {
-          ...current.command,
+          ...saved,
           expectedHash: receipt.contentHash,
           idempotencyKey: newPalaceId(),
         },
@@ -331,13 +343,17 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
     await open(draftRef.current.command.entryId);
   };
 
-  const startNew = async () => {
+  const startNew = async (kind?: "film" | "show" | "book") => {
     if (busy.current) return;
     setLoadingEntry(true);
     await flushDraft();
     openSequence.current++;
     setLoadingEntry(false);
     const blank = newPalaceDraft();
+    if (kind) {
+      blank.command.contents.kind = kind;
+      blank.command.contents.readingStatus = "planned";
+    }
     keyRef.current = blank.draftId;
     replaceDraft(blank);
     setStatus("");

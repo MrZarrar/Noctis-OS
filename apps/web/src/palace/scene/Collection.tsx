@@ -6,9 +6,10 @@ import { groupEntries, statusLabel } from "./groups.js";
 
 /** A line of context under an entry's name: what it is, and its book or status. */
 function describe(entry: PalaceEntry): string {
-  const parts = [entry.kind === "art" ? "art idea" : entry.kind];
+  const parts = [entry.kind === "art" ? "art" : entry.kind];
   const status = statusLabel(entry);
   if (status !== undefined) parts.push(status);
+  if (entry.originals?.length) parts.push(entry.originals.map((file) => file.role).join(" + "));
   if (entry.refined === true) parts.push("refined");
   if (entry.location !== undefined) parts.push(entry.location);
   if (entry.archived) parts.push("archived");
@@ -20,7 +21,9 @@ function label(entry: PalaceEntry): string {
   if (title !== undefined && title !== "") return title;
   // A jot has no title, so a short preview stands in for one. It is presentation
   // only: nothing invented here is ever written back into the owner's text.
-  const preview = entry.body.trim().split("\n")[0] ?? "";
+  const preview =
+    (entry.body || entry.transcript || entry.originals?.[0]?.name || "").trim().split("\n")[0] ??
+    "";
   return preview === "" ? "Untitled" : `${preview.slice(0, 72)}${preview.length > 72 ? "…" : ""}`;
 }
 
@@ -37,11 +40,6 @@ export interface CollectionProps {
   empty: string;
 }
 
-/**
- * What the room holds, as a readable panel over the artwork. The shelves and
- * frames in the plate are scenery; this is the part that is actually navigable,
- * so every entry is a real button and the list is reachable by keyboard.
- */
 export function Collection({
   title,
   entries,
@@ -66,7 +64,7 @@ export function Collection({
         gap: 12,
         padding: "20px 8px 16px 20px",
         borderRadius: 14,
-        background: "rgba(38,27,14,0.52)",
+        background: "rgba(10,19,25,0.92)",
         backdropFilter: "blur(14px)",
         boxShadow: "0 18px 60px rgba(20,12,4,0.42)",
         pointerEvents: dimmed ? "none" : "auto",
