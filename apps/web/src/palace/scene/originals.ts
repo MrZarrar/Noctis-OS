@@ -4,7 +4,10 @@ import type { PalaceApi } from "../api.js";
 
 export async function prepareOriginal(file: File, role: PalaceOriginal["role"]) {
   const type = PalaceOriginalSchema.shape.type.safeParse(file.type);
-  if (!type.success || file.size === 0) throw new Error("Choose a PDF, JPEG, PNG or WebP file.");
+  if (!type.success || file.size === 0)
+    throw new Error("Choose a PDF, JPEG, PNG, WebP or MP4 file.");
+  if ((type.data === "video/mp4") !== (role === "video"))
+    throw new Error("Use Add video for an MP4 and Add artwork for an image.");
   if (file.size > MAX_ORIGINAL_BYTES) throw new Error("Choose a file under 18 MB.");
   const bytes = await file.arrayBuffer();
   const digest = await crypto.subtle.digest("SHA-256", bytes);

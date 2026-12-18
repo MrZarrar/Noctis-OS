@@ -1,4 +1,4 @@
-import { PALACE_WORK_KINDS } from "@noctis/contracts";
+import { isFrenchStudyEntry, PALACE_WORK_KINDS } from "@noctis/contracts";
 import type { PalaceEntry, PalaceList, PalaceListQuery, PalaceRoom } from "@noctis/contracts";
 
 const ON_SCREEN = ["film", "show"];
@@ -20,6 +20,7 @@ export function pagePalaceEntries(entries: PalaceEntry[], options: PalaceListQue
   const visible = entries
     .filter(
       (entry) =>
+        (!(options.room || options.excludeStudy) || !isFrenchStudyEntry(entry)) &&
         (options.archived === "all" || entry.archived === (options.archived === "true")) &&
         (options.kind === undefined || entry.kind === options.kind) &&
         (options.bookId === undefined || entry.bookId === options.bookId) &&

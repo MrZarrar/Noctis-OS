@@ -73,9 +73,37 @@ it("stores originals separately, finds transcripts and checks the parent entry o
     expect(readOriginal(deps, entryId, hash)?.data).toBe(bytes.toString("base64"));
     expect(readOriginal(deps, kernel.ids.nextId(), hash)).toBeUndefined();
     expect(readOriginal(deps, entryId, "../secret")).toBeUndefined();
+    const movie = Buffer.from("000000146674797069736f6d0000020069736f6d", "hex");
+    const movieHash = hashOf(movie);
+    const withVideo = {
+      entryId,
+      expectedHash: page.entries[0]!.contentHash,
+      idempotencyKey: "video",
+      contents: {
+        ...contents,
+        originals: [
+          ...contents.originals!,
+          { hash: movieHash, type: "video/mp4" as const, name: "Film.mp4", role: "video" as const },
+        ],
+      },
+      uploads: [{ hash: movieHash, data: movie.toString("base64") }],
+    };
+    expect(() =>
+      savePalaceEntry(deps, context, {
+        ...withVideo,
+        contents: {
+          ...contents,
+          originals: [{ hash, type: "video/mp4", role: "video", name: "Fake.mp4" }],
+        },
+        uploads: command.uploads,
+      }),
+    ).toThrow();
+    expect(savePalaceEntry(deps, context, withVideo).ok).toBe(true);
+    expect(readOriginal(deps, entryId, movieHash)?.data).toBe(movie.toString("base64"));
     const path = join(root.path, "palace", "entries", entryId + ".md");
     writeFileSync(path, readFileSync(path, "utf8").replace("sensitive: false", "sensitive: true"));
     expect(readOriginal(deps, entryId, hash)).toBeUndefined();
+    expect(readOriginal(deps, entryId, movieHash)).toBeUndefined();
   } finally {
     db.close();
   }

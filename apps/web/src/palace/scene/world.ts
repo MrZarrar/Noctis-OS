@@ -336,7 +336,7 @@ export function startWorld(
         const s = stand(item, i, items.length);
         displays.add(s.group);
         const entry = item.entry,
-          file = entry?.originals?.[0];
+          file = entry?.originals?.find((original) => original.type !== "video/mp4");
         if (file && entry && api)
           void (async () => {
             const blob = await originalBlob(api, entry.id, file);

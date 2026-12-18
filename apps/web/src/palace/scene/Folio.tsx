@@ -32,6 +32,7 @@ export function Folio({
         if (dead) return;
         link = URL.createObjectURL(blob);
         setUrl(link);
+        if (file.type === "video/mp4") return;
         const doc = await openPages(blob);
         if (dead) {
           doc.close();
@@ -75,15 +76,27 @@ export function Folio({
       <div className="palace-mat">
         {error ? (
           <p>Preview unavailable. Try downloading the original.</p>
+        ) : file.type === "video/mp4" && url ? (
+          <video
+            src={url}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={file.name}
+            onError={() => setError(true)}
+            style={{ width: "100%", height: "100%", objectFit: "contain" }}
+          />
         ) : !pages ? (
           <p>Opening original...</p>
         ) : null}
-        <div
-          ref={mount}
-          style={{ width: zoom * 100 + "%", height: zoom * 100 + "%" }}
-          role="img"
-          aria-label={file.name + " page " + number}
-        />
+        {file.type !== "video/mp4" && (
+          <div
+            ref={mount}
+            style={{ width: zoom * 100 + "%", height: zoom * 100 + "%" }}
+            role="img"
+            aria-label={file.name + " page " + number}
+          />
+        )}
       </div>
       <div className="folio-bar">
         {pages && pages.count > 1 && (
@@ -103,9 +116,11 @@ export function Folio({
             </button>
           </>
         )}
-        <button type="button" onClick={() => setZoom(zoom === 1 ? 2 : zoom === 2 ? 3 : 1)}>
-          {zoom === 3 ? "Fit page" : "Zoom " + (zoom + 1) + "x"}
-        </button>
+        {pages && (
+          <button type="button" onClick={() => setZoom(zoom === 1 ? 2 : zoom === 2 ? 3 : 1)}>
+            {zoom === 3 ? "Fit page" : "Zoom " + (zoom + 1) + "x"}
+          </button>
+        )}
         {url && (
           <a download={file.name} href={url}>
             Download original

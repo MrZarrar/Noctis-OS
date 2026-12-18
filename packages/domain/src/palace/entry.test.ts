@@ -99,6 +99,28 @@ describe("palace Markdown", () => {
 });
 
 describe("palace works and refined writing", () => {
+  it("keeps the phrasebook, practice notes and managed cards in French study before paging", () => {
+    const french = "019afe8d-e000-7cc0-87c7-94e3a18ba77a";
+    const phrasebook: PalaceEntry = { ...entry, id: french, kind: "book", title: "French" };
+    const practice = { ...entry, id: bookId, bookId: french };
+    const card = {
+      ...entry,
+      id: "019afe8d-e000-7cc0-87c7-94e3a18ba77b",
+      tags: ["palace-french-managed"],
+    };
+    const piece = { ...entry, tags: ["french"], body: "An essay in French" };
+    const entries = [phrasebook, practice, card, piece];
+    expect(
+      pagePalaceEntries(entries, { excludeStudy: "true", limit: 1, archived: "false" }),
+    ).toEqual({ entries: [piece] });
+    for (const room of ["gallery", "lists", "library"] as const) {
+      const page = pagePalaceEntries(entries, { room, limit: 1, archived: "false" });
+      expect(page).toEqual({ entries: room === "gallery" ? [piece] : [] });
+    }
+    expect(
+      pagePalaceEntries(entries, { bookId: french, limit: 10, archived: "false" }).entries,
+    ).toEqual([practice]);
+  });
   const film = (kind: "film" | "show" | "book", n: number): PalaceEntry => ({
     ...entry,
     id: `01a05c32-8000-7000-8000-00000000010${n}`,

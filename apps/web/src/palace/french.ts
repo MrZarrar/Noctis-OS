@@ -1,14 +1,14 @@
 import type { PalaceContents, PalaceEntry } from "@noctis/contracts";
+import { FRENCH_BOOK_ID, MANAGED_TAG } from "@noctis/contracts";
+export { FRENCH_BOOK_ID, MANAGED_TAG };
 
 /**
  * Réplique (the owner's French companion) owns these ids. The book holds the
  * expressions it publishes and the notes written here; the two archived
  * thoughts carry its settings and its health, so they stay out of every list.
  */
-export const FRENCH_BOOK_ID = "019afe8d-e000-7cc0-87c7-94e3a18ba77a";
 export const REPLIQUE_SETTINGS_ID = "019afe8d-e000-7cc0-87c7-94e3a18ba77b";
 export const REPLIQUE_STATUS_ID = "019afe8d-e000-7cc0-87c7-94e3a18ba77c";
-export const MANAGED_TAG = "palace-french-managed";
 
 export const TUTOR_CHOICES = [
   { value: "off", label: "Off" },

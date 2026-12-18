@@ -5,7 +5,7 @@ import {
   UuidSchema,
 } from "@noctis/contracts";
 import type { PalaceContents, PalaceEntry, PalaceKind } from "@noctis/contracts";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Chrome } from "../palace/scene/Chrome.js";
 import type { SearchScope } from "../palace/scene/Chrome.js";
@@ -46,23 +46,21 @@ export function ThoughtPalace({
   onLeave?: () => void;
 }): JSX.Element {
   const linked = UuidSchema.safeParse(new URL(window.location.href).searchParams.get("entry"));
-  const palace = usePalace(transport, focusId ?? (linked.success ? linked.data : undefined));
   const [room, setRoom] = useState<RoomId>("atrium");
   const [exploring, setExploring] = useState(true);
   const [openRequest, setOpenRequest] = useState(0);
   const [scope, setScope] = useState<SearchScope>("palace");
+  const dataRoom = PalaceRoomSchema.safeParse(room);
+  const palace = usePalace(
+    transport,
+    focusId ?? (linked.success ? linked.data : undefined),
+    dataRoom.data,
+    scope === "palace",
+  );
   const contents = palace.draft.command.contents;
 
   const french = room === "french";
   const searching = !french && palace.query.trim() !== "";
-  const scoped = room !== "atrium" && (!searching || scope === "room");
-  const dataRoom = PalaceRoomSchema.safeParse(room);
-  const { setRoom: setDataRoom, setThisRoom } = palace;
-  useEffect(() => {
-    const parsed = PalaceRoomSchema.safeParse(room);
-    if (parsed.success) setDataRoom(parsed.data);
-    setThisRoom(scoped);
-  }, [room, scoped, setDataRoom, setThisRoom]);
 
   const showCollection = !french && !exploring;
   const travel = (to: RoomId) => {

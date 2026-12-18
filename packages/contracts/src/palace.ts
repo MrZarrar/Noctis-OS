@@ -23,6 +23,15 @@ export const PalaceConnectionSchema = z
   .strict();
 
 export const MAX_ORIGINAL_BYTES = 18 * 1024 * 1024;
+export const FRENCH_BOOK_ID = "019afe8d-e000-7cc0-87c7-94e3a18ba77a";
+export const MANAGED_TAG = "palace-french-managed";
+export function isFrenchStudyEntry(entry: PalaceEntry): boolean {
+  return (
+    entry.id === FRENCH_BOOK_ID ||
+    entry.bookId === FRENCH_BOOK_ID ||
+    entry.tags.includes(MANAGED_TAG)
+  );
+}
 export const PalaceOriginalSchema = z
   .object({
     name: z
@@ -31,10 +40,14 @@ export const PalaceOriginalSchema = z
       .max(255)
       .regex(/^[^/\\]+$/),
     hash: z.string().regex(/^[a-f0-9]{64}$/),
-    type: z.enum(["application/pdf", "image/png", "image/jpeg", "image/webp"]),
-    role: z.enum(["manuscript", "artwork"]),
+    type: z.enum(["application/pdf", "image/png", "image/jpeg", "image/webp", "video/mp4"]),
+    role: z.enum(["manuscript", "artwork", "video"]),
   })
-  .strict();
+  .strict()
+  .refine(
+    (file) => (file.type === "video/mp4") === (file.role === "video"),
+    "Video tabs require MP4 files",
+  );
 export type PalaceOriginal = z.infer<typeof PalaceOriginalSchema>;
 
 export const PalaceContentsSchema = z
@@ -120,6 +133,8 @@ export const PalaceListQuerySchema = z
     bookId: UuidSchema.optional(),
     archived: z.enum(["false", "true", "all"]).default("false"),
     room: PalaceRoomSchema.optional(),
+    /** Leave the unfiltered API available to the French study and sync clients. */
+    excludeStudy: z.literal("true").optional(),
     cursor: UuidSchema.optional(),
     limit: z.coerce.number().int().min(1).max(200).default(100),
   })

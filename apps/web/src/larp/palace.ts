@@ -1,5 +1,6 @@
 import {
   ArchivePalaceCommandSchema,
+  isFrenchStudyEntry,
   PalaceEntrySchema,
   PalaceListQuerySchema,
   SavePalaceCommandSchema,
@@ -44,6 +45,7 @@ export const palaceArea: LarpArea = {
       const options = parsed.data;
       const search = options.query?.toLowerCase() ?? "";
       const inRoom = (entry: PalaceEntry) => {
+        if ((options.room || options.excludeStudy) && isFrenchStudyEntry(entry)) return false;
         const screen =
           ["film", "show"].includes(entry.kind) ||
           ["film", "show"].includes(entries.find((item) => item.id === entry.bookId)?.kind ?? "");

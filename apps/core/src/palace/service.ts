@@ -92,6 +92,7 @@ const suffix = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
+  "video/mp4": "mp4",
 };
 function originalPath(id: string, file: PalaceOriginal) {
   return `palace/originals/${UuidSchema.parse(id)}/${file.hash}.${suffix[file.type]}`;
@@ -100,6 +101,14 @@ function originalPath(id: string, file: PalaceOriginal) {
 function matches(file: PalaceOriginal, bytes: Buffer) {
   if (hashOf(bytes) !== file.hash) return false;
   switch (file.type) {
+    case "video/mp4":
+      return (
+        bytes.length >= 16 &&
+        bytes.readUInt32BE(0) >= 16 &&
+        bytes.readUInt32BE(0) <= bytes.length &&
+        bytes.subarray(4, 8).toString("ascii") === "ftyp" &&
+        /^(isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(bytes.subarray(8, 12).toString("latin1"))
+      );
     case "application/pdf":
       return bytes.subarray(0, 5).toString() === "%PDF-";
     case "image/png":

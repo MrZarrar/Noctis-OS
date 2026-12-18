@@ -155,6 +155,9 @@ export function Desk({
   }
   function choose(kind: PalaceOriginal["role"]) {
     role.current = kind;
+    if (upload.current)
+      upload.current.accept =
+        kind === "video" ? "video/mp4,.mp4" : "image/png,image/jpeg,image/webp,application/pdf";
     upload.current?.click();
   }
   function submit(event: KeyboardEvent<HTMLDialogElement>) {
@@ -204,6 +207,7 @@ export function Desk({
       <dialog
         ref={dialog}
         className="palace-desk"
+        onClose={(event) => event.currentTarget.querySelector("video")?.pause()}
         onKeyDown={submit}
         style={height ? { height } : undefined}
       >
@@ -277,7 +281,8 @@ export function Desk({
                 aria-pressed={item === file}
                 onClick={() => select(i)}
               >
-                {item.role === "artwork" ? "Art" : "Manuscript"} · {item.name}
+                {item.role === "video" ? "Video" : item.role === "artwork" ? "Art" : "Manuscript"} ·{" "}
+                {item.name}
               </button>
             ))}
             {!reading && (
@@ -366,7 +371,6 @@ export function Desk({
                     type="file"
                     ref={upload}
                     multiple
-                    accept="image/png,image/jpeg,image/webp,application/pdf"
                     onChange={(e) => {
                       void attach(Array.from(e.target.files ?? []));
                       e.target.value = "";
@@ -377,6 +381,9 @@ export function Desk({
                   </button>
                   <button type="button" disabled={locked} onClick={() => choose("artwork")}>
                     Add artwork
+                  </button>
+                  <button type="button" disabled={locked} onClick={() => choose("video")}>
+                    Add video
                   </button>
                 </>
               )}

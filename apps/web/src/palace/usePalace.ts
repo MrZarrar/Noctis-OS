@@ -17,13 +17,19 @@ import type { PalaceDraft } from "./drafts.js";
 
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : "The entry could not be saved";
-export function usePalace(transport: CoreTransport | undefined, focusId?: string) {
+export function usePalace(
+  transport: CoreTransport | undefined,
+  focusId: string | undefined,
+  activeRoom: PalaceRoom | undefined,
+  searchAll: boolean,
+) {
   const api = useMemo(() => createPalaceApi(transport), [transport]);
   const scope = useMemo(palaceDraftScope, []);
-  const [room, setRoom] = useState<PalaceRoom>("gallery");
-  const [thisRoom, setThisRoom] = useState(false);
   const [query, setQuery] = useState("");
+  const room = searchAll && query.trim() ? undefined : activeRoom;
   const [archived, setArchived] = useState(false);
+  const requestKey = JSON.stringify([room, query, archived]);
+  const [loadedKey, setLoadedKey] = useState("");
   const [entries, setEntries] = useState<PalaceEntry[]>([]);
   const [works, setWorks] = useState<PalaceEntry[]>([]);
   const [notebook, setNotebook] = useState<PalaceEntry[]>([]);
@@ -119,12 +125,13 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
       .list({
         query,
         archived: archived ? "true" : "false",
-        ...(thisRoom ? { room } : {}),
+        ...(room ? { room } : { excludeStudy: "true" }),
         limit: 100,
       })
       .then((page) => {
         if (sequence !== listSequence.current || !mounted.current) return;
         setEntries(page.entries);
+        setLoadedKey(requestKey);
         setNextCursor(page.nextCursor);
       })
       .catch((error) => {
@@ -133,7 +140,7 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
     return () => {
       listSequence.current++;
     };
-  }, [api, query, archived, thisRoom, room, refresh]);
+  }, [api, query, archived, requestKey, room, refresh]);
 
   useEffect(() => {
     const cleared = () => {
@@ -442,7 +449,7 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
       const page = await api.list({
         query,
         archived: archived ? "true" : "false",
-        ...(thisRoom ? { room } : {}),
+        ...(room ? { room } : { excludeStudy: "true" }),
         cursor: nextCursor,
         limit: 100,
       });
@@ -478,18 +485,14 @@ export function usePalace(transport: CoreTransport | undefined, focusId?: string
   };
   return {
     api,
-    room,
-    setRoom,
-    thisRoom,
-    setThisRoom,
     query,
     setQuery,
     archived,
     setArchived,
-    entries,
+    entries: loadedKey === requestKey ? entries : [],
     works,
     notebook,
-    nextCursor,
+    nextCursor: loadedKey === requestKey ? nextCursor : undefined,
     draft,
     update,
     save,
