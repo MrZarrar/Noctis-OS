@@ -98,6 +98,17 @@ export class BrowserTransport implements CoreTransport {
     return { status: response.status, body: parseCoreBody(await response.text()) };
   }
 
+  async transcribe(audio: Blob): Promise<CoreResponse> {
+    const url = resolveCoreUrl(this.#baseUrl, "/voice/transcribe");
+    const response = await this.#fetch(url.href, {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.#token}`, "content-type": "audio/wav" },
+      body: audio,
+    });
+
+    return { status: response.status, body: parseCoreBody(await response.text()) };
+  }
+
   subscribe(options: SubscribeOptions): Promise<Subscription> {
     let cursor = options.afterSequence;
     let stopped = false;

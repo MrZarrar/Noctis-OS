@@ -1071,6 +1071,7 @@ export function Threads({
                 defaultModel={defaultModel}
                 disabled={!connected}
                 canAttach={conversation.canAttach}
+                transcribe={conversation.transcribe}
                 roots={conversation.roots}
                 {...(pinned === undefined ? {} : { lockedTo: pinned })}
                 {...(thread?.providerId === undefined ? {} : { pinnedProvider: thread.providerId })}

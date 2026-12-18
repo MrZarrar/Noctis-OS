@@ -443,6 +443,7 @@ export function Presence({
                   },
                 })}
             canAttach={conversation.canAttach}
+            transcribe={conversation.transcribe}
             roots={conversation.roots}
             {...(conversation.thread === undefined ? {} : { threadId: conversation.thread.id })}
             {...(presenceRun === undefined ? {} : { current: presenceRun })}

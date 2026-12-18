@@ -20,6 +20,7 @@ import { Picker } from "../layout/Picker.js";
 import { useIsMobile } from "../layout/useIsMobile.js";
 import { useBackLayer } from "../navigation/back.js";
 import { AttachmentPreview } from "./AttachmentPreview.js";
+import { startDictation } from "./dictation.js";
 import { carriesFiles } from "./file-drops.js";
 import { createWakeGuard } from "./wake.js";
 import type { RuntimeRootOption, SendOptions } from "./useConversation.js";
@@ -37,6 +38,11 @@ export interface PromptFormProps {
    * hidden rather than offered and then failing (`CoreTransport.upload`).
    */
   canAttach?: boolean;
+  /**
+   * Speech to text on the core's PC. Offered, a Talk button records the microphone and puts
+   * the words in the box for the owner to check and send.
+   */
+  transcribe?: ((audio: Blob) => Promise<string>) | undefined;
   /**
    * The granted folders this turn could be pinned to. Empty means the core
    * chooses, which is what every send did before Slice 2 Part 2 — the page had
@@ -395,6 +401,7 @@ export function PromptForm({
   defaultModel,
   disabled,
   canAttach = false,
+  transcribe,
   roots = [],
   lockedTo,
   pinnedProvider,
@@ -440,6 +447,36 @@ export function PromptForm({
   const [files, setFiles] = useState<readonly File[]>([]);
   // How many files the send in flight carries: a phone video takes minutes.
   const [uploading, setUploading] = useState(0);
+  const [talk, setTalk] = useState<"idle" | "listening" | "transcribing">("idle");
+  const [talkError, setTalkError] = useState<string>();
+  const recording = useRef<Awaited<ReturnType<typeof startDictation>>>();
+  useEffect(() => () => recording.current?.cancel(), []);
+  const toggleTalk = async () => {
+    setTalkError(undefined);
+    if (talk === "idle") {
+      try {
+        recording.current = await startDictation();
+        setTalk("listening");
+      } catch {
+        setTalkError("The microphone isn't available here. Check the browser's permission.");
+      }
+      return;
+    }
+    if (talk !== "listening" || recording.current === undefined || transcribe === undefined) return;
+    const current = recording.current;
+    recording.current = undefined;
+    setTalk("transcribing");
+    try {
+      const words = await transcribe(await current.stop());
+      if (words === "") setTalkError("Didn't catch anything. Try again a little closer.");
+      else setText((now) => (now.trim() === "" ? words : `${now.trimEnd()} ${words}`));
+      textareaRef.current?.focus();
+    } catch (error) {
+      setTalkError(error instanceof Error ? error.message : "Couldn't transcribe that");
+    } finally {
+      setTalk("idle");
+    }
+  };
   const [preview, setPreview] = useState<File>();
   const previewLayer = useBackLayer("attachment", preview !== undefined, () => {
     setPreview(undefined);
@@ -817,6 +854,21 @@ export function PromptForm({
             Compact
           </button>
         )}
+        {transcribe !== undefined && (
+          <button
+            type="button"
+            disabled={disabled || talk === "transcribing"}
+            aria-pressed={talk === "listening"}
+            title="Speak your message. It's written down on your PC, never sent anywhere else."
+            onClick={() => void toggleTalk()}
+            style={{
+              ...buttonStyle,
+              ...(talk === "listening" ? { borderColor: "currentColor" } : {}),
+            }}
+          >
+            {talk === "listening" ? "Done" : talk === "transcribing" ? "Writing..." : "Talk"}
+          </button>
+        )}
         <button
           type="submit"
           disabled={cannotSend}
@@ -868,6 +920,15 @@ export function PromptForm({
             {effortLabel === "xhigh" ? "Extra high" : effortLabel}
           </span>
         </label>
+      )}
+      {(talk !== "idle" || talkError !== undefined) && (
+        <p role="status" style={{ margin: 0, fontSize: 13, color: typography.color.muted }}>
+          {talk === "listening"
+            ? "Listening. Press Done when you've finished."
+            : talk === "transcribing"
+              ? "Writing down what you said..."
+              : talkError}
+        </p>
       )}
       {uploading > 0 && (
         <p role="status" style={{ margin: 0, fontSize: 13, color: typography.color.muted }}>

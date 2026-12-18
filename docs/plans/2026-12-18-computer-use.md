@@ -45,6 +45,17 @@ flowchart LR
 
 ## Voice
 
-ChatGPT Dot stays the voice front door: it starts and steers Vesper sessions, and those sessions get
-the tool. Win+H on the PC and the phone keyboard microphone cover dictation into Noctis. Opensky's
-on-device speech to text is a later step.
+Two ways in, neither paid per use:
+
+- ChatGPT Dot, which starts and steers Vesper sessions; those sessions get the tool.
+- Talk in the Noctis composer, in the browser on the PC and on the phone. The browser records, the
+  core's PC transcribes with whisper.cpp's `whisper-server` and the `ggml-small.en-q5_1` model (as
+  Opensky does), and the words land in the box for the owner to check and send.
+  `POST /voice/transcribe` takes a 16 kHz mono WAV of at most two minutes and stores nothing. The
+  server listens on loopback, starts on the first request and stops with the core.
+
+Install, once, into `%LOCALAPPDATA%\Noctis\whisper`: `bin\Release\whisper-server.exe` from the
+whisper.cpp `b5907` release (`whisper-bin-x64.zip`) and `ggml-small.en-q5_1.bin` (SHA-256
+`bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30`). Without them Talk says voice
+isn't set up. The desktop shell's transport has no binary upload, so Talk is in the browser and on
+the phone only.

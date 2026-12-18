@@ -146,6 +146,8 @@ export interface ConversationSnapshot {
   offlineRetry: { text: string; options: SendOptions } | undefined;
   /** Whether this transport can upload a file at all. See `CoreTransport.upload`. */
   canAttach: boolean;
+  /** Speech to text on the core's PC, where the transport can send audio. */
+  transcribe?: ((audio: Blob) => Promise<string>) | undefined;
   /** Threads an agent on this one delegated to, oldest first. */
   children: readonly ConversationThread[];
   /** Where an output's bytes can be loaded from; absent when the transport cannot say. */
@@ -217,6 +219,7 @@ const EMPTY: ConversationSnapshot = {
   roots: [],
   offlineRetry: undefined,
   canAttach: false,
+  transcribe: undefined,
   children: [],
   outputUrl: undefined,
   error: undefined,
@@ -255,6 +258,20 @@ export function createConversation(
   let state: ConversationSnapshot = {
     ...EMPTY,
     canAttach: transport.upload !== undefined,
+    transcribe:
+      transport.transcribe === undefined
+        ? undefined
+        : async (audio) => {
+            const response = await transport.transcribe!(audio);
+            const body = response.body as { text?: unknown; error?: { message?: unknown } };
+            if (response.status !== 200 || typeof body.text !== "string")
+              throw new Error(
+                typeof body.error?.message === "string"
+                  ? body.error.message
+                  : "Couldn't transcribe that",
+              );
+            return body.text;
+          },
     outputUrl:
       transport.contentUrl === undefined
         ? undefined

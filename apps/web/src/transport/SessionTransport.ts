@@ -116,6 +116,18 @@ export class SessionTransport implements CoreTransport {
     return { status: response.status, body: parseCoreBody(await response.text()) };
   }
 
+  async transcribe(audio: Blob): Promise<CoreResponse> {
+    const url = resolveCoreUrl(this.#baseUrl, "/voice/transcribe");
+    const response = await this.#fetch(url.href, {
+      method: "POST",
+      credentials: "include",
+      headers: { "x-noctis-csrf": this.#csrf, "content-type": "audio/wav" },
+      body: audio,
+    });
+
+    return { status: response.status, body: parseCoreBody(await response.text()) };
+  }
+
   /**
    * The live stream, kept alive. The browser retries a dropped EventSource by
    * itself, but gives up for good on a response it cannot read (a proxy's 502

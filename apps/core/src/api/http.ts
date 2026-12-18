@@ -213,6 +213,7 @@ import {
 } from "../artifacts/service.js";
 import { listLiveEntries, listLiveSessions, recordBridgeEvent } from "../bridge/live.js";
 import { getAttachment, readAttachmentBytes, uploadAttachment } from "../attachments/service.js";
+import { createVoice, type Voice, VoiceUnavailable } from "../voice/whisper.js";
 import { catalogue, defaultModelFor, setDefaultModel } from "../conversation/models.js";
 import type { ConversationService } from "../conversation/service.js";
 import {
@@ -370,6 +371,9 @@ export const PAIR_PATH = "/node/pair";
 
 /** Uploads a file for a prompt (task 2.4). Client realm, so it is behind the gate and needs CSRF. */
 export const ATTACHMENT_UPLOAD_PATH = "/attachments";
+/** Two minutes of 16 kHz mono 16-bit audio, with room for the header. */
+const VOICE_MAX_BYTES = 2 * 60 * 16_000 * 2 + 4096;
+let sharedVoice: Voice | undefined;
 /** `GET /node/attachments/:id` — the node realm, with a node credential, not the core token. */
 const NODE_ATTACHMENT_PREFIX = "/node/attachments/";
 /** The filename a browser sends alongside the bytes. There is no multipart parser here by design. */
@@ -423,6 +427,8 @@ export interface ApiDeps {
   files: FileGateway;
   /** The owner's lights, driven by the PC allowed to (lights.state, lights.set). */
   lights: LightsGateway;
+  /** Speech to text on the core's PC. Defaults to whisper-server when installed. */
+  voice?: Voice;
   /** A PC's desktop, watched through a job on its node. */
   screen: ScreenGateway;
   /** Token deltas for streaming clients. Never persisted. */
@@ -3370,6 +3376,37 @@ export async function handleRequest(
         sizeBytes: outcome.value.sizeBytes,
       });
       send(res, 200, outcome.value, correlationId);
+      return;
+    }
+
+    // Speech from the composer's microphone: a 16 kHz mono WAV in, its words out. Transcribed
+    // on this PC; the audio is never stored or logged.
+    if (req.method === "POST" && url.pathname === "/voice/transcribe") {
+      if ((req.headers["content-type"] ?? "").split(";")[0]?.trim() !== "audio/wav") {
+        send(res, 400, errorBody("invalid_request", "Send audio/wav"), correlationId);
+        return;
+      }
+      const raw = await readBody(req, VOICE_MAX_BYTES);
+      if (raw === "too_large") {
+        send(res, 413, errorBody("payload_too_large", "Keep it under two minutes"), correlationId);
+        return;
+      }
+      try {
+        const text = await (deps.voice ?? (sharedVoice ??= createVoice())).transcribe(raw);
+        send(res, 200, { text }, correlationId);
+      } catch (error) {
+        const unavailable = error instanceof VoiceUnavailable;
+        logger.log("warn", "voice transcription failed", { unavailable });
+        send(
+          res,
+          503,
+          errorBody(
+            "voice_unavailable",
+            unavailable ? "Voice isn't set up on this PC" : "Couldn't transcribe that",
+          ),
+          correlationId,
+        );
+      }
       return;
     }
 

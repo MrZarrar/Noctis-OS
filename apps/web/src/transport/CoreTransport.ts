@@ -27,6 +27,8 @@ export interface CoreTransport {
    * Upgrade path: a `core_upload` Tauri command taking bytes.
    */
   upload?: (file: File) => Promise<CoreResponse>;
+  /** Speech to text on the core's PC: a 16 kHz mono WAV in, `{ text }` out. Absent like `upload`. */
+  transcribe?: (audio: Blob) => Promise<CoreResponse>;
   /**
    * A URL the page can put in `<img src>` for a core path. Only a transport
    * whose credential travels with a plain GET can offer one: the cookie
