@@ -53,7 +53,8 @@ if (lights !== undefined) {
   );
 }
 
-const computer = createComputerTool();
+// Codex and Hermes call this over stdio, where Noctis cannot raise an approval: costly steps refuse.
+const computer = createComputerTool({ canApprove: false });
 
 if (computer !== undefined) {
   server.registerTool(

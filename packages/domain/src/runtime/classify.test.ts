@@ -741,3 +741,18 @@ describe("classifyAsk", () => {
     expect(classifyAsk(command("GIT PUSH --FORCE")).operationClass).toBe("destructive");
   });
 });
+
+describe("noctis_computer", () => {
+  it("runs looks and ordinary steps, and asks the owner before an approved costly step", () => {
+    expect(classifyAsk(tool("noctis_computer", { action: "look" })).operationClass).toBe(
+      "read_inspect",
+    );
+    expect(
+      classifyAsk(tool("noctis_computer", { action: "act", lines: ["click 1 1"] })).operationClass,
+    ).toBe("read_inspect");
+    expect(
+      classifyAsk(tool("noctis_computer", { action: "act", lines: ["press #2"], approved: true }))
+        .operationClass,
+    ).toBe("external_write");
+  });
+});

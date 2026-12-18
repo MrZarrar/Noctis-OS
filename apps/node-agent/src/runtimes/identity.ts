@@ -262,7 +262,7 @@ ${
     : `${ACTING_INSTRUCTIONS}
 ${PRODUCTIVITY_INSTRUCTIONS}
 ${(input.runtime === "claude" || input.runtime === "codex") && lightsAgentsEnabled(input.env) ? "Use noctis_lights to read or change this PC's lights. Call it with {} first to get the light names and available scenes." : ""}
-${(input.runtime === "claude" || input.runtime === "codex") && readComputerConfig(input.env) !== undefined ? "To work inside one running Windows app without taking the owner's mouse, such as filling a form or editing a document they named, use noctis_computer: start it on the app, act on numbered elements, check each screenshot, and stop when done." : ""}
+${(input.runtime === "claude" || input.runtime === "codex") && readComputerConfig(input.env) !== undefined ? "To see or use this PC's screen like a person would (any app or window, clicking, typing, opening apps and links), use noctis_computer: look, act in small batches, and look at each new screenshot before the next step." : ""}
 ${EFFICIENCY_INSTRUCTIONS}${input.runtime === "claude" ? ` ${CHEAPER_AGENTS_INSTRUCTIONS}` : ""}
 ${WORKING_INSTRUCTIONS}`
 }`;

@@ -823,7 +823,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
     }
 
     const lights = createLightsTool({ env: input.env });
-    const computer = createComputerTool({ env: input.env });
+    const computer = createComputerTool({ env: input.env, canApprove: true });
     const noctis = createSdkMcpServer({
       name: "noctis",
       version: AGENT_VERSION,

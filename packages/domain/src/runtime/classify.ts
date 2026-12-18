@@ -325,6 +325,16 @@ function namedTargets(args: unknown): string[] {
 function classifyToolCall(tool: string, args: unknown): AskClass {
   const capability = "runtime.tool_call";
 
+  // The computer tool stops a costly step itself; an `approved` retry is the owner's call.
+  if (
+    tool === "noctis_computer" &&
+    typeof args === "object" &&
+    args !== null &&
+    (args as { approved?: unknown }).approved === true
+  ) {
+    return { ...EXTERNAL_CLASS, capability, reason: "a desktop step that pays, sends or deletes" };
+  }
+
   if (tool.startsWith("noctis_")) {
     return { ...READ_CLASS, capability, reason: "noctis_* tool" };
   }
