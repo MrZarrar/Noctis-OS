@@ -6,6 +6,11 @@ import type { RuntimeProposal } from "@noctis/contracts";
 import { RuntimeProposalSchema } from "@noctis/contracts";
 
 import { AGENT_VERSION } from "./agent.js";
+import {
+  COMPUTER_TOOL_DESCRIPTION,
+  ComputerToolInputSchema,
+  createComputerTool,
+} from "./computer/tool.js";
 import { createLightsTool, LIGHTS_TOOL_DESCRIPTION, LightsToolInputSchema } from "./lights/tool.js";
 import { PANEL_TOOL_DESCRIPTION, surfaceProblem } from "./panel-tool.js";
 import { PRODUCTIVITY_TOOLS, proposalSchema } from "./proposal-tools.js";
@@ -45,6 +50,16 @@ if (lights !== undefined) {
     "noctis_lights",
     { description: LIGHTS_TOOL_DESCRIPTION, inputSchema: LightsToolInputSchema },
     (args) => lights.call(args),
+  );
+}
+
+const computer = createComputerTool();
+
+if (computer !== undefined) {
+  server.registerTool(
+    "noctis_computer",
+    { description: COMPUTER_TOOL_DESCRIPTION, inputSchema: ComputerToolInputSchema },
+    (args) => computer.call(args),
   );
 }
 

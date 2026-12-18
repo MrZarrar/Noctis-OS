@@ -48,6 +48,11 @@ import { z } from "zod";
 
 import { AGENT_VERSION } from "../agent.js";
 import {
+  COMPUTER_TOOL_DESCRIPTION,
+  ComputerToolInputSchema,
+  createComputerTool,
+} from "../computer/tool.js";
+import {
   createLightsTool,
   LIGHTS_TOOL_DESCRIPTION,
   LightsToolInputSchema,
@@ -818,6 +823,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
     }
 
     const lights = createLightsTool({ env: input.env });
+    const computer = createComputerTool({ env: input.env });
     const noctis = createSdkMcpServer({
       name: "noctis",
       version: AGENT_VERSION,
@@ -899,6 +905,12 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         (args) => lights.call(args),
       );
     }
+    if (computer !== undefined)
+      noctis.instance.registerTool(
+        "noctis_computer",
+        { description: COMPUTER_TOOL_DESCRIPTION, inputSchema: ComputerToolInputSchema },
+        (args) => computer.call(args),
+      );
 
     // The owner's browser and desktop, where this PC has them.
     const toolless = payload.toolless === true;

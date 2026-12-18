@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import type { ConversationalIdentityId, RuntimeTargets } from "@noctis/contracts";
 import { ModelRefSchema, PAGE_PANEL_PAGES } from "@noctis/contracts";
+import { readComputerConfig } from "../computer/tool.js";
 import { lightsAgentsEnabled } from "../lights/config.js";
 import type { ResolvedRoots } from "./Runtime.js";
 import { AdapterRefused } from "./Runtime.js";
@@ -261,6 +262,7 @@ ${
     : `${ACTING_INSTRUCTIONS}
 ${PRODUCTIVITY_INSTRUCTIONS}
 ${(input.runtime === "claude" || input.runtime === "codex") && lightsAgentsEnabled(input.env) ? "Use noctis_lights to read or change this PC's lights. Call it with {} first to get the light names and available scenes." : ""}
+${(input.runtime === "claude" || input.runtime === "codex") && readComputerConfig(input.env) !== undefined ? "To work inside one running Windows app without taking the owner's mouse, such as filling a form or editing a document they named, use noctis_computer: start it on the app, act on numbered elements, check each screenshot, and stop when done." : ""}
 ${EFFICIENCY_INSTRUCTIONS}${input.runtime === "claude" ? ` ${CHEAPER_AGENTS_INSTRUCTIONS}` : ""}
 ${WORKING_INSTRUCTIONS}`
 }`;
