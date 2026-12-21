@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join, win32 as winPath } from "node:path";
@@ -8,13 +8,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 
 import type { AgentLogger } from "../agent.js";
-import { CHROME } from "../clap.js";
 import { credentialPath } from "../credential.js";
 import { inInteractiveSession } from "../screen/view.js";
 
 /**
- * The glance panel's window on this PC: one Chrome app window showing
- * `?screen=Glance`, shown and hidden by a global hotkey without taking the focus
+ * The glance panel's window on this PC: one see-through window
+ * (`crates/noctis-glance`) showing `?screen=Glance`, shown and hidden by a global hotkey without taking the focus
  * from whatever is in front (a game, usually). Off unless `glance.json` beside
  * `node.json` says `{ "enabled": true }`; `hotkey` changes the key (Ctrl+Alt+G).
  * Where the owner leaves the window is kept in `glance-window.json`.
@@ -177,7 +176,7 @@ export interface GlanceDesktop {
   setForeground(handle: unknown): void;
   /** The glance window, shown or hidden, if one is open. */
   find(): unknown;
-  /** Opens a new glance window. Chrome gives it the focus. */
+  /** Starts a new glance window, hidden. */
   launch(rect: Rect): void;
   isVisible(handle: unknown): boolean;
   rect(handle: unknown): Rect | undefined;
@@ -233,8 +232,8 @@ export function createGlanceController(
   };
 
   /**
-   * Opens Chrome, then gives the focus back to whatever had it. Chrome activates
-   * its new window (even a hidden one) a moment after the window exists, so the
+   * Starts the window, then makes sure the focus is where it was. The window
+   * never asks for it, but the browser engine inside may as it loads, so the
    * focus is watched until it has stayed put for a few looks in a row.
    */
   const launch = async (rect: Rect): Promise<unknown> => {
@@ -285,7 +284,7 @@ export function createGlanceController(
   };
 
   return {
-    /** Opens the window hidden ahead of time, so a toggle mid-game never has to start Chrome. */
+    /** Opens the window hidden ahead of time, so a toggle mid-game never waits for it to load. */
     prepare: async (): Promise<void> => {
       if (desktop.find() !== undefined) return;
       const handle = await launch(choosePlacement(saved(), desktop.monitors()).rect);
@@ -320,6 +319,8 @@ const KEYEVENTF_KEYUP = 0x2;
 const SW_SHOWNOACTIVATE = 4;
 const WM_HOTKEY = 0x312;
 const PM_REMOVE = 1;
+/** Both set by `crates/noctis-glance/src/host.rs`. */
+const WINDOW_CLASS = "NoctisGlance";
 const TITLE = "Noctis glance";
 
 let bound: { koffi: Koffi; user: Library } | undefined;
@@ -347,7 +348,7 @@ const readRect = (buffer: Buffer, at: number): Rect => {
 };
 
 /** Handles are plain numbers (`intptr_t`), so the same window compares equal across calls. */
-export function win32GlanceDesktop(browser: string, url: string, profile: string): GlanceDesktop {
+export function win32GlanceDesktop(program: string, url: string, profile: string): GlanceDesktop {
   const { koffi, user } = user32();
   const find = user.func("intptr_t FindWindowW(str16, str16)");
   const visible = user.func("int IsWindowVisible(intptr_t)");
@@ -390,7 +391,7 @@ export function win32GlanceDesktop(browser: string, url: string, profile: string
     },
     // Windows refuses SetForegroundWindow to a background process. Two standard ways round it:
     // join the input state of the thread that has the focus, and be the last to send input,
-    // with an Alt tap. Only called after Chrome took the focus, so the tap lands in Chrome.
+    // with an Alt tap. Only called after the panel took the focus, so the tap lands in it.
     setForeground: (handle) => {
       key(VK_MENU, 0, 0, 0);
       key(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
@@ -405,23 +406,12 @@ export function win32GlanceDesktop(browser: string, url: string, profile: string
       }
     },
     find: () => {
-      const handle = find("Chrome_WidgetWin_1", TITLE) as number;
+      const handle = find(WINDOW_CLASS, TITLE) as number;
       return handle === 0 ? undefined : handle;
     },
-    launch: (rect) => {
-      spawn(
-        browser,
-        [
-          `--user-data-dir=${profile}`,
-          `--app=${url}`,
-          "--no-first-run",
-          "--no-default-browser-check",
-          `--window-position=${String(rect.x)},${String(rect.y)}`,
-          `--window-size=${String(rect.width)},${String(rect.height)}`,
-        ],
-        // Started hidden, so nothing flashes on screen; `show` reveals it without activation.
-        { detached: true, stdio: "ignore", windowsHide: true },
-      )
+    launch: () => {
+      // It opens hidden; `show` places it and reveals it without activation.
+      spawn(program, [url, profile], { detached: true, stdio: "ignore" })
         .on("error", () => undefined)
         .unref();
     },
@@ -495,12 +485,13 @@ export async function startGlance(
     log("warn", "the glance panel needs the desktop session, so it is off");
     return () => undefined;
   }
-  const profile = winPath.join(env.LOCALAPPDATA ?? homedir(), "Noctis", "glance");
-  const desktop = win32GlanceDesktop(
-    env.NOCTIS_GLANCE_BROWSER?.trim() || CHROME,
-    config.url,
-    profile,
-  );
+  const home = winPath.join(env.LOCALAPPDATA ?? homedir(), "Noctis");
+  const program = env.NOCTIS_GLANCE_WINDOW?.trim() || winPath.join(home, "noctis-glance.exe");
+  if (!existsSync(program)) {
+    log("warn", "the glance panel's window is not installed, so it is off", { program });
+    return () => undefined;
+  }
+  const desktop = win32GlanceDesktop(program, config.url, winPath.join(home, "glance-window"));
   const controller = createGlanceController(desktop, config.placementPath);
   const hotkey = config.hotkey;
   const stop = listenHotkey(parseHotkey(hotkey)!, () => {

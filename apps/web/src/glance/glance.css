@@ -1,49 +1,505 @@
-/* The glance panel's motion and link reset. A stylesheet, not a <style> element: the core's
-   page policy refuses inline style elements. Motion stops for anyone who asked for less. */
-@keyframes glance-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.35;
-    transform: scale(0.8);
-  }
+/* The glance panel: clear glass over the owner's desktop. A stylesheet, not a <style> element,
+   because the core's page policy refuses inline style elements. */
+
+/* Only inside the see-through window: nothing behind the page but the desktop. */
+:root.glance-glass,
+.glance-glass body {
+  background: transparent;
+  overflow: hidden;
 }
-@keyframes glance-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+
+.glance {
+  --ink: #f4f5fb;
+  --soft: rgba(232, 235, 248, 0.78);
+  --radius: 30px;
+  position: relative;
+  height: 100vh;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  /* The desktop can be any colour, so every word carries its own shade. */
+  text-shadow:
+    0 1px 2px rgba(3, 4, 10, 0.75),
+    0 0 16px rgba(3, 4, 10, 0.55);
+  background: rgba(8, 10, 20, 0.26);
+  user-select: none;
+  cursor: default;
 }
-[data-glance] a {
-  display: block;
+:root:not(.glance-glass) .glance {
+  border-radius: 0;
+  background: #070912;
+}
+
+.glance-aurora,
+.glance-shade,
+.glance-orbit,
+.glance-edge {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.glance-aurora,
+.glance-shade,
+.glance-edge {
+  pointer-events: none;
+}
+/* Darker only where the words are; the middle stays clear. */
+.glance-shade {
+  background:
+    linear-gradient(to top, rgba(5, 6, 14, 0.62), rgba(5, 6, 14, 0.4) 26%, transparent 46%),
+    radial-gradient(ellipse 46% 34% at 0% 0%, rgba(5, 6, 14, 0.5), transparent),
+    radial-gradient(ellipse 40% 26% at 100% 0%, rgba(5, 6, 14, 0.45), transparent);
+}
+
+/* A thin rim with a light that travels round it. */
+.glance-edge {
+  z-index: 6;
+  box-sizing: border-box;
+  border-radius: var(--radius);
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--sheen, 0deg),
+    rgba(255, 255, 255, 0.95),
+    rgba(160, 226, 255, 0.35) 9%,
+    rgba(255, 255, 255, 0.16) 22%,
+    rgba(255, 255, 255, 0.14) 44%,
+    rgba(180, 255, 226, 0.7) 52%,
+    rgba(255, 255, 255, 0.14) 62%,
+    rgba(255, 255, 255, 0.16) 86%,
+    rgba(255, 255, 255, 0.95)
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.glance-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 0 40px rgba(190, 220, 255, 0.08);
+}
+
+.glance a {
   color: inherit;
   text-decoration: none;
 }
-[data-glance] a:hover > * {
-  background: rgba(255, 255, 255, 0.06);
+.glance ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-[data-glance] .glance-row {
-  animation: glance-in 320ms ease both;
+.glance small {
+  font-size: 13px;
+  color: var(--soft);
 }
-[data-glance] .glance-pulse {
-  animation: glance-pulse 1.8s ease-in-out infinite;
+.glance strong {
+  font-weight: 600;
 }
-[data-glance] .glance-scroll {
-  scrollbar-width: none;
+
+.glance-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  display: inline-block;
+  border-radius: 999px;
+  background: var(--tone);
+  box-shadow: 0 0 10px var(--tone);
 }
-[data-glance] .glance-scroll::-webkit-scrollbar {
-  display: none;
+.glance-pulse {
+  animation: glance-pulse 2.4s ease-in-out infinite;
 }
+@keyframes glance-pulse {
+  50% {
+    opacity: 0.4;
+    transform: scale(0.72);
+  }
+}
+
+/* The sky, the sphere and the sessions round it. */
+.glance-orbit > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.glance-sphere {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.glance-orbit li {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.glance-card {
+  position: absolute;
+  display: grid;
+  gap: 5px;
+  width: 264px;
+  box-sizing: border-box;
+  padding: 13px 16px 14px;
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.2), transparent 42%), rgba(14, 17, 32, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-top-color: rgba(255, 255, 255, 0.46);
+  box-shadow:
+    0 18px 44px rgba(2, 3, 10, 0.4),
+    0 0 34px color-mix(in srgb, var(--tone) 20%, transparent);
+  will-change: transform, opacity;
+  transition: border-color 200ms ease;
+}
+.glance-card:hover {
+  border-color: var(--tone);
+}
+/* Light passing over the glass now and then. */
+.glance-card::after,
+.glance-need::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+      105deg,
+      transparent 42%,
+      rgba(255, 255, 255, 0.2) 50%,
+      transparent 58%
+    )
+    no-repeat 160% 0 / 250% 100%;
+  animation: glance-gleam 11s ease-in-out infinite;
+}
+.glance-orbit li:nth-child(2n) .glance-card::after {
+  animation-delay: -4s;
+}
+.glance-orbit li:nth-child(3n) .glance-card::after {
+  animation-delay: -7.5s;
+}
+@keyframes glance-gleam {
+  0%,
+  72% {
+    background-position: 160% 0;
+  }
+  100% {
+    background-position: -60% 0;
+  }
+}
+.glance-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.glance-card-top b {
+  font-weight: 600;
+  color: var(--tone);
+}
+.glance-card-top time {
+  margin-left: auto;
+  color: var(--soft);
+}
+.glance-card strong {
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glance-card-update {
+  font-size: 14px;
+  line-height: 1.35;
+  color: rgba(238, 240, 250, 0.9);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* The corners. */
+.glance header,
+.glance-state,
+.glance footer {
+  position: absolute;
+  z-index: 4;
+}
+.glance header {
+  top: 30px;
+  left: 38px;
+  display: grid;
+  gap: 6px;
+  font-size: 17px;
+  color: var(--soft);
+}
+.glance-clock {
+  display: flex;
+  font-size: 82px;
+  font-weight: 200;
+  line-height: 1;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.glance-clock > span {
+  position: relative;
+  display: inline-block;
+}
+.glance-clock > span > span {
+  display: inline-block;
+}
+.glance-state {
+  top: 38px;
+  right: 38px;
+  max-width: 440px;
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  text-align: right;
+  font-size: 13px;
+  color: var(--soft);
+}
+.glance-state strong {
+  font-size: 20px;
+  color: var(--ink);
+}
+.glance-state [role="status"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.glance-state p {
+  margin: 4px 0 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  color: var(--ink);
+  background: rgba(10, 11, 20, 0.72);
+  border: 1px solid var(--tone);
+}
+
+.glance footer {
+  left: 38px;
+  right: 38px;
+  bottom: 32px;
+  height: 25.5%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 44px;
+}
+.glance-list {
+  min-width: 0;
+  overflow: hidden;
+  /* Room for the glow, which the clip would otherwise cut. */
+  margin: -14px;
+  padding: 14px;
+}
+.glance-list h2 {
+  margin: 0 0 12px;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.glance-list h2 span {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--soft);
+}
+.glance-list > p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--soft);
+}
+.glance-list ul {
+  position: relative;
+  display: grid;
+  gap: 11px;
+}
+.glance-list a {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+.glance-list a > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.glance-list a > span:not(.glance-end) {
+  flex: 1;
+}
+.glance-list a strong,
+.glance-list a small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glance-list a strong {
+  font-size: 16px;
+  font-weight: 500;
+}
+.glance-list a b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tone);
+}
+.glance-end {
+  flex-shrink: 0;
+  text-align: right;
+}
+.glance-ring {
+  width: 15px;
+  height: 15px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+}
+.glance-list a:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.glance-middle h2 {
+  justify-content: center;
+}
+.glance-middle > p {
+  text-align: center;
+}
+.glance-list .glance-need {
+  position: relative;
+  padding: 13px 16px;
+  border-radius: 18px;
+  background:
+    linear-gradient(120deg, rgba(255, 193, 108, 0.3), rgba(255, 193, 108, 0.06) 60%),
+    rgba(20, 14, 12, 0.6);
+  border: 1px solid rgba(255, 201, 128, 0.55);
+}
+.glance-need::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 30px rgba(255, 180, 90, 0.5);
+  animation: glance-breathe 3.6s ease-in-out infinite;
+}
+@keyframes glance-breathe {
+  50% {
+    opacity: 0.25;
+  }
+}
+.glance-list .glance-need b {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  color: #1c1206;
+  background: var(--tone);
+  text-shadow: none;
+}
+
+/* What it shows may be old: the light goes out and the lists step back. */
+.glance-aurora,
+.glance-orbit,
+.glance footer {
+  transition:
+    opacity 900ms ease,
+    filter 900ms ease;
+}
+.glance-doubtful .glance-aurora {
+  opacity: 0.25;
+  filter: grayscale(1);
+}
+.glance-doubtful .glance-orbit,
+.glance-doubtful footer {
+  opacity: 0.5;
+  filter: grayscale(0.8);
+}
+
+/* The window has no frame of its own to take hold of. */
+.glance [data-grip] {
+  position: absolute;
+  z-index: 7;
+}
+.glance [data-grip="n"],
+.glance [data-grip="s"] {
+  left: 24px;
+  right: 24px;
+  height: 7px;
+  cursor: ns-resize;
+}
+.glance [data-grip="e"],
+.glance [data-grip="w"] {
+  top: 24px;
+  bottom: 24px;
+  width: 7px;
+  cursor: ew-resize;
+}
+.glance [data-grip="ne"],
+.glance [data-grip="nw"],
+.glance [data-grip="se"],
+.glance [data-grip="sw"] {
+  width: 24px;
+  height: 24px;
+}
+.glance [data-grip^="n"] {
+  top: 0;
+}
+.glance [data-grip^="s"] {
+  bottom: 0;
+}
+.glance [data-grip$="e"] {
+  right: 0;
+}
+.glance [data-grip$="w"] {
+  left: 0;
+}
+.glance [data-grip="nw"],
+.glance [data-grip="se"] {
+  cursor: nwse-resize;
+}
+.glance [data-grip="ne"],
+.glance [data-grip="sw"] {
+  cursor: nesw-resize;
+}
+
+/* A panel made small keeps the sphere, the sessions and what needs the owner. */
+@media (max-width: 1050px), (max-height: 720px) {
+  .glance-clock {
+    font-size: 54px;
+  }
+  .glance footer {
+    gap: 24px;
+  }
+  .glance-card {
+    width: 220px;
+  }
+}
+@media (max-width: 900px) {
+  .glance footer {
+    grid-template-columns: 1fr;
+  }
+  .glance-left,
+  .glance-right {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [data-glance] .glance-row,
-  [data-glance] .glance-pulse {
-    animation: none;
+  .glance *,
+  .glance *::before,
+  .glance *::after {
+    animation: none !important;
   }
 }

@@ -18,6 +18,8 @@ export interface IntelligenceRendererProps {
   protocolIds?: readonly ProtocolId[];
   state?: IntelligenceState;
   profile?: IntelligenceProfile;
+  /** Draws no more often than this, for a sphere left on screen beside other work. Read once, at mount. */
+  maxFps?: number;
 }
 
 const CORE = buildCoreGeometry();
@@ -161,7 +163,11 @@ interface CoreScene {
   dispose: () => void;
 }
 
-function createScene(host: HTMLDivElement, onUnavailable: () => void): CoreScene | undefined {
+function createScene(
+  host: HTMLDivElement,
+  onUnavailable: () => void,
+  maxFps?: number,
+): CoreScene | undefined {
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({
@@ -619,7 +625,8 @@ function createScene(host: HTMLDivElement, onUnavailable: () => void): CoreScene
   const tick = (now: number): void => {
     frame = 0;
     if (!animate()) return;
-    render(now);
+    // A little early counts as due, or a 60 Hz screen would settle on every third frame.
+    if (maxFps === undefined || now - lastTime >= 1000 / maxFps - 4) render(now);
     frame = requestAnimationFrame(tick);
   };
   const reconcile = (): void => {
@@ -863,17 +870,23 @@ export function IntelligenceRenderer({
   protocolIds = [],
   state = "idle",
   profile = profileFor(identityId),
+  maxFps,
 }: IntelligenceRendererProps): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<CoreScene>();
   const [webgl, setWebgl] = useState(false);
+  const maxFpsRef = useRef(maxFps);
 
   useEffect(() => {
     const host = hostRef.current;
     if (host === null) return;
-    const scene = createScene(host, () => {
-      setWebgl(false);
-    });
+    const scene = createScene(
+      host,
+      () => {
+        setWebgl(false);
+      },
+      maxFpsRef.current,
+    );
     sceneRef.current = scene;
     setWebgl(scene !== undefined);
     return () => {

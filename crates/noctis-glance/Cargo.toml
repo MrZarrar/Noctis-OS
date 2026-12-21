@@ -1,0 +1,12 @@
+[package]
+name = "noctis-glance"
+version = "0.0.0"
+description = "The see-through window that shows the Noctis glance panel"
+edition = "2021"
+rust-version = "1.98"
+publish = false
+
+# The versions and features Tauri already resolves, so this adds no new crate to the graph.
+[target.'cfg(windows)'.dependencies]
+tao = { version = "=0.35.3", default-features = false, features = ["rwh_06"] }
+wry = { version = "=0.55.1", default-features = false, features = ["protocol", "os-webview"] }

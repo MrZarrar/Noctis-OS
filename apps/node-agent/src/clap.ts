@@ -20,7 +20,7 @@ const COOLDOWN = 300;
 const ONSET_RATIO = 4;
 const BACKGROUND_WEIGHT = 0.02;
 const RETRY_MS = 30_000;
-export const CHROME = String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`;
+const CHROME = String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`;
 /** How long a launched window has to appear before the placer gives up on it. */
 const LAUNCH_WAIT_SECONDS = 20;
 

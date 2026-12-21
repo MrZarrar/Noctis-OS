@@ -139,7 +139,7 @@ function fakeDesktop(monitors: Monitor[] = [PRIMARY, SECOND]) {
     find: () => (state.window === undefined ? undefined : "glance"),
     launch: (rect) => {
       state.launches += 1;
-      // Chrome takes the focus when it opens a window.
+      // The worst case: the new window takes the focus.
       state.window = { visible: true, rect };
       state.foreground = "glance";
     },
@@ -178,7 +178,7 @@ describe("createGlanceController", () => {
     expect(state.launches).toBe(1);
   });
 
-  it("gives the focus back when it has to open Chrome again mid-game", async () => {
+  it("gives the focus back when it has to start the window again mid-game", async () => {
     const { state, desktop } = fakeDesktop();
     const glance = createGlanceController(desktop, join(home(), "glance-window.json"), {
       pollMs: 1,
@@ -190,14 +190,14 @@ describe("createGlanceController", () => {
     expect(state.foreground).toBe("game");
   });
 
-  it("takes the focus back even when Chrome activates its window a moment after it appears", async () => {
+  it("takes the focus back even when the window is activated a moment after it appears", async () => {
     const { state, desktop } = fakeDesktop();
     let polls = 0;
     desktop.launch = (rect) => {
       state.launches += 1;
       state.window = { visible: false, rect };
     };
-    // Chrome steals the focus on the third look, after the window was already found.
+    // It steals the focus on the third look, after the window was already found.
     desktop.foreground = () => {
       polls += 1;
       if (polls === 3) state.foreground = "glance";

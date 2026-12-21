@@ -500,10 +500,19 @@ restart the node.
 
 ### The glance panel (Ctrl+Alt+G)
 
-A landscape window in the middle of monitor 2 with the Presence sphere, the clock, open to-dos, every running
-session, what needs you, and what finished in the last 12 hours. A hotkey shows and hides it without taking the
-focus from the window in front, so it can be flicked up mid-game. It only reads: approving, answering and opening
-results happen on the pages its rows link to. The page is `/?screen=Glance` on the core.
+A sheet of clear glass in the middle of monitor 2, with the desktop showing through. The Presence sphere sits in the
+centre with every running session circling it, slow light behind them takes the colour of the work (cool when quiet,
+green while it runs, warm when something needs you), and the clock, open to-dos, what needs you and what finished in
+the last 12 hours sit round the edge. A hotkey shows and hides it without taking the focus from the window in front,
+so it can be flicked up mid-game. It only reads: approving, answering and opening results happen in your browser, on
+the pages its rows link to. The page is `/?screen=Glance` on the core.
+
+**Install the window** (again whenever `crates/noctis-glance` changes, with the panel closed):
+
+```powershell
+cargo build --release -p noctis-glance
+Copy-Item target\release\noctis-glance.exe "$env:LOCALAPPDATA\Noctis\noctis-glance.exe" -Force
+```
 
 **Turn it on** with a file beside `node.json` (`%LOCALAPPDATA%\Noctis\node` here), then restart the node:
 
@@ -515,16 +524,15 @@ results happen on the pages its rows link to. The page is `/?screen=Glance` on t
 PageUp, ...). Holding the keys toggles once. If another program owns the combination, the node logs it and the panel
 stays off.
 
-**First press:** the window has its own Chrome profile (`%LOCALAPPDATA%\Noctis\glance`), so it opens at the login
-screen. Type the core token once. The node opens the window hidden when it starts, so later presses only show and
-hide it and never start Chrome mid-game; if you close the window, the next press starts it again and hands the focus
-back.
+**First press:** the window has its own browser profile (`%LOCALAPPDATA%\Noctis\glance-window`), so it opens at the
+login screen. Type the core token once. The node opens the window hidden when it starts, so later presses only show
+and hide it. While hidden, everything in it stops drawing; while shown, the sphere, the orbit and the light move at 30 frames a second.
 
-**Placement:** drag or resize it, and the next show puts it back there (`glance-window.json` beside `glance.json`).
+**Placement:** it has no title bar. Drag it by any empty part of the glass, resize it from its edges, and the next show puts it back there (`glance-window.json` beside `glance.json`).
 While that monitor is unplugged it opens in the middle of the main one and keeps the saved place for when the
 monitor returns. Delete `glance-window.json` to go back to the default.
 
-**Stale data:** the status under the clock says Live, Stale, Reconnecting or Disconnected, and the lists dim with a
+**Stale data:** the status in the top right says Live, Stale, Reconnecting or Disconnected, and the lists dim with a
 note when they may be out of date. The panel re-reads everything every 15 seconds and after any change, retries
 every 3 seconds while Noctis is unreachable, and catches up from a fresh read when it returns.
 
