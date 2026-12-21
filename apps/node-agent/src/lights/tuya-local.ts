@@ -172,32 +172,43 @@ function within<T>(work: Promise<T>): Promise<T> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-/** One short connection per operation: the bulb accepts a single local client at a time. */
+/**
+ * One short connection per operation, because the bulb accepts a single local client at a time and
+ * the node should not hold it. A script that does a read and a write in a row passes `keepOpen`
+ * to share one connection and must call `close()` when done.
+ */
 export function tuyapiLink(options: {
   host: string;
   id: string;
   version: string;
   key: () => Promise<string>;
-}): TuyaLink {
+  keepOpen?: boolean;
+}): TuyaLink & { close(): void } {
+  let shared: TuyAPI | undefined;
   const run = async <T>(use: (device: TuyAPI) => Promise<T>): Promise<T> => {
     // The key reader throws fixed messages only; everything after it can echo the key.
-    const key = await options.key();
-    let device: TuyAPI | undefined;
+    const key = shared ? "" : await options.key();
+    let device = shared;
     try {
-      device = new TuyAPI({
-        id: options.id,
-        ip: options.host,
-        key,
-        version: options.version,
-        issueGetOnConnect: false,
-      });
-      device.on("error", () => undefined);
-      await within(device.connect());
+      if (!device) {
+        device = new TuyAPI({
+          id: options.id,
+          ip: options.host,
+          key,
+          version: options.version,
+          issueGetOnConnect: false,
+        });
+        device.on("error", () => undefined);
+        await within(device.connect());
+        if (options.keepOpen) shared = device;
+      }
       return await within(use(device));
     } catch {
+      shared = undefined;
+      device?.disconnect();
       throw new Error("Tuya light unreachable");
     } finally {
-      device?.disconnect();
+      if (!options.keepOpen) device?.disconnect();
     }
   };
   return {
@@ -211,5 +222,9 @@ export function tuyapiLink(options: {
       run(async (device) => {
         await device.set({ multiple: true, data: dps });
       }),
+    close: () => {
+      shared?.disconnect();
+      shared = undefined;
+    },
   };
 }
