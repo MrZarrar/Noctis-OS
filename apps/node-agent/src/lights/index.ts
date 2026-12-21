@@ -114,8 +114,14 @@ export function createLightsService(options: LightsOptions = {}) {
       value = new TapoClient({ host: light.host, credentials: () => secrets("tapo", config) });
     else if (light.host !== undefined) {
       const localKey = async (): Promise<string> => {
-        const keys: unknown = JSON.parse((await secrets("tuya-local", config)).password);
-        const key = (keys as Record<string, { key?: unknown }>)[light.id]?.key;
+        const { password } = await secrets("tuya-local", config);
+        let key: unknown;
+        try {
+          key = (JSON.parse(password) as Record<string, { key?: unknown }>)[light.id]?.key;
+        } catch {
+          // A parse error quotes the text it choked on, which is the keys.
+          throw new Error("local key file invalid");
+        }
         if (typeof key !== "string" || !key) throw new Error("no local key for this light");
         return key;
       };

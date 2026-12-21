@@ -3,7 +3,7 @@
 # is read from the DPAPI file the home node already keeps.
 param(
   [string]$Light = 'Bedroom light',
-  [int]$ColorTempK = 4000,
+  [int]$ColorTempK = 6500,
   [string]$Core = 'http://127.0.0.1:7718'
 )
 $ErrorActionPreference = 'Stop'
@@ -21,12 +21,12 @@ try {
   if ($state.mode -eq 'colour') {
     # Remember the colour so the next flip brings it back.
     @{ hue = $state.hue; saturation = $state.saturation } | ConvertTo-Json | Set-Content $memory
-    $change = @{ light = $Light; on = $true; mode = 'white'; colorTempK = $ColorTempK }
+    $change = @{ light = $Light; on = $true; mode = 'white'; colorTempK = $ColorTempK; brightness = 100 }
   } else {
     $colour = if (Test-Path $memory) { Get-Content $memory -Raw | ConvertFrom-Json } else { [pscustomobject]@{ hue = 270; saturation = 100 } }
     $change = @{ light = $Light; on = $true; hue = [int]$colour.hue; saturation = [int]$colour.saturation }
   }
-  $body = @{ changes = @($change) } | ConvertTo-Json -Depth 4
+  $body = @{ idempotencyKey = [guid]::NewGuid().ToString(); changes = @($change) } | ConvertTo-Json -Depth 4
   Invoke-RestMethod "$Core/lights/set" -Method Post -Headers $headers -ContentType 'application/json' -Body $body | Out-Null
 } catch {
   Add-Content (Join-Path $dir 'toggle-light-mode.log') "$(Get-Date -Format s) $($_.Exception.Message)"

@@ -304,3 +304,20 @@ it("drives a Tuya light with a host over the local link, with its key from the p
   expect(writes).toEqual([{ "20": false }]);
   expect(result.lights[0]).toMatchObject({ name: "desk", online: true, mode: "white" });
 });
+
+it("never puts local key text in the error when the key file is malformed", async () => {
+  const home = mkdtempSync(join(tmpdir(), "noctis-lights-badkeys-"));
+  homes.push(home);
+  writeFileSync(
+    join(home, "lights.json"),
+    JSON.stringify({ lights: [{ name: "desk", kind: "tuya", id: "a", host: "192.168.1.5" }] }),
+  );
+  const service = createLightsService({
+    env: { NOCTIS_NODE_HOME: home, LOCALAPPDATA: home },
+    readSecret: () =>
+      Promise.resolve({ username: "tuya-local", password: '{"a":{"key":"s3cret-key"' }),
+  });
+  const result = await service.state();
+  expect(result.lights[0]?.error).toContain("local key file invalid");
+  expect(JSON.stringify(result)).not.toContain("s3cret");
+});

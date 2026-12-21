@@ -180,22 +180,24 @@ export function tuyapiLink(options: {
   key: () => Promise<string>;
 }): TuyaLink {
   const run = async <T>(use: (device: TuyAPI) => Promise<T>): Promise<T> => {
-    const device = new TuyAPI({
-      id: options.id,
-      ip: options.host,
-      key: await options.key(),
-      version: options.version,
-      issueGetOnConnect: false,
-    });
-    device.on("error", () => undefined);
+    // The key reader throws fixed messages only; everything after it can echo the key.
+    const key = await options.key();
+    let device: TuyAPI | undefined;
     try {
+      device = new TuyAPI({
+        id: options.id,
+        ip: options.host,
+        key,
+        version: options.version,
+        issueGetOnConnect: false,
+      });
+      device.on("error", () => undefined);
       await within(device.connect());
       return await within(use(device));
     } catch {
-      // Provider errors can echo the local key.
       throw new Error("Tuya light unreachable");
     } finally {
-      device.disconnect();
+      device?.disconnect();
     }
   };
   return {
