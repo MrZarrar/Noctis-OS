@@ -128,6 +128,10 @@ export const LightsConfigSchema = z
               kind: z.literal("tuya"),
               room: LightNameSchema.optional(),
               id: z.string().min(1).max(64),
+              /** With a host the bulb is driven over the home network, not Tuya's cloud. */
+              host: z.string().min(1).max(253).optional(),
+              /** The bulb's local protocol (3.3, 3.4 or 3.5); a wrong one fails to connect. */
+              version: z.enum(["3.3", "3.4", "3.5"]).default("3.3"),
             })
             .strict(),
           z

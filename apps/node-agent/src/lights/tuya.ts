@@ -68,12 +68,12 @@ function limits(spec: FunctionSpec, channel?: string): Range {
  * Smart Life's own scale: the bulb's floor is `minimum`% and its ceiling 100%,
  * so Main Light's raw 46 of 25..255 reads 10% here as it does in the app.
  */
-function percent(raw: number, bounds: Range, minimum = 1): number {
+export function percent(raw: number, bounds: Range, minimum = 1): number {
   const share = (raw - bounds.min) / (bounds.max - bounds.min);
   return Math.max(minimum, Math.min(100, Math.round(minimum + share * (100 - minimum))));
 }
 
-function fromPercent(value: number, bounds: Range, minimum = 1): number {
+export function fromPercent(value: number, bounds: Range, minimum = 1): number {
   const share = (value - minimum) / (100 - minimum);
   return Math.max(
     bounds.min,

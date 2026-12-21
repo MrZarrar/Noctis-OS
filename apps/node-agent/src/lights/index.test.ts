@@ -269,3 +269,38 @@ it("keeps other lights' evidence when one device returns invalid state", async (
   expect(evidence.lights[0]?.error).toBeDefined();
   expect(evidence.lights.slice(1).map((light) => light.online)).toEqual([true, true]);
 });
+
+it("drives a Tuya light with a host over the local link, with its key from the protected file", async () => {
+  const home = mkdtempSync(join(tmpdir(), "noctis-lights-local-"));
+  homes.push(home);
+  writeFileSync(
+    join(home, "lights.json"),
+    JSON.stringify({
+      lights: [{ name: "desk", kind: "tuya", id: "a", host: "192.168.1.5", version: "3.4" }],
+    }),
+  );
+  const writes: Record<string, unknown>[] = [];
+  const opened: unknown[] = [];
+  const service = createLightsService({
+    env: { NOCTIS_NODE_HOME: home, LOCALAPPDATA: home },
+    readSecret: () =>
+      Promise.resolve({ username: "tuya-local", password: JSON.stringify({ a: { key: "k1" } }) }),
+    tuyaLink: (options) => {
+      opened.push([options.host, options.version]);
+      return {
+        read: async () => {
+          await options.key().then((key) => opened.push(key));
+          return { "20": true, "21": "white", "22": 1000, "23": 0, "24": "000003e803e8" };
+        },
+        write: (dps) => {
+          writes.push(dps);
+          return Promise.resolve();
+        },
+      };
+    },
+  });
+  const result = await service.set({ changes: [{ light: "desk", on: false }] });
+  expect(opened).toEqual([["192.168.1.5", "3.4"], "k1", "k1"]);
+  expect(writes).toEqual([{ "20": false }]);
+  expect(result.lights[0]).toMatchObject({ name: "desk", online: true, mode: "white" });
+});

@@ -20,6 +20,7 @@ import { createSecretsReader, LightsAuthenticationError, type SecretReader } fro
 import { withLightsLock } from "./lock.js";
 import { TapoClient } from "./tapo.js";
 import { TuyaClient } from "./tuya.js";
+import { LocalTuyaClient, tuyapiLink, type TuyaLink } from "./tuya-local.js";
 
 type ConfigLight = LightsConfig["lights"][number];
 const PROCESS_SESSION = randomUUID();
@@ -34,6 +35,7 @@ export interface LightsOptions {
   env?: NodeJS.ProcessEnv;
   readSecret?: SecretReader;
   client?: (light: ConfigLight, config: LightsConfig) => LightDriver;
+  tuyaLink?: (options: Parameters<typeof tuyapiLink>[0]) => TuyaLink;
 }
 
 function cancelled(signal?: AbortSignal): void {
@@ -110,7 +112,26 @@ export function createLightsService(options: LightsOptions = {}) {
     if (options.client) value = options.client(light, config);
     else if (light.kind === "tapo")
       value = new TapoClient({ host: light.host, credentials: () => secrets("tapo", config) });
-    else {
+    else if (light.host !== undefined) {
+      const localKey = async (): Promise<string> => {
+        const keys: unknown = JSON.parse((await secrets("tuya-local", config)).password);
+        const key = (keys as Record<string, { key?: unknown }>)[light.id]?.key;
+        if (typeof key !== "string" || !key) throw new Error("no local key for this light");
+        return key;
+      };
+      const client = new LocalTuyaClient(
+        (options.tuyaLink ?? tuyapiLink)({
+          host: light.host,
+          id: light.id,
+          version: light.version,
+          key: localKey,
+        }),
+      );
+      value = {
+        state: (includeControls) => client.state(includeControls),
+        set: (change) => client.set(change),
+      };
+    } else {
       const tuyaKey = JSON.stringify([config.tuyaEndpoint, config.secrets.tuya]);
       let tuya = tuyas.get(tuyaKey);
       if (!tuya) {

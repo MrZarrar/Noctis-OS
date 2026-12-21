@@ -60,11 +60,12 @@ export function createSecretsReader(
   const read = options.read ?? ((path: string) => protectedSecret(path, env));
   const cache = new Map<string, Promise<LightsCredentials>>();
   return (
-    brand: "tuya" | "tapo",
+    brand: "tuya" | "tapo" | "tuya-local",
     config: Pick<LightsConfig, "secrets">,
   ): Promise<LightsCredentials> => {
+    // tuya-local: one credential whose password is a JSON map of device id to local key.
     const path =
-      config.secrets[brand] ??
+      (brand === "tuya-local" ? undefined : config.secrets[brand]) ??
       (env.LOCALAPPDATA ? join(env.LOCALAPPDATA, "noctis-secrets", `${brand}.xml`) : undefined);
     if (!path) return Promise.reject(new Error(`could not read protected ${brand} login`));
     let pending = cache.get(path);
