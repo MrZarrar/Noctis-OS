@@ -521,8 +521,7 @@ Copy-Item target\release\noctis-glance.exe "$env:LOCALAPPDATA\Noctis\noctis-glan
 ```
 
 `hotkey` is optional: Ctrl, Alt, Shift and Win with one letter, digit, F1 to F24 or a named key (Space, Home,
-PageUp, ...). Holding the keys toggles once. If another program owns the combination, the node logs it and the panel
-stays off.
+PageUp, ...). Holding the keys toggles once. If another program owns the combination, the node keeps asking for it. What the panel is doing is in `glance.log` beside `glance.json`.
 
 **First press:** the window has its own browser profile (`%LOCALAPPDATA%\Noctis\glance-window`), so it opens at the
 login screen. Type the core token once. The node opens the window hidden when it starts, so later presses only show

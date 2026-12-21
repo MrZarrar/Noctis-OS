@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   choosePlacement,
   createGlanceController,
+  keepTrying,
   parseHotkey,
   readGlanceConfig,
   type GlanceDesktop,
@@ -248,5 +249,23 @@ describe("createGlanceController", () => {
     state.window!.rect = { x: 100, y: 100, width: 560, height: 1032 };
     await glance.toggle();
     expect(() => readFileSync(path, "utf8")).toThrow();
+  });
+});
+
+describe("keepTrying", () => {
+  it("gets the hotkey once the old node lets go of it, and releases it when stopped", async () => {
+    let owned = true;
+    const said: string[] = [];
+    const stop = keepTrying(() => (owned ? undefined : () => said.push("released")), {
+      everyMs: 1,
+      onWait: () => said.push("waiting"),
+      onDone: () => said.push("ready"),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(said).toEqual(["waiting"]);
+    owned = false;
+    await expect.poll(() => said).toEqual(["waiting", "ready"]);
+    stop();
+    expect(said).toEqual(["waiting", "ready", "released"]);
   });
 });

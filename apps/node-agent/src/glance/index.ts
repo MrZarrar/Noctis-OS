@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join, win32 as winPath } from "node:path";
@@ -468,11 +468,59 @@ export function listenHotkey(
   };
 }
 
+/**
+ * Keeps asking for something another process may be about to let go of. A node
+ * restarted in one go starts while the old one is still closing and still owns
+ * the hotkey, so one refusal must not turn the panel off until the next restart.
+ */
+export function keepTrying(
+  attempt: () => (() => void) | undefined,
+  options: { everyMs: number; onWait: () => void; onDone: () => void },
+): () => void {
+  let release = attempt();
+  if (release !== undefined) {
+    options.onDone();
+    return release;
+  }
+  options.onWait();
+  const timer = setInterval(() => {
+    release = attempt();
+    if (release === undefined) return;
+    clearInterval(timer);
+    options.onDone();
+  }, options.everyMs);
+  return () => {
+    clearInterval(timer);
+    release?.();
+  };
+}
+
+/** The scheduled task keeps none of the node's output, so the panel writes its own few lines. */
+function fileLog(path: string, log: AgentLogger): AgentLogger {
+  try {
+    writeFileSync(path, "");
+  } catch {
+    return log;
+  }
+  return (level, message, fields) => {
+    log(level, message, fields);
+    try {
+      appendFileSync(
+        path,
+        `${JSON.stringify({ at: new Date().toISOString(), level, message, ...fields })}\n`,
+      );
+    } catch {
+      // The node's own log still has it.
+    }
+  };
+}
+
 export async function startGlance(
   coreUrl: string,
-  log: AgentLogger,
+  nodeLog: AgentLogger,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<() => void> {
+  let log = nodeLog;
   let config: GlanceConfig | undefined;
   try {
     config = readGlanceConfig(env, coreUrl);
@@ -481,6 +529,7 @@ export async function startGlance(
     return () => undefined;
   }
   if (config === undefined) return () => undefined;
+  log = fileLog(join(dirname(config.placementPath), "glance.log"), nodeLog);
   if (process.platform !== "win32" || !(await inInteractiveSession())) {
     log("warn", "the glance panel needs the desktop session, so it is off");
     return () => undefined;
@@ -494,7 +543,7 @@ export async function startGlance(
   const desktop = win32GlanceDesktop(program, config.url, winPath.join(home, "glance-window"));
   const controller = createGlanceController(desktop, config.placementPath);
   const hotkey = config.hotkey;
-  const stop = listenHotkey(parseHotkey(hotkey)!, () => {
+  const press = (): void => {
     void controller.toggle().then(
       (result) => {
         log("info", "glance panel toggled", { result });
@@ -503,16 +552,24 @@ export async function startGlance(
         log("warn", "the glance panel could not toggle", { error: (error as Error).message });
       },
     );
+  };
+  void controller.prepare().then(
+    () => {
+      log("info", "glance window open", { found: desktop.find() !== undefined });
+    },
+    (error: unknown) => {
+      log("warn", "the glance panel could not open its window", {
+        error: (error as Error).message,
+      });
+    },
+  );
+  return keepTrying(() => listenHotkey(parseHotkey(hotkey)!, press), {
+    everyMs: 2_000,
+    onWait: () => {
+      log("warn", "another program owns the glance hotkey; still asking for it", { hotkey });
+    },
+    onDone: () => {
+      log("info", "glance panel ready", { hotkey });
+    },
   });
-  if (stop === undefined) {
-    log("warn", "another program already owns the glance hotkey", { hotkey });
-    return () => undefined;
-  }
-  void controller.prepare().catch((error: unknown) => {
-    log("warn", "the glance panel could not open its window", {
-      error: (error as Error).message,
-    });
-  });
-  log("info", "glance panel ready", { hotkey });
-  return stop;
 }
