@@ -50,3 +50,7 @@ is available. Do not disable Smart App Control as an implementation shortcut.
 
 Do not deploy, register services, enable autostart, connect the live Vault, pair real workers, or
 retire Jarvis from this branch.
+
+## Licence
+
+Noctis OS source code is available under the [MIT License](LICENSE). See [licensing scope and third-party notices](NOTICE.md) for excluded visual and media assets and the licences of adapted code.
