@@ -2,8 +2,8 @@
    because the core's page policy refuses inline style elements. */
 
 /* Only inside the see-through window: nothing behind the page but the desktop. */
-:root.glance-glass,
-.glance-glass body {
+:root.shell-glance,
+.shell-glance body {
   background: transparent;
   overflow: hidden;
 }
@@ -27,7 +27,7 @@
   user-select: none;
   cursor: default;
 }
-:root:not(.glance-glass) .glance {
+:root:not(.shell-glance) .glance {
   border-radius: 0;
   background: #070912;
 }

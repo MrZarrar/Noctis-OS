@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import type { CoreTransport } from "../transport/CoreTransport.js";
 import { Aurora } from "./Aurora.js";
 import "./glance.css";
-import { dragWindow, isGlass, resizeWindow, type Grip } from "./host.js";
+import { dragWindow, GRIPS, resizeWindow, shellWindow } from "../shell/host.js";
 import {
   freshness,
   glanceView,
@@ -38,8 +38,6 @@ const TONE: Record<Freshness["level"], string> = {
   offline: semantic.error,
 };
 
-const GRIPS: readonly Grip[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
-const tone = (value: string): CSSProperties => ({ "--tone": value }) as CSSProperties;
 
 function clock(at: string | number): string {
   return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -291,7 +289,7 @@ export function Glance({ transport }: { transport: CoreTransport | undefined }):
       )}
 
       <div className="glance-edge" aria-hidden />
-      {isGlass() &&
+      {shellWindow() !== undefined &&
         GRIPS.map((grip) => (
           <div
             key={grip}

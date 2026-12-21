@@ -1,5 +1,5 @@
 [package]
-name = "noctis-glance"
+name = "noctis-window"
 version = "0.0.0"
 description = "The see-through window that shows the Noctis glance panel"
 edition = "2021"

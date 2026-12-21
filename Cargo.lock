@@ -2268,7 +2268,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "noctis-glance"
+name = "noctis-window"
 version = "0.0.0"
 dependencies = [
  "tao",

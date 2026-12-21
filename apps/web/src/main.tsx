@@ -10,7 +10,7 @@ import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
-import { announceGlass } from "./glance/host.js";
+import { announceShell } from "./shell/host.js";
 import "./index.css";
 
 const container = document.getElementById("root");
@@ -22,8 +22,8 @@ if (container === null) {
 // The node finds the glance window by this title, including while it still shows the login screen.
 if (new URL(window.location.href).searchParams.get("screen") === "Glance") {
   document.title = "Noctis glance";
-  announceGlass();
 }
+announceShell();
 
 async function boot(root: HTMLElement): Promise<void> {
   // LARP mode loads only when this device turned it on in Settings.
