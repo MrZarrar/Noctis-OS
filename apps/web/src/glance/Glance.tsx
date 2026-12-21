@@ -38,6 +38,7 @@ const TONE: Record<Freshness["level"], string> = {
   offline: semantic.error,
 };
 
+const tone = (value: string): CSSProperties => ({ "--tone": value }) as CSSProperties;
 
 function clock(at: string | number): string {
   return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
