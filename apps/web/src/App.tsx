@@ -1,5 +1,6 @@
 import type { ConversationalIdentityId } from "@noctis/contracts";
 import { ConversationThreadSchema } from "@noctis/contracts";
+import { Glance } from "./glance/Glance.js";
 import { linkedScreen, linkedThread } from "./navigation/thread-link.js";
 import {
   BUSINESS_ITEMS,
@@ -140,6 +141,11 @@ export function App(): JSX.Element {
     ) : (
       <Login baseUrl={coreBaseUrl()} onAuthenticated={setCsrf} />
     );
+  }
+
+  // The glance panel's own window (the node opens it on the second monitor): status only, no workbench.
+  if (new URL(window.location.href).searchParams.get("screen") === "Glance") {
+    return <Glance transport={transport} />;
   }
 
   if (mode.restoring) {

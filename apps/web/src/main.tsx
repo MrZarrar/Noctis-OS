@@ -18,6 +18,11 @@ if (container === null) {
   throw new Error("#root is missing from index.html");
 }
 
+// The node finds the glance window by this title, including while it still shows the login screen.
+if (new URL(window.location.href).searchParams.get("screen") === "Glance") {
+  document.title = "Noctis glance";
+}
+
 async function boot(root: HTMLElement): Promise<void> {
   // LARP mode loads only when this device turned it on in Settings.
   if (larpEnabled()) {

@@ -1,0 +1,49 @@
+/* The glance panel's motion and link reset. A stylesheet, not a <style> element: the core's
+   page policy refuses inline style elements. Motion stops for anyone who asked for less. */
+@keyframes glance-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+@keyframes glance-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+[data-glance] a {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+[data-glance] a:hover > * {
+  background: rgba(255, 255, 255, 0.06);
+}
+[data-glance] .glance-row {
+  animation: glance-in 320ms ease both;
+}
+[data-glance] .glance-pulse {
+  animation: glance-pulse 1.8s ease-in-out infinite;
+}
+[data-glance] .glance-scroll {
+  scrollbar-width: none;
+}
+[data-glance] .glance-scroll::-webkit-scrollbar {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-glance] .glance-row,
+  [data-glance] .glance-pulse {
+    animation: none;
+  }
+}

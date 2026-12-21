@@ -498,6 +498,38 @@ sound such as music blocks detection.
 **Turn it off:** `[Environment]::SetEnvironmentVariable("NOCTIS_CLAP", $null, "User")`, sign out and in, and
 restart the node.
 
+### The glance panel (Ctrl+Alt+G)
+
+A landscape window in the middle of monitor 2 with the Presence sphere, the clock, open to-dos, every running
+session, what needs you, and what finished in the last 12 hours. A hotkey shows and hides it without taking the
+focus from the window in front, so it can be flicked up mid-game. It only reads: approving, answering and opening
+results happen on the pages its rows link to. The page is `/?screen=Glance` on the core.
+
+**Turn it on** with a file beside `node.json` (`%LOCALAPPDATA%\Noctis\node` here), then restart the node:
+
+```json
+{ "enabled": true, "hotkey": "Ctrl+Alt+G" }
+```
+
+`hotkey` is optional: Ctrl, Alt, Shift and Win with one letter, digit, F1 to F24 or a named key (Space, Home,
+PageUp, ...). Holding the keys toggles once. If another program owns the combination, the node logs it and the panel
+stays off.
+
+**First press:** the window has its own Chrome profile (`%LOCALAPPDATA%\Noctis\glance`), so it opens at the login
+screen. Type the core token once. The node opens the window hidden when it starts, so later presses only show and
+hide it and never start Chrome mid-game; if you close the window, the next press starts it again and hands the focus
+back.
+
+**Placement:** drag or resize it, and the next show puts it back there (`glance-window.json` beside `glance.json`).
+While that monitor is unplugged it opens in the middle of the main one and keeps the saved place for when the
+monitor returns. Delete `glance-window.json` to go back to the default.
+
+**Stale data:** the status under the clock says Live, Stale, Reconnecting or Disconnected, and the lists dim with a
+note when they may be out of date. The panel re-reads everything every 15 seconds and after any change, retries
+every 3 seconds while Noctis is unreachable, and catches up from a fresh read when it returns.
+
+**Turn it off:** set `"enabled": false` or delete `glance.json`, and restart the node.
+
 ## 9. Steering a running turn
 
 A message sent while a Claude or Codex turn is still working now reaches that turn. The node on this PC runs the
