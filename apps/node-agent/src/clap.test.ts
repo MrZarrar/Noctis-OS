@@ -170,17 +170,15 @@ describe("the ffmpeg device list", () => {
   });
 });
 
-describe("the two windows", () => {
+describe("the Chrome fallback", () => {
   const [presence, vault] = windowLaunches("https://noctis.example", String.raw`C:\profiles`);
 
-  it("puts Presence on monitor 1 and the Vault on monitor 2, each in its own profile", () => {
+  it("opens only Presence on the primary monitor", () => {
     expect(presence).toMatchObject({ name: "presence", monitor: 1 });
     expect(presence?.profile).toBe(String.raw`C:\profiles\presence`);
     expect(presence?.args).toContain("--app=https://noctis.example/?screen=Presence");
     expect(presence?.args).toContain(String.raw`--user-data-dir=C:\profiles\presence`);
-    expect(vault).toMatchObject({ name: "vault", monitor: 2 });
-    expect(vault?.args).toContain("--app=https://noctis.example/?screen=Vault");
-    expect(vault?.args).toContain(String.raw`--user-data-dir=C:\profiles\vault`);
+    expect(vault).toBeUndefined();
   });
 
   it("launches only the windows the placer could not find", () => {
@@ -199,7 +197,6 @@ describe("the two windows", () => {
 
     expect(placementWindows(windows, new Map([["presence", 1234]]))).toEqual([
       expect.objectContaining({ name: "presence", pids: [1234] }),
-      expect.objectContaining({ name: "vault", pids: [] }),
     ]);
   });
 });

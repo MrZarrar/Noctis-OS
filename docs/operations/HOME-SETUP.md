@@ -462,13 +462,12 @@ prints one line for each file.
 
 ## 8. Clap to open Noctis
 
-Added 22 October 2026. Clap twice and the home PC opens two Noctis windows: Presence maximised on monitor 1 (the
-primary) and the Vault maximised on monitor 2. The node listens through the ffmpeg from step 2, on the first
-microphone it finds (here, Microphone (G55)). It is off until you turn it on, and it only listens while the node runs
-in your own session (step 6.1).
+Clap twice to open or bring forward the Noctis window. If the glance panel is enabled, it appears on monitor 2
+and stays visible on subsequent claps. Before the Noctis window is installed, clap opens Presence in Chrome
+on the primary monitor.
 
-The work PC's core needs redeploying first, so the page understands `?screen=Vault`. Until then both windows open on
-Presence.
+The node listens through ffmpeg from step 2, using the first microphone it finds (here, Microphone (G55)).
+It listens after you enable it and while the node runs in your own session (step 6.1).
 
 **Turn it on**, then sign out and back in so the logon task sees it, and restart the node as in step 7:
 
@@ -479,12 +478,6 @@ Presence.
 Windows must let desktop apps use the microphone: Settings, Privacy and security, Microphone, "Let desktop apps
 access your microphone".
 
-**First clap:** each window has a Chrome profile of its own (that is what lets each one open on its own monitor), so
-both open at the login screen. Type the core token once in each; the cookie lasts thirty days.
-
-Clap again while they are open, minimised or moved, and the same two windows come back to their monitors, maximised
-and in front. Only a window you closed opens fresh.
-
 **Tuning.** Two claps count when the second lands 150 to 800 ms after the first. Each clap needs at least 3 ms of
 samples above half the volume threshold, so very short clicks are rejected even with a loud peak. Loud steady
 sound such as music blocks detection.
@@ -493,10 +486,27 @@ sound such as music blocks detection.
 | ----------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `NOCTIS_CLAP_THRESHOLD` | `0.3`                   | How loud a clap must be, 0 to 1. The node logs `clap heard` with each clap's peak; set this a little under yours. |
 | `NOCTIS_CLAP_MIC`       | the first audio device  | A microphone by its exact ffmpeg name.                                                                            |
-| `NOCTIS_CLAP_BROWSER`   | Chrome in Program Files | Another Chromium browser, such as Edge's `msedge.exe`.                                                            |
+| `NOCTIS_CLAP_BROWSER`   | Chrome in Program Files | Browser executable for the Presence fallback.                                                                     |
 
 **Turn it off:** `[Environment]::SetEnvironmentVariable("NOCTIS_CLAP", $null, "User")`, sign out and in, and
 restart the node.
+
+### The Noctis window
+
+Build and install from the repository root. The installer copies the executable and icon, and creates the Noctis
+Start Menu shortcut using the paired node's core URL. Running it again closes the installed shell and updates
+the executable and shortcut.
+
+```powershell
+cargo build --release --locked -p noctis-window
+powershell -NoProfile -File .\scripts\shell\install.ps1
+```
+
+Open **Noctis** from the Start Menu. The main window opens on the primary monitor on first use. It remembers its
+position, size and maximised state. Close or Alt+F4 hides it. The shortcut or a double clap brings it back.
+Noctis and glance share the existing `%LOCALAPPDATA%\Noctis\glance-window` profile and sign-in. Dictation needs
+an HTTPS core or a loopback core and Windows' desktop microphone permission. The shell keeps desktop
+notifications disabled.
 
 ### The glance panel (Ctrl+Alt+G)
 
@@ -504,15 +514,8 @@ A sheet of clear glass in the middle of monitor 2, with the desktop showing thro
 centre with every running session circling it, slow light behind them takes the colour of the work (cool when quiet,
 green while it runs, warm when something needs you), and the clock, open to-dos, what needs you and what finished in
 the last 12 hours sit round the edge. A hotkey shows and hides it without taking the focus from the window in front,
-so it can be flicked up mid-game. It only reads: approving, answering and opening results happen in your browser, on
-the pages its rows link to. The page is `/?screen=Glance` on the core.
-
-**Install the window** (again whenever `crates/noctis-glance` changes, with the panel closed):
-
-```powershell
-cargo build --release -p noctis-glance
-Copy-Item target\release\noctis-glance.exe "$env:LOCALAPPDATA\Noctis\noctis-glance.exe" -Force
-```
+so it can be flicked up mid-game. Select a row to bring the main Noctis window forward and open its page there.
+The panel uses `/?screen=Glance` on the core.
 
 **Turn it on** with a file beside `node.json` (`%LOCALAPPDATA%\Noctis\node` here), then restart the node:
 
@@ -523,9 +526,10 @@ Copy-Item target\release\noctis-glance.exe "$env:LOCALAPPDATA\Noctis\noctis-glan
 `hotkey` is optional: Ctrl, Alt, Shift and Win with one letter, digit, F1 to F24 or a named key (Space, Home,
 PageUp, ...). Holding the keys toggles once. If another program owns the combination, the node keeps asking for it. What the panel is doing is in `glance.log` beside `glance.json`.
 
-**First press:** the window has its own browser profile (`%LOCALAPPDATA%\Noctis\glance-window`), so it opens at the
-login screen. Type the core token once. The node opens the window hidden when it starts, so later presses only show
-and hide it. While hidden, everything in it stops drawing; while shown, the sphere, the orbit and the light move at 30 frames a second.
+Both windows use the paired core. You can remove the old test `url` field from `glance.json`.
+
+The node opens the window hidden when it starts. Later presses show and hide it. When the panel is hidden, it stops
+drawing. When shown, the sphere, the orbit and the light move at 30 frames a second.
 
 **Placement:** it has no title bar. Drag it by any empty part of the glass, resize it from its edges, and the next show puts it back there (`glance-window.json` beside `glance.json`).
 While that monitor is unplugged it opens in the middle of the main one and keeps the saved place for when the

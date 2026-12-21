@@ -1,22 +1,119 @@
 //! What the page may ask for and where it may go. Kept apart from the window so it can be tested.
 
-/// `scheme://host[:port]`, lowercased, or nothing for anything but plain http and https.
-fn origin(url: &str) -> Option<String> {
-    let (scheme, rest) = url.split_once("://")?;
-    let scheme = scheme.to_ascii_lowercase();
-    if scheme != "http" && scheme != "https" {
-        return None;
-    }
-    let host = rest.split(['/', '?', '#', '\\']).next()?;
-    // Userinfo is how `https://noctis@elsewhere` dresses up; no Noctis link has any.
-    if host.is_empty() || host.contains('@') {
-        return None;
-    }
-    Some(format!("{scheme}://{}", host.to_ascii_lowercase()))
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use url::Url;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    App,
+    Glance,
 }
 
-pub fn same_origin(home: &str, url: &str) -> bool {
-    origin(home).is_some_and(|home| origin(url) == Some(home))
+impl Role {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::App => "app",
+            Self::Glance => "glance",
+        }
+    }
+
+    pub fn page(self, core: &Url) -> Url {
+        let mut page = core.clone();
+        page.set_path("/");
+        page.set_fragment(None);
+        page.set_query(match self {
+            Self::App => None,
+            Self::Glance => Some("screen=Glance"),
+        });
+        page
+    }
+}
+
+#[derive(Debug)]
+pub struct Launch {
+    pub core: Url,
+    pub profile: PathBuf,
+    pub role: Role,
+}
+
+impl Launch {
+    pub fn parse(args: Vec<OsString>) -> Result<Self, &'static str> {
+        let [core, profile, role] = <[OsString; 3]>::try_from(args)
+            .map_err(|_| "usage: noctis <core url> <profile folder> app|glance")?;
+        let core = core
+            .to_str()
+            .and_then(http_url)
+            .ok_or("the core URL must be HTTP or HTTPS")?;
+        if profile.is_empty() {
+            return Err("the profile folder is required");
+        }
+        let role = match role.to_str() {
+            Some("app") => Role::App,
+            Some("glance") => Role::Glance,
+            _ => return Err("the requested window must be app or glance"),
+        };
+        Ok(Self {
+            core,
+            profile: profile.into(),
+            role,
+        })
+    }
+}
+
+fn http_url(input: &str) -> Option<Url> {
+    let url = Url::parse(input).ok()?;
+    (matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then_some(url)
+}
+
+pub fn same_origin(core: &Url, input: &str) -> bool {
+    http_url(input).is_some_and(|url| url.origin() == core.origin())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Link {
+    App(Url),
+    Browser(Url),
+    Popout,
+    Refused,
+}
+
+pub fn link(core: &Url, role: Role, input: &str) -> Link {
+    if input == "about:blank" && role == Role::App {
+        return Link::Popout;
+    }
+    match http_url(input) {
+        Some(url) if url.origin() == core.origin() => Link::App(url),
+        Some(url) => Link::Browser(url),
+        None => Link::Refused,
+    }
+}
+
+pub fn initialization(core: &Url, role: Role) -> String {
+    let origin = serde_json::to_string(&core.origin().ascii_serialization()).unwrap();
+    let kind = serde_json::to_string(role.name()).unwrap();
+    let events = if role == Role::App {
+        include_str!("shell-events.js")
+    } else {
+        ""
+    };
+    format!(
+        "(() => {{ if (window !== window.top || location.origin !== {origin}) return; \
+         window.__noctisWindow = {kind}; {events} }})();"
+    )
+}
+
+pub fn open_event(url: &Url) -> String {
+    let detail = serde_json::to_string(url.as_str()).unwrap();
+    format!("window.__noctisDispatch?.(\"noctis:open\", {detail});")
+}
+
+pub fn maximized_event(maximized: bool) -> String {
+    format!("window.__noctisDispatch?.(\"noctis:maximized\", {maximized});")
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -25,6 +122,9 @@ pub enum Ask {
     Ready,
     Drag,
     Resize(Edge),
+    Minimize,
+    Maximize,
+    Close,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -39,7 +139,7 @@ pub enum Edge {
     SouthWest,
 }
 
-pub fn ask(message: &str) -> Option<Ask> {
+pub fn ask(role: Role, message: &str) -> Option<Ask> {
     Some(match message {
         "ready" => Ask::Ready,
         "drag" => Ask::Drag,
@@ -51,6 +151,9 @@ pub fn ask(message: &str) -> Option<Ask> {
         "resize:nw" => Ask::Resize(Edge::NorthWest),
         "resize:se" => Ask::Resize(Edge::SouthEast),
         "resize:sw" => Ask::Resize(Edge::SouthWest),
+        "minimize" if role == Role::App => Ask::Minimize,
+        "maximize" if role == Role::App => Ask::Maximize,
+        "close" if role == Role::App => Ask::Close,
         _ => return None,
     })
 }
@@ -59,12 +162,11 @@ pub fn ask(message: &str) -> Option<Ask> {
 mod tests {
     use super::*;
 
-    const HOME: &str = "https://core.example:8443/?screen=Glance";
-
     #[test]
     fn stays_on_the_core() {
-        assert!(same_origin(HOME, "https://core.example:8443/?thread=1"));
-        assert!(same_origin(HOME, "HTTPS://CORE.example:8443"));
+        let home = Url::parse("https://core.example:8443/?screen=Glance").unwrap();
+        assert!(same_origin(&home, "https://core.example:8443/?thread=1"));
+        assert!(same_origin(&home, "HTTPS://CORE.example:8443"));
         for elsewhere in [
             "https://core.example/",
             "http://core.example:8443/",
@@ -75,17 +177,109 @@ mod tests {
             "javascript:alert(1)",
             "",
         ] {
-            assert!(!same_origin(HOME, elsewhere), "{elsewhere}");
+            assert!(!same_origin(&home, elsewhere), "{elsewhere}");
         }
-        assert!(!same_origin("not a url", "not a url"));
     }
 
     #[test]
     fn knows_only_its_own_requests() {
-        assert_eq!(ask("ready"), Some(Ask::Ready));
-        assert_eq!(ask("drag"), Some(Ask::Drag));
-        assert_eq!(ask("resize:se"), Some(Ask::Resize(Edge::SouthEast)));
-        assert_eq!(ask("resize:middle"), None);
-        assert_eq!(ask("open:calc.exe"), None);
+        assert_eq!(ask(Role::Glance, "ready"), Some(Ask::Ready));
+        assert_eq!(ask(Role::Glance, "drag"), Some(Ask::Drag));
+        assert_eq!(
+            ask(Role::App, "resize:se"),
+            Some(Ask::Resize(Edge::SouthEast))
+        );
+        assert_eq!(ask(Role::App, "resize:middle"), None);
+        assert_eq!(ask(Role::App, "open:calc.exe"), None);
+        for (message, expected) in [
+            ("minimize", Ask::Minimize),
+            ("maximize", Ask::Maximize),
+            ("close", Ask::Close),
+        ] {
+            assert_eq!(ask(Role::App, message), Some(expected));
+            assert_eq!(ask(Role::Glance, message), None);
+        }
+    }
+
+    #[test]
+    fn normalizes_the_default_port() {
+        let home = Url::parse("https://core.example/").unwrap();
+        assert!(same_origin(&home, "https://CORE.example:443/path"));
+    }
+
+    #[test]
+    fn origin_compares_normalized_hosts() {
+        assert!(same_origin(
+            &Url::parse("http://[::1]:80/").unwrap(),
+            "http://[0:0:0:0:0:0:0:1]/"
+        ));
+        assert!(!same_origin(
+            &Url::parse("http://127.0.0.1/").unwrap(),
+            "http://127.0.0.1:81/"
+        ));
+    }
+
+    #[test]
+    fn parses_launches_and_builds_pages_from_the_core_origin() {
+        let parse = |args: &[&str]| Launch::parse(args.iter().map(OsString::from).collect());
+        let launch = parse(&[
+            "https://core.example:8443/login?old#here",
+            "C:\\Noctis profile",
+            "glance",
+        ])
+        .unwrap();
+        assert_eq!(launch.profile, PathBuf::from("C:\\Noctis profile"));
+        assert_eq!(launch.role, Role::Glance);
+        assert_eq!(
+            launch.role.page(&launch.core).as_str(),
+            "https://core.example:8443/?screen=Glance"
+        );
+        assert_eq!(
+            Role::App.page(&launch.core).as_str(),
+            "https://core.example:8443/"
+        );
+        assert!(parse(&["file:///C:/noctis", "profile", "app"]).is_err());
+        assert!(parse(&["https://core.example", "profile", "vault"]).is_err());
+        assert!(parse(&["https://core.example", "", "app"]).is_err());
+    }
+
+    #[test]
+    fn routes_new_windows_and_serializes_events() {
+        let home = Url::parse("https://core.example/").unwrap();
+        let target = "https://CORE.example:443/?thread=42#\"";
+        let Link::App(url) = link(&home, Role::Glance, target) else {
+            panic!("expected app link")
+        };
+        let script = open_event(&url);
+        let detail = script
+            .strip_prefix("window.__noctisDispatch?.(\"noctis:open\", ")
+            .unwrap()
+            .strip_suffix(");")
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<String>(detail).unwrap(),
+            url.as_str()
+        );
+        assert!(matches!(
+            link(&home, Role::App, "http://example.org/"),
+            Link::Browser(_)
+        ));
+        assert_eq!(link(&home, Role::App, "about:blank"), Link::Popout);
+        assert_eq!(link(&home, Role::Glance, "about:blank"), Link::Refused);
+        for target in [
+            "javascript:alert(1)",
+            "file:///C:/notes",
+            "ms-settings:",
+            "blob:https://core.example/id",
+        ] {
+            assert_eq!(link(&home, Role::App, target), Link::Refused);
+        }
+        assert!(initialization(&home, Role::App)
+            .contains("location.origin !== \"https://core.example\""));
+        assert!(initialization(&home, Role::Glance).contains("window.__noctisWindow = \"glance\""));
+        assert_eq!(
+            maximized_event(true),
+            "window.__noctisDispatch?.(\"noctis:maximized\", true);"
+        );
     }
 }

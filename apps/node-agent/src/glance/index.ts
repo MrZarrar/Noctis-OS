@@ -13,7 +13,7 @@ import { inInteractiveSession } from "../screen/view.js";
 
 /**
  * The glance panel's window on this PC: one see-through window
- * (`crates/noctis-glance`) showing `?screen=Glance`, shown and hidden by a global hotkey without taking the focus
+ * (`crates/noctis-window`) showing `?screen=Glance`, shown and hidden by a global hotkey without taking the focus
  * from whatever is in front (a game, usually). Off unless `glance.json` beside
  * `node.json` says `{ "enabled": true }`; `hotkey` changes the key (Ctrl+Alt+G).
  * Where the owner leaves the window is kept in `glance-window.json`.
@@ -73,8 +73,8 @@ const ConfigSchema = z
       .string()
       .refine((value) => parseHotkey(value) !== undefined)
       .optional(),
-    /** Another page to show, for trying the panel against a test core. */
-    url: z.url().optional(),
+    // Accept older configs while both windows always use the paired core.
+    url: z.unknown().optional(),
   })
   .strict();
 
@@ -105,7 +105,7 @@ export function readGlanceConfig(
   if (!config.enabled) return undefined;
   return {
     hotkey: config.hotkey ?? DEFAULT_HOTKEY,
-    url: config.url ?? new URL("/?screen=Glance", coreUrl).toString(),
+    url: coreUrl,
     placementPath: join(home, "glance-window.json"),
   };
 }
@@ -244,7 +244,7 @@ export function createGlanceController(
     const deadline = Date.now() + settleMs;
     let steady = 0;
     while (steady < STEADY_LOOKS && Date.now() < deadline) {
-      if (desktop.foreground() === before) {
+      if (desktop.foreground() !== handle) {
         steady += 1;
       } else {
         steady = 0;
@@ -268,9 +268,10 @@ export function createGlanceController(
     writeFileSync(placementPath, JSON.stringify(rect));
   };
 
-  const toggle = async (): Promise<"shown" | "hidden" | "missing"> => {
+  const changeVisibility = async (toggle: boolean): Promise<"shown" | "hidden" | "missing"> => {
     const handle = desktop.find();
     if (handle !== undefined && desktop.isVisible(handle)) {
+      if (!toggle) return "shown";
       remember(handle);
       desktop.hide(handle);
       return "hidden";
@@ -283,19 +284,23 @@ export function createGlanceController(
     return "shown";
   };
 
+  const enqueue = <T>(action: () => Promise<T>): Promise<T> => {
+    const next = queue.then(action);
+    queue = next.catch(() => undefined);
+    return next;
+  };
+
   return {
     /** Opens the window hidden ahead of time, so a toggle mid-game never waits for it to load. */
-    prepare: async (): Promise<void> => {
-      if (desktop.find() !== undefined) return;
-      const handle = await launch(choosePlacement(saved(), desktop.monitors()).rect);
-      if (handle !== undefined) desktop.hide(handle);
-    },
+    prepare: () =>
+      enqueue(async () => {
+        if (desktop.find() !== undefined) return;
+        const handle = await launch(choosePlacement(saved(), desktop.monitors()).rect);
+        if (handle !== undefined) desktop.hide(handle);
+      }),
     /** One press at a time, so a burst of presses cannot interleave a launch. */
-    toggle: (): Promise<"shown" | "hidden" | "missing"> => {
-      const next = queue.then(toggle, toggle);
-      queue = next.catch(() => undefined);
-      return next;
-    },
+    toggle: () => enqueue(() => changeVisibility(true)),
+    ensureShown: () => enqueue(() => changeVisibility(false)),
   };
 }
 
@@ -319,7 +324,7 @@ const KEYEVENTF_KEYUP = 0x2;
 const SW_SHOWNOACTIVATE = 4;
 const WM_HOTKEY = 0x312;
 const PM_REMOVE = 1;
-/** Both set by `crates/noctis-glance/src/host.rs`. */
+/** Both set by `crates/noctis-window/src/host.rs`. */
 const WINDOW_CLASS = "NoctisGlance";
 const TITLE = "Noctis glance";
 
@@ -348,7 +353,7 @@ const readRect = (buffer: Buffer, at: number): Rect => {
 };
 
 /** Handles are plain numbers (`intptr_t`), so the same window compares equal across calls. */
-export function win32GlanceDesktop(program: string, url: string, profile: string): GlanceDesktop {
+function win32GlanceDesktop(program: string, args: string[]): GlanceDesktop {
   const { koffi, user } = user32();
   const find = user.func("intptr_t FindWindowW(str16, str16)");
   const visible = user.func("int IsWindowVisible(intptr_t)");
@@ -411,7 +416,7 @@ export function win32GlanceDesktop(program: string, url: string, profile: string
     },
     launch: () => {
       // It opens hidden; `show` places it and reveals it without activation.
-      spawn(program, [url, profile], { detached: true, stdio: "ignore" })
+      spawn(program, args, { detached: true, stdio: "ignore" })
         .on("error", () => undefined)
         .unref();
     },
@@ -515,41 +520,55 @@ function fileLog(path: string, log: AgentLogger): AgentLogger {
   };
 }
 
+export function noctisWindowLaunch(
+  coreUrl: string,
+  role: "app" | "glance",
+  env: NodeJS.ProcessEnv,
+): { program: string; args: string[] } {
+  const home = winPath.join(env.LOCALAPPDATA ?? homedir(), "Noctis");
+  return {
+    program: env.NOCTIS_GLANCE_WINDOW?.trim() || winPath.join(home, "noctis.exe"),
+    args: [coreUrl, winPath.join(home, "glance-window"), role],
+  };
+}
+
 export async function startGlance(
   coreUrl: string,
   nodeLog: AgentLogger,
   env: NodeJS.ProcessEnv = process.env,
-): Promise<() => void> {
+): Promise<{ show: () => void; stop: () => void }> {
+  const off = { show: () => undefined, stop: () => undefined };
   let log = nodeLog;
   let config: GlanceConfig | undefined;
   try {
     config = readGlanceConfig(env, coreUrl);
   } catch (error) {
     log("warn", "the glance panel is off", { error: (error as Error).message });
-    return () => undefined;
+    return off;
   }
-  if (config === undefined) return () => undefined;
+  if (config === undefined) return off;
   log = fileLog(join(dirname(config.placementPath), "glance.log"), nodeLog);
   if (process.platform !== "win32" || !(await inInteractiveSession())) {
     log("warn", "the glance panel needs the desktop session, so it is off");
-    return () => undefined;
+    return off;
   }
-  const home = winPath.join(env.LOCALAPPDATA ?? homedir(), "Noctis");
-  const program = env.NOCTIS_GLANCE_WINDOW?.trim() || winPath.join(home, "noctis-glance.exe");
+  const { program, args } = noctisWindowLaunch(config.url, "glance", env);
   if (!existsSync(program)) {
     log("warn", "the glance panel's window is not installed, so it is off", { program });
-    return () => undefined;
+    return off;
   }
-  const desktop = win32GlanceDesktop(program, config.url, winPath.join(home, "glance-window"));
+  const desktop = win32GlanceDesktop(program, args);
   const controller = createGlanceController(desktop, config.placementPath);
   const hotkey = config.hotkey;
-  const press = (): void => {
-    void controller.toggle().then(
+  const request = (toggle: boolean): void => {
+    void (toggle ? controller.toggle() : controller.ensureShown()).then(
       (result) => {
-        log("info", "glance panel toggled", { result });
+        log("info", "glance panel visibility requested", { result });
       },
       (error: unknown) => {
-        log("warn", "the glance panel could not toggle", { error: (error as Error).message });
+        log("warn", "the glance panel could not change visibility", {
+          error: (error as Error).message,
+        });
       },
     );
   };
@@ -563,7 +582,7 @@ export async function startGlance(
       });
     },
   );
-  return keepTrying(() => listenHotkey(parseHotkey(hotkey)!, press), {
+  const stop = keepTrying(() => listenHotkey(parseHotkey(hotkey)!, () => request(true)), {
     everyMs: 2_000,
     onWait: () => {
       log("warn", "another program owns the glance hotkey; still asking for it", { hotkey });
@@ -572,4 +591,5 @@ export async function startGlance(
       log("info", "glance panel ready", { hotkey });
     },
   });
+  return { show: () => request(false), stop };
 }

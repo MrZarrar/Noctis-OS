@@ -8,6 +8,7 @@ import {
   choosePlacement,
   createGlanceController,
   keepTrying,
+  noctisWindowLaunch,
   parseHotkey,
   readGlanceConfig,
   type GlanceDesktop,
@@ -54,7 +55,7 @@ describe("readGlanceConfig", () => {
     writeFileSync(join(on, "glance.json"), JSON.stringify({ enabled: true }));
     expect(readGlanceConfig({ NOCTIS_NODE_HOME: on }, "https://core.example:8443")).toEqual({
       hotkey: "Ctrl+Alt+G",
-      url: "https://core.example:8443/?screen=Glance",
+      url: "https://core.example:8443",
       placementPath: join(on, "glance-window.json"),
     });
 
@@ -83,6 +84,31 @@ describe("readGlanceConfig", () => {
     expect(() => readGlanceConfig({ NOCTIS_NODE_HOME: key }, "https://c.example")).toThrow(
       "invalid glance.json",
     );
+  });
+
+  it("uses the paired core even when an old config contains a test URL", () => {
+    const dir = home();
+    writeFileSync(
+      join(dir, "glance.json"),
+      JSON.stringify({ enabled: true, url: "https://test.example" }),
+    );
+    expect(readGlanceConfig({ NOCTIS_NODE_HOME: dir }, "https://core.example")?.url).toBe(
+      "https://core.example",
+    );
+  });
+});
+
+it("launches both roles with the installed binary and the existing shared profile", () => {
+  const env = { LOCALAPPDATA: String.raw`C:\Local AppData` };
+  const url = "https://core.example:8443";
+  const profile = String.raw`C:\Local AppData\Noctis\glance-window`;
+  expect(noctisWindowLaunch(url, "app", env)).toEqual({
+    program: String.raw`C:\Local AppData\Noctis\noctis.exe`,
+    args: [url, profile, "app"],
+  });
+  expect(noctisWindowLaunch(url, "glance", { ...env, NOCTIS_GLANCE_WINDOW: "test.exe" })).toEqual({
+    program: "test.exe",
+    args: [url, profile, "glance"],
   });
 });
 
@@ -159,6 +185,18 @@ function fakeDesktop(monitors: Monitor[] = [PRIMARY, SECOND]) {
 }
 
 describe("createGlanceController", () => {
+  it("shows the panel for repeated claps without toggling it off", async () => {
+    const { state, desktop } = fakeDesktop();
+    const glance = createGlanceController(desktop, join(home(), "glance-window.json"), {
+      pollMs: 1,
+    });
+
+    await Promise.all([glance.prepare(), glance.ensureShown(), glance.ensureShown()]);
+    expect(state.launches).toBe(1);
+    expect(state.window?.visible).toBe(true);
+    expect(state.calls.filter((call) => call === "show")).toHaveLength(1);
+  });
+
   it("opens hidden at start, then toggles without ever taking the focus", async () => {
     const { state, desktop } = fakeDesktop();
     const dir = home();

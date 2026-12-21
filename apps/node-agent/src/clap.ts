@@ -1,8 +1,10 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { win32 } from "node:path";
 
 import type { AgentLogger } from "./agent.js";
+import { noctisWindowLaunch } from "./glance/index.js";
 import { inInteractiveSession } from "./screen/view.js";
 
 export const SAMPLE_RATE = 16_000;
@@ -82,8 +84,6 @@ Add-Type -AssemblyName System.Windows.Forms
 $request = $env:NOCTIS_CLAP_PLACE | ConvertFrom-Json
 $screens = [System.Windows.Forms.Screen]::AllScreens
 $primary = $screens | Where-Object Primary | Select-Object -First 1
-$other = $screens | Where-Object { -not $_.Primary } | Select-Object -First 1
-if ($null -eq $other) { $other = $primary }
 $deadline = (Get-Date).AddSeconds($request.wait)
 $pending = @($request.windows)
 while ($true) {
@@ -96,7 +96,7 @@ while ($true) {
     $pids = @($known + $profile | Select-Object -Unique)
     $window = if ($pids.Count -gt 0) { [NoctisClapWindows]::Find($pids) } else { [IntPtr]::Zero }
     if ($window -ne [IntPtr]::Zero) {
-      $area = if ($target.monitor -eq 1) { $primary.WorkingArea } else { $other.WorkingArea }
+      $area = $primary.WorkingArea
       [NoctisClapWindows]::Place($window, $area.X, $area.Y, $area.Width, $area.Height)
       "placed $($target.name)"
     } else {
@@ -198,8 +198,7 @@ export function parseAudioDevices(listing: string): string[] {
 
 export interface ClapWindow {
   name: string;
-  /** 1 is the primary monitor, 2 the first other one (or the primary when there is none). */
-  monitor: 1 | 2;
+  monitor: 1;
   profile: string;
   args: string[];
 }
@@ -209,30 +208,22 @@ export interface PlacementWindow extends ClapWindow {
   pids: number[];
 }
 
-/**
- * Presence on monitor 1 and the Vault on monitor 2. Each has a Chrome profile
- * of its own, which is how the placer tells the two windows apart.
- */
+/** Presence on the primary monitor when the Noctis window has yet to be installed. */
 export function windowLaunches(pageUrl: string, profiles: string): ClapWindow[] {
-  return (
-    [
-      ["Presence", 1],
-      ["Vault", 2],
-    ] as const
-  ).map(([page, monitor]) => {
-    const profile = win32.join(profiles, page.toLowerCase());
-    return {
-      name: page.toLowerCase(),
-      monitor,
+  const profile = win32.join(profiles, "presence");
+  return [
+    {
+      name: "presence",
+      monitor: 1,
       profile,
       args: [
         `--user-data-dir=${profile}`,
-        `--app=${new URL(`/?screen=${page}`, pageUrl).toString()}`,
+        `--app=${new URL("/?screen=Presence", pageUrl).toString()}`,
         "--no-first-run",
         "--no-default-browser-check",
       ],
-    };
-  });
+    },
+  ];
 }
 
 /** Prefer the processes Noctis started itself, then let the placer rediscover a profile when needed. */
@@ -318,12 +309,13 @@ function place(
 
 /**
  * Off unless NOCTIS_CLAP=1. Listens on the microphone through ffmpeg and, on a
- * double clap, opens Presence on monitor 1 and the Vault on monitor 2.
+ * double clap, opens Noctis and shows the glance panel if enabled.
  */
 export async function startClapToOpen(
   pageUrl: string,
   log: AgentLogger,
   env: NodeJS.ProcessEnv = process.env,
+  showGlance: () => void = () => undefined,
 ): Promise<() => void> {
   if (!(await inInteractiveSession())) {
     log("warn", "clap to open needs the desktop session, so it is not listening");
@@ -340,6 +332,7 @@ export async function startClapToOpen(
   const threshold = Number(env.NOCTIS_CLAP_THRESHOLD) || 0.3;
   const browser = env.NOCTIS_CLAP_BROWSER?.trim() || CHROME;
   const profiles = win32.join(env.LOCALAPPDATA ?? homedir(), "Noctis", "clap");
+  const { program, args } = noctisWindowLaunch(pageUrl, "app", env);
   let stopped = false;
   let child: ChildProcess | undefined;
   let retry: NodeJS.Timeout | undefined;
@@ -352,6 +345,18 @@ export async function startClapToOpen(
     if (opening) return;
     opening = true;
     try {
+      if (existsSync(program)) {
+        spawn(program, args, { detached: true, stdio: "ignore" })
+          .on("spawn", () => log("info", "double clap: requested the Noctis window"))
+          .on("error", (error) => {
+            log("warn", "clap to open could not start the Noctis window", {
+              error: error.message,
+            });
+          })
+          .unref();
+        showGlance();
+        return;
+      }
       const windows = windowLaunches(pageUrl, profiles);
       const exe = win32.basename(browser);
       const missing = await place(exe, windows, 0, knownWindows);

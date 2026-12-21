@@ -2271,7 +2271,14 @@ dependencies = [
 name = "noctis-window"
 version = "0.0.0"
 dependencies = [
+ "ico",
+ "serde",
+ "serde_json",
  "tao",
+ "url",
+ "webview2-com",
+ "windows-core 0.61.2",
+ "windows-sys 0.61.2",
  "wry",
 ]
 
