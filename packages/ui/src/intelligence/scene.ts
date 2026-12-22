@@ -1,57 +1,35 @@
 import * as THREE from "three";
 
-import type { CorePoint, IntelligenceProfile, IntelligenceState } from "./core.js";
+import type { IntelligenceProfile, IntelligenceState } from "./core.js";
+import { coreAppearance, coreBeat, shouldAnimateCore, VESPER_PROFILE } from "./core.js";
 import {
-  buildCoreGeometry,
-  buildJesterMarks,
-  CORE_POSE,
-  coreAppearance,
-  coreBeat,
-  JESTER_PROFILE,
-  shouldAnimateCore,
-  VESPER_PROFILE,
-} from "./core.js";
-import {
-  body,
-  crystals,
-  dust,
-  floor,
-  glass,
-  halo,
-  lights,
-  paint,
-  plate,
-  strands,
-  type Shared,
-} from "./materials.js";
+  BODY_FRAGMENT,
+  BODY_VERTEX,
+  DUST_FRAGMENT,
+  DUST_VERTEX,
+  HALO_FRAGMENT,
+  HALO_VERTEX,
+  RIPPLES,
+} from "./shaders.js";
 
 /**
- * The intelligence core in three dimensions: a burning crystal heart, a cage of
- * nerves that fire round it, and plates of thick glass circling both. Every
- * surface is lit by the heart, and whatever is behind it is dimmer, so it reads
- * as a solid thing with a far side.
+ * The intelligence core as a drop of dark liquid glass with a flock of light
+ * inside it. The liquid is the body: thick and slow when left alone, springy
+ * when something touches it. The particles are the mind: they drift, gather,
+ * wind into a vortex and, when the work goes on, break through the skin and
+ * circle it before falling back in.
+ *
+ * What makes it someone is the face: eyes that jump from one thing to the next
+ * and rest there, blink, lead the body when it turns, and settle on the owner
+ * when it is the owner's turn.
+ *
+ * Each frame draws the flock into a texture, then the drop, which bends that
+ * texture as glass would, then the particles that are outside it.
  */
-
-export const CORE = buildCoreGeometry();
-export const JESTER = buildJesterMarks(CORE);
-
-const middleOf = (points: readonly CorePoint[]): CorePoint => {
-  const mean = (axis: 0 | 1 | 2): number =>
-    points.reduce((total, point) => total + point[axis], 0) / points.length;
-  return [mean(0), mean(1), mean(2)];
-};
-
-/** Jester's cage is broken: a few plates have slipped outward and hang askew. */
-export const JESTER_SLIP = CORE.shards.map((_, index) =>
-  index === 2 || index === 7 || index === 11 ? 0.12 : 0,
-);
-const JESTER_TILT = CORE.shards.map((_, index) =>
-  JESTER_SLIP[index] === 0 ? 0 : index % 2 === 0 ? 0.3 : -0.34,
-);
 
 export interface CoreOptions {
   maxFps?: number | undefined;
-  /** For a core over glass or a bright desktop: a dark body behind it and denser plates. */
+  /** For a core over glass or a bright desktop: denser liquid, and shade round it. */
   solid?: boolean | undefined;
   /** Something outside to move to, such as music, 0 to 1. Read every frame. */
   level?: (() => number) | undefined;
@@ -59,57 +37,172 @@ export interface CoreOptions {
 
 export interface CoreScene {
   update: (state: IntelligenceState, profile: IntelligenceProfile) => void;
+  /** Lets it fall apart into particles and come together again. */
+  wake: () => void;
   dispose: () => void;
 }
 
-/** Where the camera stands; the plates at full stretch just fit. */
 const CAMERA = 8.6;
+const RADIUS = 1.58;
 /** At rest it moves slowly, so half the frames look the same. */
 const RESTING_FPS = 30;
+const WAKE_S = 3.4;
+/** Hidden for this long, coming back is an arrival and it wakes again. */
+const AWAY_MS = 30_000;
+/** The room's light, the pale blue of the rest of Noctis. */
+const BLUE = "#7cc4ff";
 
-/** Points every `1 / steps` of the way along each segment, ends included once. */
-function along(
-  segments: ReadonlyArray<readonly [CorePoint, CorePoint]>,
-  steps: number,
-): CorePoint[] {
-  return segments.flatMap(([from, to], segment) =>
-    Array.from({ length: steps + (segment === segments.length - 1 ? 1 : 0) }, (_, step) => {
-      const t = step / steps;
-      return [
-        from[0] + (to[0] - from[0]) * t,
-        from[1] + (to[1] - from[1]) * t,
-        from[2] + (to[2] - from[2]) * t,
-      ] as CorePoint;
-    }),
-  );
+/** How the drop carries itself in each state. The scene eases from one to the next. */
+interface Pose {
+  /** How fast the flock turns, in radians a second. */
+  turn: number;
+  /** How fast the liquid and the flock's currents run. */
+  flow: number;
+  /** How far the skin rolls. */
+  amp: number;
+  vortex: number;
+  gather: number;
+  ring: number;
+  pulse: number;
 }
 
-/** Points per grin segment: the grin jitters a whole segment at a time, so it reads jagged. */
-const GRIN_STEPS = 5;
-const GRIN = along(
-  JESTER.grin.slice(1).map((point, index) => [JESTER.grin[index]!, point] as const),
-  GRIN_STEPS,
-);
+const POSE: Record<IntelligenceState, Pose> = {
+  asleep: { turn: 0.03, flow: 0.18, amp: 0.02, vortex: 0, gather: 0, ring: 0, pulse: 0 },
+  idle: { turn: 0.14, flow: 0.55, amp: 0.05, vortex: 0, gather: 0, ring: 0, pulse: 0 },
+  listening: { turn: 0.2, flow: 0.8, amp: 0.035, vortex: 0, gather: 1, ring: 0, pulse: 0 },
+  thinking: { turn: 1.7, flow: 1.35, amp: 0.045, vortex: 1, gather: 0, ring: 0, pulse: 0 },
+  speaking: { turn: 0.35, flow: 1.1, amp: 0.05, vortex: 0, gather: 0, ring: 0, pulse: 1 },
+  waiting_for_approval: {
+    turn: 0.42,
+    flow: 0.3,
+    amp: 0.012,
+    vortex: 0,
+    gather: 0,
+    ring: 1,
+    pulse: 0,
+  },
+};
 
-/** Follows a target with a little overshoot, so a change of state has weight. */
-class Spring {
+/** What the eyes do in each state. */
+interface Look {
+  open: number;
+  smile: number;
+  /** Positive lifts the outer corners, negative the inner ones, as in a question. */
+  slant: number;
+  /** The head tipped to one side. */
+  tip: number;
+  /** How much of the time it looks at the owner, 0 to 1. */
+  meets: number;
+  /** How far it looks away, round and up, and the middle height of those looks. */
+  roam: readonly [number, number, number];
+  /** The shortest and longest it rests on one thing, in seconds. */
+  rest: readonly [number, number];
+}
+
+const LOOK: Record<IntelligenceState, Look> = {
+  asleep: { open: 0, smile: 0, slant: 0, tip: 0.06, meets: 1, roam: [0, 0, 0], rest: [9, 9] },
+  idle: {
+    open: 0.72,
+    smile: 0.06,
+    slant: 0.06,
+    tip: 0,
+    meets: 0.45,
+    roam: [0.4, 0.14, 0.02],
+    rest: [1.1, 3.6],
+  },
+  listening: {
+    open: 0.92,
+    smile: 0,
+    slant: 0,
+    tip: 0.13,
+    meets: 0.92,
+    roam: [0.12, 0.08, 0],
+    rest: [1.6, 3.4],
+  },
+  thinking: {
+    open: 0.46,
+    smile: 0.1,
+    slant: 0.16,
+    tip: -0.05,
+    meets: 0.1,
+    roam: [0.36, 0.08, 0.17],
+    rest: [0.45, 1.5],
+  },
+  speaking: {
+    open: 0.82,
+    smile: 0.24,
+    slant: 0.04,
+    tip: 0.04,
+    meets: 0.78,
+    roam: [0.3, 0.12, 0.06],
+    rest: [0.9, 2.4],
+  },
+  waiting_for_approval: {
+    open: 0.86,
+    smile: 0,
+    slant: -0.1,
+    tip: 0.09,
+    meets: 1,
+    roam: [0, 0, 0],
+    rest: [2, 4],
+  },
+};
+const BLINK_S = 0.21;
+
+/** Follows a target and overshoots a little, which is what makes it feel like liquid. */
+export class Spring {
   private speed = 0;
   constructor(
     public value: number,
     private readonly stiffness: number,
     private readonly damping: number,
   ) {}
-  /** No time passing means there is nothing to animate, so it goes straight there. */
-  to(target: number, delta: number, moving: boolean): number {
-    if (!moving) {
-      this.value = target;
-      this.speed = 0;
-    } else {
-      this.speed += ((target - this.value) * this.stiffness - this.speed * this.damping) * delta;
-      this.value += this.speed * delta;
+  kick(speed: number): void {
+    this.speed += speed;
+  }
+  to(target: number, delta: number): number {
+    // In small steps: one long frame would throw a stiff spring further out each time.
+    const steps = Math.ceil(delta * 120);
+    const step = delta / steps;
+    for (let index = 0; index < steps; index += 1) {
+      this.speed += ((target - this.value) * this.stiffness - this.speed * this.damping) * step;
+      this.value += this.speed * step;
     }
     return this.value;
   }
+}
+
+/** A colour as the screen has it, because the shaders do no conversion of their own. */
+const screen = (value: string): THREE.Color => new THREE.Color(value).convertLinearToSRGB();
+
+/** Repeatable, so the flock is the same flock every time. */
+function randomly(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Points through a ball, thicker towards the middle, each with four numbers of its own. */
+function flock(count: number): THREE.BufferGeometry {
+  const random = randomly(7);
+  const at = new Float32Array(count * 3);
+  const seeds = new Float32Array(count * 4);
+  for (let index = 0; index < count; index += 1) {
+    const y = random() * 2 - 1;
+    const angle = random() * Math.PI * 2;
+    const far = random() ** 0.5 * 0.92;
+    const ring = Math.sqrt(1 - y * y);
+    at.set([Math.cos(angle) * ring * far, y * far, Math.sin(angle) * ring * far], index * 3);
+    seeds.set([random(), random(), random(), random()], index * 4);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(at, 3));
+  geometry.setAttribute("seed", new THREE.BufferAttribute(seeds, 4));
+  return geometry;
 }
 
 export function createScene(
@@ -127,156 +220,130 @@ export function createScene(
   } catch {
     return undefined;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // A core left on screen beside a game draws fewer pixels and fewer particles.
+  const light_ = maxFps !== undefined;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, light_ ? 1.5 : 2));
+  renderer.setClearColor(0x000000, 0);
+  renderer.autoClear = false;
   renderer.domElement.setAttribute("aria-hidden", "true");
   renderer.domElement.style.cssText =
     "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
   host.appendChild(renderer.domElement);
 
-  const heartColor = new THREE.Color(VESPER_PROFILE.violet);
-  const shared: Shared = {
-    time: { value: 0 },
-    energy: { value: 0 },
-    beat: { value: 0 },
-    light: { value: 1 },
-    heart: { value: heartColor },
-    scale: { value: 1 },
-    away: { value: CAMERA },
-    solid: { value: solid ? 1 : 0 },
-    drift: { value: 0 },
-  };
-
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 40);
-  /** Turns to look about; everything but the floor and the halo is in it. */
-  const world = new THREE.Group();
-  scene.add(world);
-
-  const air = body(shared);
-  air.renderOrder = -2;
-  scene.add(air);
-  const pool = floor(shared);
-  pool.visible = !solid;
-  scene.add(pool);
-
-  const cage = new THREE.Group();
-  const nerves = strands(
-    shared,
-    CORE.edges.map(([a, b]) => [CORE.points[a]!, CORE.points[b]!] as const),
-    VESPER_PROFILE.violet,
-    1,
-  );
-  const nodes = lights(shared, CORE.points, 9, "#b9a0ff", 1);
-  const junctions = lights(
-    shared,
-    CORE.points.filter((_, index) => index % 6 === 0),
-    34,
-    VESPER_PROFILE.violet,
-    1,
-  );
-  cage.add(nerves, nodes, junctions);
-  world.add(cage);
-
-  // A finer cage close round the heart, turning the other way.
-  const lattice = new THREE.IcosahedronGeometry(0.92, 2);
-  const wires = new THREE.WireframeGeometry(lattice);
-  const wireEnds = wires.getAttribute("position");
-  const wire = (index: number): CorePoint => [
-    wireEnds.getX(index),
-    wireEnds.getY(index),
-    wireEnds.getZ(index),
-  ];
-  const inner = strands(
-    shared,
-    Array.from({ length: wireEnds.count / 2 }, (_, index) => [
-      wire(index * 2),
-      wire(index * 2 + 1),
-    ]),
-    VESPER_PROFILE.violet,
-    1.6,
-  );
-  lattice.dispose();
-  wires.dispose();
-  world.add(inner);
-
-  const heart = crystals(shared);
-  heart.renderOrder = -1;
-  world.add(heart);
-  const glow = halo(shared);
-  glow.renderOrder = 1;
-  scene.add(glow);
-  world.add(dust(shared));
-
-  const glassMaterial = glass(shared, VESPER_PROFILE.glass);
-  const plates = CORE.shards.map((shard, index) => {
-    const middle = middleOf(shard);
-    const pivot = new THREE.Group();
-    const mesh = new THREE.Mesh(
-      plate(shard, middle, shard.length === 3 ? 0.035 : 0.055),
-      glassMaterial,
-    );
-    pivot.add(mesh);
-    world.add(pivot);
-    return {
-      pivot,
-      mesh,
-      home: new THREE.Vector3(...middle),
-      out: new THREE.Vector3(...middle).normalize(),
-      // Neighbouring heights pass one another, so the shell never turns as one piece.
-      pace: (index % 2 === 0 ? 1 : -0.7) * (0.75 + ((index * 0.37) % 1) * 0.6),
-      open: new Spring(0, 34 + (index % 5) * 9, 5.5),
-    };
+  // Mipmaps of the flock are its glow: a blur that costs nothing extra.
+  const inside = new THREE.WebGLRenderTarget(2, 2, {
+    type: THREE.HalfFloatType,
+    generateMipmaps: true,
+    minFilter: THREE.LinearMipmapLinearFilter,
+    magFilter: THREE.LinearFilter,
+    depthBuffer: false,
   });
 
-  const jesterColors = JESTER_PROFILE.jester!;
-  const faultEdges = JESTER.faults.flatMap((chain) =>
-    chain
-      .slice(1)
-      .map((point, index) => [CORE.points[chain[index]!]!, CORE.points[point]!] as const),
-  );
-  const faultLines = strands(shared, faultEdges, jesterColors.lime, 1);
-  const faultLights = lights(shared, along(faultEdges, 6), 13, jesterColors.lime, 1);
-  const redSparks = lights(
-    shared,
-    Array.from({ length: 6 }, () => [0, 0, 0] as CorePoint),
-    26,
-    jesterColors.red,
-    1,
-  );
-  const redSparkPositions = redSparks.geometry.getAttribute("position") as THREE.BufferAttribute;
-  const faults = new THREE.Group();
-  faults.add(faultLines, faultLights, redSparks);
-  cage.add(faults);
-  const limeMarks = [faultLines, faultLights];
-  const jesterOnly: THREE.Object3D[] = [faults];
-  // A drip hangs from a plate or from a fault, and has to move with it.
-  for (const drip of JESTER.drips) {
-    const owner = CORE.shards.findIndex((shard) => shard.includes(drip[0]));
-    const line = strands(shared, [drip], jesterColors.lime, owner < 0 ? 1 : 0);
-    const bead = lights(shared, along([drip], 4), 11, jesterColors.lime, owner < 0 ? 1 : 0);
-    const hang = new THREE.Group();
-    hang.add(line, bead);
-    limeMarks.push(line, bead);
-    if (owner < 0) faults.add(hang);
-    else {
-      hang.position.copy(plates[owner]!.home).negate();
-      plates[owner]!.mesh.add(hang);
-      jesterOnly.push(hang);
-    }
-  }
+  const heart = new THREE.Color(VESPER_PROFILE.violet);
+  const heartTarget = heart.clone();
+  const value = <T>(initial: T): { value: T } => ({ value: initial });
+  const u = {
+    uTime: value(0),
+    uBeat: value(0),
+    uLight: value(0.7),
+    uForm: value(1),
+    uHeart: value(screen(VESPER_PROFILE.violet)),
+    uPull: value(new THREE.Vector3()),
+    uFlow: value(0),
+    uAmp: value(0.05),
+    uTwist: value(0),
+    uTwistTurn: value(0),
+    uSquash: value(0),
+    uAxis: value(new THREE.Vector3(0, 1, 0)),
+    uTremor: value(0),
+    uRipple: value(Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 1, 0, 0))),
+    uAge: value(Array.from({ length: RIPPLES }, () => 99)),
+    uInside: value(inside.texture),
+    uSolid: value(solid ? 1 : 0),
+    uFace: value(0),
+    uViolet: value(screen(VESPER_PROFILE.violet)),
+    uBlue: value(screen(BLUE)),
+    uLime: value(screen("#b6ff3b")),
+    uRed: value(screen("#ff3b5c")),
+    uEyes: value(0),
+    uVoice: value(0),
+    uGaze: value(new THREE.Vector3()),
+    uLids: value(new THREE.Vector2(0, 0)),
+    uSmile: value(0),
+    uSlant: value(0),
+    uIris: value(new THREE.Vector2()),
+    uTurn: value(0),
+    uVortex: value(0),
+    uGather: value(0),
+    uEscape: value(0),
+    uRing: value(0),
+    uPulse: value(0),
+    uScale: value(1),
+    uRadius: value(RADIUS),
+    uFault: value(0),
+  };
 
-  const redEye = lights(shared, [JESTER.redEye], 190, jesterColors.red);
-  const redEyeCore = lights(shared, [JESTER.redEye], 52, jesterColors.red);
-  const grin = lights(shared, GRIN, 24, jesterColors.lime);
-  const grinPositions = grin.geometry.getAttribute("position") as THREE.BufferAttribute;
-  const faceMarks = new THREE.Group();
-  for (const mark of [redEye, redEyeCore, grin]) mark.renderOrder = 2;
-  faceMarks.add(redEye, redEyeCore, grin);
-  world.add(faceMarks);
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 40);
+  const world = new THREE.Group();
+  const flockGeometry = flock(light_ ? 7000 : 13000);
+  const dust = (inner: boolean): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> => {
+    const points = new THREE.Points(
+      flockGeometry,
+      new THREE.ShaderMaterial({
+        uniforms: { ...u, uInner: value(inner ? 1 : 0) },
+        vertexShader: DUST_VERTEX,
+        fragmentShader: DUST_FRAGMENT,
+        transparent: true,
+        premultipliedAlpha: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: !inner,
+      }),
+    );
+    points.frustumCulled = false;
+    return points;
+  };
+  const innerScene = new THREE.Scene();
+  const innerWorld = new THREE.Group();
+  innerWorld.add(dust(true));
+  innerScene.add(innerWorld);
+
+  const scene = new THREE.Scene();
+  const halo = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.3, 3.3),
+    new THREE.ShaderMaterial({
+      uniforms: u,
+      vertexShader: HALO_VERTEX,
+      fragmentShader: HALO_FRAGMENT,
+      transparent: true,
+      premultipliedAlpha: true,
+      depthWrite: false,
+      depthTest: false,
+    }),
+  );
+  halo.renderOrder = -1;
+  scene.add(halo);
+  const body = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 128, 88),
+    new THREE.ShaderMaterial({
+      uniforms: u,
+      vertexShader: BODY_VERTEX,
+      fragmentShader: BODY_FRAGMENT,
+      transparent: true,
+      premultipliedAlpha: true,
+    }),
+  );
+  body.frustumCulled = false;
+  world.add(body);
+  const outer = dust(false);
+  outer.renderOrder = 1;
+  world.add(outer);
+  scene.add(world);
 
   let state: IntelligenceState = "idle";
   let profile = VESPER_PROFILE;
   let visible = false;
+  let seen = false;
   let disposed = false;
   let lost = false;
   let frame = 0;
@@ -285,175 +352,220 @@ export function createScene(
   let maxDraw = 0;
   let lastTime = 0;
   let elapsed = 0;
-  let turned = 0;
-  let spin = 0;
-  let flow = 0;
-  let light = 0;
-  let beat = 0;
-  let face = 0;
-  let fault = 0;
-  const yaw = new Spring(0, 16, 5.5);
-  const pitch = new Spring(0, 16, 5.5);
-  const lean = new Spring(0, 22, 6);
-  const energy = new Spring(0.35, 14, 6);
-  /** Where the pointer is from the core, each way from -1 to 1, and when it last moved. */
-  const pointer = { x: 0, y: 0, at: -Infinity };
-  const targetHeartColor = new THREE.Color(VESPER_PROFILE.violet);
+  let inState = 0;
+  let forming = WAKE_S;
+  let hiddenAt = 0;
+  let nextStir = 3;
+  let nextRing = 0;
+  let nextRipple = 0;
+  let lastOutside = 0;
+  let turnSpeed = 0.14;
+  let flowSpeed = 0.55;
+  const pose = { ...POSE.idle };
+  // Thick: these take their time.
+  const pullX = new Spring(0, 26, 4.2);
+  const pullY = new Spring(0, 26, 4.2);
+  const pullZ = new Spring(0, 26, 4.2);
+  // Springy: this one rings a few times when it is struck.
+  const squash = new Spring(0, 95, 3.4);
+  const size = new Spring(1, 60, 5);
+  const yaw = new Spring(0, 14, 5);
+  const pitch = new Spring(0, 14, 5);
+  // Eyes jump and stop; the head comes after them.
+  const eyeX = new Spring(0, 420, 36);
+  const eyeY = new Spring(0, 420, 36);
+  const tip = new Spring(0, 30, 7);
+  const lids = new Spring(0, 130, 17);
+  const smile = new Spring(0, 90, 15);
+  const slant = new Spring(0, 90, 15);
+  const aim = { x: 0, y: 0 };
+  let nextLook = 0;
+  let nextBlink = 2;
+  let blinked = -1;
+  let pleased = 0;
+  const pointer = { x: 0, y: 0, near: 0, at: -Infinity };
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   const canDraw = (): boolean => !disposed && !lost && visible && !document.hidden;
   const animate = (): boolean =>
     canDraw() && shouldAnimateCore(motion.matches, visible, document.hidden);
 
-  /** Looks at the pointer while it moves, and otherwise about the room, a few seconds a glance. */
-  const gaze = (now: number): readonly [number, number] => {
-    if (state !== "asleep" && now - pointer.at < 2500) return [pointer.x * 0.5, pointer.y * 0.32];
-    const glance = Math.floor(elapsed / 3.7);
-    const pick = (salt: number): number => {
-      const value = Math.sin(glance * 12.9898 + salt) * 43758.5453;
-      return (value - Math.floor(value)) * 2 - 1;
-    };
-    const room = state === "asleep" ? 0.15 : state === "waiting_for_approval" ? 0.3 : 1;
-    return [pick(1) * 0.42 * room, pick(2) * 0.2 * room];
+  const ripple = (x: number, y: number, z: number, strength: number): void => {
+    const slot = nextRipple;
+    nextRipple = (nextRipple + 1) % RIPPLES;
+    const long = Math.hypot(x, y, z) || 1;
+    u.uRipple.value[slot]!.set(x / long, y / long, z / long, strength);
+    u.uAge.value[slot] = 0;
+  };
+  /** Strikes it: it squashes along that line, rings, and a wave runs away from the spot. */
+  const strike = (x: number, y: number, z: number, strength: number): void => {
+    ripple(x, y, z, strength * 0.045);
+    u.uAxis.value.set(x, y, z).normalize();
+    squash.kick(-strength * 0.75);
   };
 
-  const drawJester = (
-    jester: NonNullable<IntelligenceProfile["jester"]>,
-    moving: boolean,
-  ): void => {
-    for (const mark of limeMarks) {
-      paint(mark, jester.lime);
-      mark.material.uniforms.intensity!.value = fault * 1.3;
-    }
-    for (const mark of [redEye, redEyeCore, redSparks]) {
-      paint(mark, jester.red);
-      mark.material.uniforms.intensity!.value = mark === redSparks ? fault * 1.4 : face * 1.4;
-    }
-    redSparks.visible = moving;
-    const nervous = moving && state === "thinking";
-    paint(grin, jester.lime);
-    grin.material.uniforms.intensity!.value =
-      face *
-      (state === "speaking"
-        ? 1.2 + beat * 0.8
-        : nervous
-          ? 1.1 + Math.sin(elapsed * 31) * 0.2
-          : 1.3);
-    GRIN.forEach((point, index) => {
-      const segment = Math.round(index / GRIN_STEPS);
-      const jitter =
-        nervous && segment % 2 === 1 ? Math.sin(elapsed * 27 + segment * 2.3) * 0.035 : 0;
-      grinPositions.setXYZ(index, point[0], point[1] + jitter, point[2]);
-    });
-    grinPositions.needsUpdate = true;
-    for (let index = 0; index < redSparkPositions.count; index += 1) {
-      const [from, to] = faultEdges[(index * 3) % faultEdges.length]!;
-      const travel = (elapsed * 1.6 + index * 0.217) % 1;
-      redSparkPositions.setXYZ(
-        index,
-        THREE.MathUtils.lerp(from[0], to[0], travel),
-        THREE.MathUtils.lerp(from[1], to[1], travel),
-        THREE.MathUtils.lerp(from[2], to[2], travel),
-      );
-    }
-    redSparkPositions.needsUpdate = true;
+  const wake = (): void => {
+    if (motion.matches) return;
+    forming = 0;
   };
 
   const render = (now: number): void => {
     const started = performance.now();
-    const appearance = coreAppearance(state, profile);
-    const pose = CORE_POSE[state];
-    const jester = profile.jester;
     const moving = animate();
     const delta = moving ? Math.min(0.05, Math.max(0, (now - lastTime) / 1000)) : 0;
     lastTime = now;
-    const ease = (from: number, to: number, rate: number): number =>
-      moving ? THREE.MathUtils.lerp(from, to, 1 - Math.exp(-delta * rate)) : to;
-
+    const share = (rate: number): number => (moving ? 1 - Math.exp(-delta * rate) : 1);
+    const appearance = coreAppearance(state, profile);
+    const target = POSE[state];
     elapsed += delta;
+    inState += delta;
+
+    // Coming together. The last moment lands with a wobble.
+    const before = forming;
+    forming = moving ? Math.min(WAKE_S, forming + delta) : WAKE_S;
+    const form = forming / WAKE_S;
+    u.uForm.value = form;
+    if (before < WAKE_S * 0.74 && forming >= WAKE_S * 0.74) {
+      squash.kick(1.3);
+      ripple(0.2, 1, 0.5, 0.03);
+    }
+
+    turnSpeed += (target.turn - turnSpeed) * share(1.5);
+    flowSpeed += (target.flow - flowSpeed) * share(1.8);
+    pose.amp += (target.amp - pose.amp) * share(1.8);
+    pose.vortex += (target.vortex - pose.vortex) * share(1.6);
+    pose.gather += (target.gather - pose.gather) * share(2.6);
+    pose.ring += (target.ring - pose.ring) * share(1.7);
+    pose.pulse += (target.pulse - pose.pulse) * share(4);
+
     const outside = moving ? Math.min(1, Math.max(0, level?.() ?? 0)) : 0;
-    energy.to(pose.energy, delta, moving);
-    light = ease(light, appearance.light, 5);
-    spin = ease(spin, pose.spin, 2);
-    flow = ease(flow, pose.flow, 3);
-    beat = ease(beat, moving ? Math.min(1.3, coreBeat(state, elapsed) + outside) : 0, 22);
-    face = ease(face, appearance.face, 5);
-    fault = ease(fault, appearance.fault, 5);
-    turned += delta * spin;
-    targetHeartColor.set(appearance.coreColor);
-    heartColor.lerp(targetHeartColor, moving ? 1 - Math.exp(-delta * 8) : 1);
+    if (outside - lastOutside > 0.16) {
+      const angle = elapsed * 2.4;
+      strike(Math.cos(angle), 0.5, Math.sin(angle) * 0.6 + 0.6, 0.45 + outside * 0.7);
+    }
+    lastOutside = outside;
+    const beat = moving ? Math.min(1.3, coreBeat(state, elapsed) + outside * 0.9) : 0.3;
+    u.uBeat.value += (beat - u.uBeat.value) * share(18);
 
-    shared.time.value = elapsed;
-    shared.energy.value = Math.min(1.2, Math.max(0, energy.value + outside * 0.4));
-    shared.beat.value = beat;
-    shared.light.value = light * (solid ? 1.18 : 1);
-    shared.drift.value = (shared.drift.value + delta * (0.012 + flow * 0.22) + 1) % 1;
+    u.uTime.value = elapsed;
+    u.uTurn.value += delta * turnSpeed;
+    u.uFlow.value += delta * (flowSpeed + outside * 1.2);
+    u.uTwistTurn.value += delta * (1.2 + turnSpeed * 1.6);
+    u.uAmp.value = pose.amp * (1 + outside * 0.7);
+    u.uTwist.value = pose.vortex;
+    u.uVortex.value = pose.vortex * 0.92;
+    u.uGather.value = pose.gather;
+    u.uRing.value = pose.ring;
+    u.uPulse.value = pose.pulse * u.uBeat.value + outside * 0.5;
+    u.uLight.value += (appearance.light - u.uLight.value) * share(4);
+    u.uFace.value += (appearance.face - u.uFace.value) * share(4);
+    u.uFault.value += (appearance.fault - u.uFault.value) * share(4);
+    u.uTremor.value = profile.jester === undefined ? 0 : 0.35 + pose.vortex;
+    // A thought is a vortex; work that goes on starts to spill out.
+    const spilling = state === "thinking" && inState > 3.5 ? 1 : 0;
+    u.uEscape.value += (spilling - u.uEscape.value) * share(spilling === 1 ? 0.55 : 1.1);
+    heartTarget.set(appearance.coreColor);
+    heart.lerp(heartTarget, share(4));
+    u.uHeart.value.copy(heart).convertLinearToSRGB();
+    for (let index = 0; index < RIPPLES; index += 1) u.uAge.value[index]! += delta;
 
-    const [lookX, lookY] = moving ? gaze(now) : [0.3, 0.12];
-    world.rotation.set(
-      pitch.to(lookY, delta, moving) + Math.sin(elapsed * 0.4) * 0.05,
-      yaw.to(lookX, delta, moving),
-      Math.sin(elapsed * 0.31) * 0.05,
-    );
-    // Leans in to listen.
-    world.position.set(
-      0,
-      Math.sin(elapsed * 0.6) * 0.05,
-      lean.to(state === "listening" ? 0.35 : state === "asleep" ? -0.3 : 0, delta, moving),
-    );
-    world.scale.setScalar(appearance.expansion + beat * 0.02);
-    air.position.copy(world.position);
-    air.scale.copy(world.scale);
-    cage.rotation.y = elapsed * 0.08 + turned * 0.35;
-    inner.rotation.set(elapsed * 0.11, -elapsed * 0.17 - turned * 0.8, 0);
+    if (moving && form === 1) {
+      // Left alone it still stirs: something turns over inside and the skin shows it.
+      if (elapsed > nextStir && state !== "asleep") {
+        nextStir = elapsed + (state === "idle" ? 4 : 6) + Math.random() * 4;
+        const angle = Math.random() * Math.PI * 2;
+        strike(Math.cos(angle), Math.sin(angle), 0.4 + Math.random() * 0.5, 0.4);
+      }
+      if (state === "speaking" && beat > 0.62 && elapsed > nextRing) {
+        nextRing = elapsed + 0.34;
+        ripple(Math.sin(elapsed * 1.7) * 0.5, -0.35, 1, 0.024 + beat * 0.014);
+      }
+    }
 
-    const sway = 0.1 + pose.energy * 0.07;
-    plates.forEach(({ pivot, mesh, home, out, pace, open }, index) => {
-      const slip = jester === undefined ? 0 : JESTER_SLIP[index]!;
-      const tremor =
-        jester === undefined
-          ? 0
-          : Math.sin(elapsed * (3.7 + index * 0.13) + index * 2.1) * 0.012 * (1 + pose.energy);
-      const off =
-        open.to(pose.open + slip, delta, moving) +
-        Math.sin(elapsed * 0.9 + index * 1.7) * 0.035 +
-        beat * (0.03 + (index % 4) * 0.022) +
-        tremor;
-      pivot.rotation.y = turned * pace + Math.sin(elapsed * 0.23 + index) * 0.08;
-      mesh.position.copy(home).addScaledVector(out, off);
-      mesh.rotation.set(
-        Math.sin(elapsed * 0.7 + index * 2.3) * sway,
-        Math.sin(elapsed * 0.53 + index * 1.1) * sway,
-        Math.sin(elapsed * 0.41 + index * 3.1) * sway +
-          (jester === undefined ? 0 : JESTER_TILT[index]!),
+    // Eyes. They choose something, jump to it and rest there; a big jump often takes a blink with it.
+    const look = LOOK[state];
+    const minding = now - pointer.at < 1800 && pointer.near > 0 && state !== "asleep";
+    if (elapsed > nextLook) {
+      nextLook = elapsed + look.rest[0] + Math.random() * (look.rest[1] - look.rest[0]);
+      const from = aim.x;
+      const meets = Math.random() < look.meets;
+      const small = (): number => (Math.random() - 0.5) * 0.05;
+      aim.x = meets ? small() : (Math.random() * 2 - 1) * look.roam[0];
+      aim.y = meets ? small() : look.roam[2] + (Math.random() * 2 - 1) * look.roam[1];
+      if (Math.abs(aim.x - from) > 0.4 && Math.random() < 0.6) nextBlink = elapsed;
+    }
+    if (moving && elapsed >= nextBlink && form === 1) {
+      blinked = elapsed;
+      // Now and then it blinks twice.
+      nextBlink = elapsed + (Math.random() < 0.16 ? 0.3 : 2.2 + Math.random() * 3.6);
+    }
+    const shut = (elapsed - blinked) / BLINK_S;
+    const lid = blinked >= 0 && shut < 1 ? Math.min(1, Math.abs(shut - 0.38) / 0.38) : 1;
+    // Closed until it has come together, then they open.
+    const awake = form > 0.93 || !moving ? 1 : 0;
+    const glad = elapsed < pleased ? 1 : 0;
+    const lookX = minding ? pointer.x * 0.52 : aim.x;
+    const lookY = minding ? -pointer.y * 0.26 : aim.y;
+    if (moving) {
+      const x = eyeX.to(lookX, delta);
+      const y = eyeY.to(lookY, delta);
+      u.uGaze.value.set(x * 0.72, y * 0.8, tip.to(look.tip, delta));
+      const open = Math.max(0, lids.to(awake * (look.open - outside * 0.25), delta)) * lid;
+      // The far eye narrows a little when it looks to the side.
+      u.uLids.value.set(open * (1 - Math.max(0, -x) * 0.22), open * (1 - Math.max(0, x) * 0.22));
+      u.uSmile.value = Math.max(0, smile.to(glad === 1 ? 0.8 : look.smile + outside * 0.3, delta));
+      u.uSlant.value = slant.to(glad === 1 ? 0 : look.slant, delta);
+      u.uIris.value.set(x * 1.6, y * 1.6);
+    } else {
+      u.uGaze.value.set(0, 0, look.tip);
+      u.uLids.value.setScalar(look.open);
+      u.uSmile.value = look.smile;
+      u.uSlant.value = look.slant;
+    }
+    const eyes =
+      profile.jester === undefined
+        ? THREE.MathUtils.smoothstep(form, 0.84, 0.97) * (state === "asleep" ? 0.35 : 1)
+        : 0;
+    u.uEyes.value += (eyes - u.uEyes.value) * share(6);
+    u.uVoice.value += ((state === "speaking" ? 1 : 0) - u.uVoice.value) * share(7);
+
+    // Drawn towards the owner while it listens, and a little towards a pointer that comes near.
+    const near = now - pointer.at < 1800 && state !== "asleep" ? pointer.near : 0;
+    const listening = target.gather;
+    const lean = listening * (0.2 + 0.03 * Math.sin(elapsed * 2.1));
+    if (moving) {
+      u.uPull.value.set(
+        pullX.to(pointer.x * near * 0.2 + listening * Math.sin(elapsed * 0.7) * 0.05, delta),
+        pullY.to(-pointer.y * near * 0.2 - lean * 0.55, delta),
+        pullZ.to(lean + near * 0.05, delta),
       );
-    });
+      u.uSquash.value = squash.to(0, delta);
+    }
+    const grown = THREE.MathUtils.smoothstep(form, 0.5, 0.86);
+    const scale = moving ? size.to(appearance.expansion + u.uBeat.value * 0.018, delta) : 1;
+    body.scale.setScalar(Math.max(0.0001, RADIUS * grown));
+    body.visible = grown > 0.01;
 
-    // Jester's heart slides aside to be its violet eye.
-    heart.position.set(...JESTER.violetEye).multiplyScalar(face);
-    heart.rotation.set(Math.sin(elapsed * 0.5) * 0.4, elapsed * 0.3 + turned * 0.6, elapsed * 0.17);
-    heart.scale.setScalar(
-      (state === "asleep" ? 0.95 : 1.15) * (1 + beat * 0.1) * (1 - face * 0.45),
+    world.rotation.set(
+      moving ? pitch.to(-lookY * 0.55, delta) : 0,
+      moving ? yaw.to(lookX * 0.6, delta) : 0,
+      0,
     );
-    glow.position.copy(heart.position).applyEuler(world.rotation).add(world.position);
-    glow.scale.setScalar(1 - face * 0.4);
+    world.position.y = Math.sin(elapsed * 0.6) * 0.045;
+    world.scale.setScalar(scale);
+    innerWorld.rotation.copy(world.rotation);
+    innerWorld.position.copy(world.position);
+    innerWorld.scale.copy(world.scale);
+    halo.position.copy(world.position);
+    halo.scale.setScalar(RADIUS * scale);
 
-    // In a corner of the page there is no room for every nerve, so the heart and the glass carry it.
-    const room = Math.min(1, 0.25 + host.clientWidth / 320);
-    paint(nerves, appearance.color);
-    nerves.material.uniforms.intensity!.value = 0.85 * light * room;
-    paint(inner, heartColor);
-    inner.material.uniforms.intensity!.value = 0.6 * light * room;
-    nodes.material.uniforms.intensity!.value = 0.75 * light * room;
-    paint(junctions, appearance.color);
-    junctions.material.uniforms.intensity!.value = light * (0.55 + beat * 0.35);
-    paint({ material: glassMaterial }, profile.glass, "tint");
-
-    for (const mark of jesterOnly) mark.visible = jester !== undefined;
-    faceMarks.visible = face > 0.001;
-    if (jester !== undefined) drawJester(jester, moving);
-
+    renderer.setRenderTarget(inside);
+    renderer.clear();
+    renderer.render(innerScene, camera);
+    renderer.setRenderTarget(null);
+    renderer.clear();
     renderer.render(scene, camera);
+
     const duration = performance.now() - started;
     frames += 1;
     totalDraw += duration;
@@ -462,12 +574,15 @@ export function createScene(
     host.dataset.coreDrawMs = duration.toFixed(3);
     host.dataset.coreTotalDrawMs = totalDraw.toFixed(3);
     host.dataset.coreMaxDrawMs = maxDraw.toFixed(3);
-    host.dataset.coreHeartColor = `#${heartColor.getHexString()}`;
+    host.dataset.coreHeartColor = `#${heart.getHexString()}`;
   };
   const tick = (now: number): void => {
     frame = 0;
     if (!animate()) return;
-    const cap = state === "idle" || state === "asleep" ? RESTING_FPS : Infinity;
+    const resting = (state === "idle" || state === "asleep") && forming >= WAKE_S;
+    const busy =
+      Math.abs(squash.value) > 0.012 || elapsed - blinked < BLINK_S || now - pointer.at < 1800;
+    const cap = resting && !busy ? RESTING_FPS : Infinity;
     // A little early counts as due, or a 60 Hz screen would settle on every third frame.
     if (now - lastTime >= 1000 / Math.min(cap, maxFps ?? Infinity) - 4) render(now);
     frame = requestAnimationFrame(tick);
@@ -479,26 +594,42 @@ export function createScene(
     host.dataset.coreRunning = String(active);
     host.dataset.coreVisible = String(canDraw());
     lastTime = performance.now();
+    if (active && !seen) {
+      seen = true;
+      if (state !== "asleep") wake();
+    }
     if (canDraw()) render(lastTime);
     if (active) frame = requestAnimationFrame(tick);
+  };
+  const shownOrHidden = (): void => {
+    if (document.hidden) hiddenAt = performance.now();
+    else if (hiddenAt > 0 && performance.now() - hiddenAt > AWAY_MS && state !== "asleep") wake();
+    reconcile();
   };
   const resize = (): void => {
     const { width, height } = host.getBoundingClientRect();
     if (width <= 0 || height <= 0 || disposed || lost) return;
     renderer.setSize(width, height, false);
+    const ratio = renderer.getPixelRatio();
+    inside.setSize(Math.max(2, Math.round(width * ratio)), Math.max(2, Math.round(height * ratio)));
     camera.aspect = width / height;
     camera.position.z = Math.max(CAMERA, CAMERA / camera.aspect);
     camera.updateProjectionMatrix();
-    shared.away.value = camera.position.z;
-    // Points are sized for a sphere 480 pixels across, and shrink with it.
-    shared.scale.value = (Math.min(width, height) / 480) * renderer.getPixelRatio();
+    // Particles are sized for a core 480 pixels across. Small ones keep some size, so fewer are drawn.
+    const across = Math.min(width, height);
+    u.uScale.value = Math.max(0.55, across / 480) * ratio;
+    flockGeometry.setDrawRange(0, Math.round(Math.min(1, (across / 420) ** 1.4 + 0.08) * 13000));
     reconcile();
   };
   const look = (event: PointerEvent): void => {
     const box = host.getBoundingClientRect();
-    const within = (value: number): number => Math.max(-1, Math.min(1, value));
-    pointer.x = within((event.clientX - box.x - box.width / 2) / 600);
-    pointer.y = within((event.clientY - box.y - box.height / 2) / 400);
+    const x = event.clientX - box.x - box.width / 2;
+    const y = event.clientY - box.y - box.height / 2;
+    const far = Math.hypot(x, y) || 1;
+    const reach = Math.min(box.width, box.height) / 2;
+    pointer.x = x / Math.max(far, reach);
+    pointer.y = y / Math.max(far, reach);
+    pointer.near = Math.max(0, Math.min(1, 1.9 - far / reach));
     pointer.at = performance.now();
   };
   window.addEventListener("pointermove", look, { passive: true });
@@ -509,7 +640,7 @@ export function createScene(
     reconcile();
   });
   intersectionObserver.observe(host);
-  document.addEventListener("visibilitychange", reconcile);
+  document.addEventListener("visibilitychange", shownOrHidden);
   motion.addEventListener("change", reconcile);
   const contextLost = (event: Event): void => {
     event.preventDefault();
@@ -523,8 +654,25 @@ export function createScene(
 
   return {
     update(nextState, nextProfile) {
+      if (nextState !== state) {
+        const working = state === "thinking" || state === "speaking";
+        if (state === "asleep") wake();
+        // Finished: everything drops back in and the liquid takes the weight.
+        else if (working && nextState === "idle") {
+          strike(0, 1, 0.15, 1.15);
+          pleased = elapsed + 1.7;
+        } else strike(0, 0.3, 1, 0.6);
+        inState = 0;
+        // Its attention changes at once, and the lids say so.
+        nextLook = elapsed;
+        nextBlink = elapsed + 0.05;
+      }
       state = nextState;
       profile = nextProfile;
+      reconcile();
+    },
+    wake() {
+      wake();
       reconcile();
     },
     dispose() {
@@ -534,20 +682,19 @@ export function createScene(
       window.removeEventListener("pointermove", look);
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
-      document.removeEventListener("visibilitychange", reconcile);
+      document.removeEventListener("visibilitychange", shownOrHidden);
       motion.removeEventListener("change", reconcile);
       renderer.domElement.removeEventListener("webglcontextlost", contextLost);
-      scene.traverse((object) => {
-        if (
-          object instanceof THREE.Mesh ||
-          object instanceof THREE.Line ||
-          object instanceof THREE.Points
-        ) {
-          const drawable = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
-          drawable.geometry.dispose();
-          drawable.material.dispose();
-        }
-      });
+      for (const root of [scene, innerScene]) {
+        root.traverse((object) => {
+          if (object instanceof THREE.Mesh || object instanceof THREE.Points) {
+            const drawable = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+            drawable.geometry.dispose();
+            drawable.material.dispose();
+          }
+        });
+      }
+      inside.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();

@@ -1,9 +1,9 @@
 import type { ConversationalIdentityId, ProtocolId } from "@noctis/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
-import type { CorePoint, IntelligenceProfile, IntelligenceState } from "./core.js";
+import type { IntelligenceProfile, IntelligenceState } from "./core.js";
 import { coreAppearance, profileFor } from "./core.js";
-import { CORE, createScene, JESTER, JESTER_SLIP, type CoreScene } from "./scene.js";
+import { createScene, type CoreScene } from "./scene.js";
 
 export interface IntelligenceRendererProps {
   identityId: ConversationalIdentityId;
@@ -12,7 +12,7 @@ export interface IntelligenceRendererProps {
   profile?: IntelligenceProfile;
   /** Draws no more often than this, for a sphere left on screen beside other work. Read once, at mount. */
   maxFps?: number;
-  /** Gives it a dark body and denser glass, to stand out over a see-through window. Read once, at mount. */
+  /** Gives it denser liquid and a little shade, to stand out over a see-through window. Read once, at mount. */
   solid?: boolean;
   /** Something outside for it to move to, such as music, 0 to 1. Asked every frame. */
   level?: () => number;
@@ -27,15 +27,26 @@ const LABEL: Record<IntelligenceState, string> = {
   waiting_for_approval: "waiting for approval",
 };
 
-/** The far side first, so the still picture stacks the way the scene does. */
-const SHARDS = CORE.shards
-  .map((shard, index) => ({ shard, slip: 1 + JESTER_SLIP[index]! / 1.9 }))
-  .sort((a, b) => a.shard[0]![2] - b.shard[0]![2]);
-
-const project = ([x, y, z]: CorePoint): readonly [number, number] => {
-  const perspective = 9.2 / (9.2 - z);
-  return [180 + x * perspective * 58, 183 - y * perspective * 58];
+/** How open the still picture's eyes are, as a share of their full height. */
+const EYES: Record<IntelligenceState, number> = {
+  asleep: 0.06,
+  idle: 0.72,
+  listening: 0.95,
+  thinking: 0.45,
+  speaking: 0.82,
+  waiting_for_approval: 0.88,
 };
+
+/** A few of the flock, spread evenly and thicker towards the middle. */
+const MOTES = Array.from({ length: 90 }, (_, index) => {
+  const angle = index * 2.399963;
+  const far = ((index + 0.5) / 90) ** 0.7 * 96;
+  return [
+    180 + Math.cos(angle) * far,
+    190 + Math.sin(angle) * far,
+    0.6 + (index % 5) * 0.25,
+  ] as const;
+});
 
 function StaticCore({
   state,
@@ -44,153 +55,77 @@ function StaticCore({
   state: IntelligenceState;
   profile: IntelligenceProfile;
 }): JSX.Element {
+  const id = useId();
   const appearance = coreAppearance(state, profile);
   const jester = profile.jester;
-  const violetEye = project(JESTER.violetEye);
-  const redEye = project(JESTER.redEye);
-  const heartTransform =
-    appearance.face > 0
-      ? `translate(${((violetEye[0] - 180) * appearance.face).toFixed(1)} ${(
-          (violetEye[1] - 183) *
-          appearance.face
-        ).toFixed(1)})`
-      : undefined;
+  const lid = 15 * EYES[state];
+  const eye = `M-17 5 Q0 ${String(-lid * 1.3)} 25 -7 Q6 ${String(lid)} -17 5Z`;
   return (
     <svg
       viewBox="0 0 360 380"
       aria-hidden="true"
       style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
     >
-      <g stroke={profile.violet} strokeWidth="0.45" opacity={0.32 * appearance.light}>
-        {CORE.edges.map(([a, b], index) => {
-          const from = project(CORE.points[a]!);
-          const to = project(CORE.points[b]!);
-          return <line key={index} x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} />;
-        })}
-      </g>
-      {SHARDS.map(({ shard, slip }, index) => (
-        <polygon
-          key={index}
-          points={shard
-            .map(([x, y, z]) => {
-              const out = jester === undefined ? 1 : slip;
-              return project([x * out, y * out, z * out]).join(",");
-            })
-            .join(" ")}
-          opacity={shard[0]![2] < 0 ? 0.4 : 1}
-          fill={profile.glass}
-          fillOpacity={0.11 + (index % 3) * 0.04}
-          stroke={profile.glass}
-          strokeWidth="0.65"
-          strokeOpacity="0.7"
-        />
-      ))}
-      {jester !== undefined && (
-        <>
-          {JESTER.faults.map((chain, index) => (
-            <polyline
-              key={index}
-              data-jester-fault="true"
-              points={chain.map((point) => project(CORE.points[point]!).join(",")).join(" ")}
-              fill="none"
-              stroke={jester.lime}
-              strokeWidth="1.25"
-              opacity={appearance.fault}
-            />
-          ))}
-          {JESTER.faults.flat().map((point, index) => {
-            const [x, y] = project(CORE.points[point]!);
-            return (
-              <g key={index} opacity={appearance.fault}>
-                <circle cx={x} cy={y} r="3.2" fill={jester.lime} opacity="0.18" />
-                <circle cx={x} cy={y} r="1.1" fill={jester.lime} />
-              </g>
-            );
-          })}
-          {JESTER.drips.map(([top, bottom], index) => {
-            const from = project(top);
-            const to = project(bottom);
-            return (
-              <line
-                key={index}
-                data-jester-drip="true"
-                x1={from[0]}
-                y1={from[1]}
-                x2={to[0]}
-                y2={to[1]}
-                stroke={jester.lime}
-                strokeWidth="1"
-                opacity={appearance.fault}
-              />
-            );
-          })}
-        </>
-      )}
-      <g data-core-heart="true" transform={heartTransform}>
-        {CORE.fragments.map((shard, index) => (
-          <polygon
+      <defs>
+        <radialGradient id={id} cx="50%" cy="46%" r="52%">
+          <stop offset="0" stopColor="#3d2199" />
+          <stop offset="0.7" stopColor="#1b0d4a" />
+          <stop offset="1" stopColor="#4c2aa8" />
+        </radialGradient>
+      </defs>
+      <circle
+        data-core-body="true"
+        cx="180"
+        cy="190"
+        r="112"
+        fill={`url(#${id})`}
+        stroke={appearance.coreColor}
+        strokeWidth="1.6"
+      />
+      <path
+        d="M88 150 A100 100 0 0 0 96 242"
+        fill="none"
+        stroke="#7cc4ff"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        opacity="0.7"
+      />
+      <g opacity={Math.min(1, 0.7 * appearance.light)}>
+        {MOTES.map(([x, y, r], index) => (
+          <circle
             key={index}
-            points={shard.map((point) => project(point).join(",")).join(" ")}
-            fill={appearance.coreColor}
-            fillOpacity={Math.min(0.95, 0.5 * appearance.light)}
-            stroke={appearance.coreColor}
-            strokeWidth="0.5"
+            cx={x}
+            cy={y}
+            r={r}
+            fill={
+              jester !== undefined && appearance.fault > 0 && index % 4 === 0
+                ? jester.lime
+                : appearance.coreColor
+            }
           />
         ))}
-        <polygon
-          points="180,165 169,183 180,201 191,183"
-          fill={appearance.coreColor}
-          stroke={appearance.coreColor}
-          strokeWidth="0.7"
-        />
       </g>
-      {CORE.points
-        .filter((_, index) => index % 7 === 0)
-        .map((point, index) => {
-          const [x, y] = project(point);
-          return (
-            <g key={index}>
-              <circle cx={x} cy={y} r="3.6" fill={profile.violet} opacity="0.15" />
-              <circle cx={x} cy={y} r="0.95" fill="#c8abff" />
-            </g>
-          );
-        })}
-      {jester !== undefined && appearance.face > 0 && (
-        <>
-          <polyline
-            data-jester-grin="true"
-            points={JESTER.grin.map((point) => project(point).join(",")).join(" ")}
-            fill="none"
-            stroke={jester.lime}
-            strokeWidth="1.8"
-            opacity={appearance.face}
-          />
-          {JESTER.grin.map((point, index) => {
-            const [x, y] = project(point);
-            return (
-              <g key={index} opacity={appearance.face}>
-                <circle cx={x} cy={y} r="3.5" fill={jester.lime} opacity="0.2" />
-                <circle cx={x} cy={y} r="1.3" fill={jester.lime} />
-              </g>
-            );
-          })}
-          <circle
-            cx={redEye[0]}
-            cy={redEye[1]}
-            r="14"
-            fill={jester.red}
-            opacity={appearance.face * 0.2}
-          />
-          <circle
-            cx={redEye[0]}
-            cy={redEye[1]}
-            r="5.8"
-            fill={jester.red}
-            opacity={appearance.face}
-          />
-        </>
+      {jester === undefined ? (
+        <g data-core-eyes="true" fill={appearance.approval ? profile.approval : "#dcc8ff"}>
+          <path d={eye} transform="translate(214 178)" />
+          <path d={eye} transform="translate(146 178) scale(-1 1)" />
+        </g>
+      ) : (
+        appearance.face > 0 && (
+          <g opacity={appearance.face}>
+            <path d={eye} transform="translate(140 164) scale(-1 1)" fill={jester.red} />
+            <path d={eye} transform="translate(220 164)" fill={profile.violet} />
+            <polyline
+              data-jester-grin="true"
+              points="122,212 134,226 142,222 154,236 164,230 178,240 190,232 204,236 214,222 226,220 240,200"
+              fill="none"
+              stroke={jester.lime}
+              strokeWidth="2.4"
+              strokeLinejoin="round"
+            />
+          </g>
+        )
       )}
-      <path d="M160 343h40 M180 339v8" stroke={profile.violet} strokeWidth="1.2" />
     </svg>
   );
 }
