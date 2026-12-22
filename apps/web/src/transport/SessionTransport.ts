@@ -1,3 +1,4 @@
+import { resumeSession } from "../session/login.js";
 import type {
   CoreMethod,
   CoreResponse,
@@ -47,7 +48,8 @@ const OUTAGE_REPORT_MS = 30_000;
 
 export class SessionTransport implements CoreTransport {
   readonly #baseUrl: string;
-  readonly #csrf: string;
+  #csrf: string;
+  #minting: Promise<void> | undefined;
   readonly #fetch: Fetch;
   readonly #EventSourceImpl: typeof EventSource | undefined;
 
@@ -72,25 +74,55 @@ export class SessionTransport implements CoreTransport {
     const url = resolveCoreUrl(this.#baseUrl, path);
     const headers: Record<string, string> = {};
 
-    // Only on a mutation: the core's rule is that a session-authenticated
-    // write needs a header a cross-site form cannot set.
-    if (method !== "GET") {
-      headers["x-noctis-csrf"] = this.#csrf;
-    }
-
     if (body !== undefined) {
       headers["content-type"] = "application/json";
     }
 
-    const response = await this.#fetch(url.href, {
+    return this.#send(url.href, {
       method,
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
-      credentials: "include",
       headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+  }
 
-    return { status: response.status, body: parseCoreBody(await response.text()) };
+  /**
+   * Every window shares one session cookie, and each that loads mints a new CSRF
+   * value which ends the others'. A write refused for that never ran, so this
+   * takes a fresh value and sends it once more.
+   */
+  async #send(
+    url: string,
+    init: RequestInit & { headers: Record<string, string> },
+  ): Promise<CoreResponse> {
+    const once = async (): Promise<CoreResponse> => {
+      const response = await this.#fetch(url, {
+        ...init,
+        credentials: "include",
+        // Only on a mutation: the core's rule is that a session-authenticated
+        // write needs a header a cross-site form cannot set.
+        headers:
+          init.method === "GET" ? init.headers : { ...init.headers, "x-noctis-csrf": this.#csrf },
+      });
+      return { status: response.status, body: parseCoreBody(await response.text()) };
+    };
+
+    const used = this.#csrf;
+    const first = await once();
+    const code = (first.body as { error?: { code?: unknown } } | null | undefined)?.error?.code;
+    if (first.status !== 403 || code !== "csrf_required") return first;
+    // Another request here may already have replaced it.
+    if (this.#csrf === used) {
+      this.#minting ??= resumeSession(this.#baseUrl, this.#fetch)
+        .then((csrf) => {
+          this.#csrf = csrf ?? this.#csrf;
+        })
+        .finally(() => {
+          this.#minting = undefined;
+        });
+      await this.#minting;
+    }
+    return this.#csrf === used ? first : once();
   }
 
   /** The browser attaches the session cookie to an `<img>` on the core's origin by itself. */
@@ -100,11 +132,9 @@ export class SessionTransport implements CoreTransport {
 
   async upload(file: File): Promise<CoreResponse> {
     const url = resolveCoreUrl(this.#baseUrl, "/attachments");
-    const response = await this.#fetch(url.href, {
+    return this.#send(url.href, {
       method: "POST",
-      credentials: "include",
       headers: {
-        "x-noctis-csrf": this.#csrf,
         // The file's own type, because that is what the core's allowlist is
         // checked against. An empty one is refused there rather than guessed at.
         "content-type": file.type,
@@ -112,20 +142,15 @@ export class SessionTransport implements CoreTransport {
       },
       body: file,
     });
-
-    return { status: response.status, body: parseCoreBody(await response.text()) };
   }
 
   async transcribe(audio: Blob): Promise<CoreResponse> {
     const url = resolveCoreUrl(this.#baseUrl, "/voice/transcribe");
-    const response = await this.#fetch(url.href, {
+    return this.#send(url.href, {
       method: "POST",
-      credentials: "include",
-      headers: { "x-noctis-csrf": this.#csrf, "content-type": "audio/wav" },
+      headers: { "content-type": "audio/wav" },
       body: audio,
     });
-
-    return { status: response.status, body: parseCoreBody(await response.text()) };
   }
 
   /**

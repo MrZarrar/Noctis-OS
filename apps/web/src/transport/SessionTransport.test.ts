@@ -105,6 +105,33 @@ describe("SessionTransport", () => {
     );
   });
 
+  it("re-mints a csrf another window replaced, once, and sends again", async () => {
+    const sent: string[] = [];
+    const subject = new SessionTransport({
+      baseUrl: "https://core.example",
+      csrf: "old",
+      fetch: (url, init) => {
+        const csrf = (init.headers as Record<string, string> | undefined)?.["x-noctis-csrf"];
+        sent.push(`${init.method ?? ""} ${new URL(url).pathname} ${csrf ?? ""}`.trim());
+        const [status, body] = url.endsWith("/session")
+          ? [200, { csrf: "new" }]
+          : csrf === "new"
+            ? [200, {}]
+            : [403, { error: { code: "csrf_required" } }];
+        return Promise.resolve({ status, text: () => Promise.resolve(JSON.stringify(body)) });
+      },
+    });
+
+    const both = await Promise.all([
+      subject.request("POST", "/commands/a", {}),
+      subject.request("POST", "/commands/b", {}),
+    ]);
+
+    expect(both.map((response) => response.status)).toEqual([200, 200]);
+    expect(sent.filter((line) => line === "GET /session")).toHaveLength(1);
+    expect(sent.at(-1)).toBe("POST /commands/b new");
+  });
+
   it("adds the csrf header to a mutation and not to a read", async () => {
     const { subject, calls } = transport();
 
