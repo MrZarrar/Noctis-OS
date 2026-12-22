@@ -256,11 +256,11 @@ export function Orbit({ view, now }: { view: GlanceView | undefined; now: number
     >
       <canvas ref={canvasRef} aria-hidden />
       <div ref={sphereRef} className="glance-sphere">
-        {/* `idle` is a still picture; the panel's sphere never stops, so quiet is `listening`. */}
         <IntelligenceRenderer
           identityId="vesper"
-          state={view === undefined || view.mood === "idle" ? "listening" : view.mood}
+          state={view?.mood ?? "idle"}
           maxFps={30}
+          solid
         />
       </div>
       <ul>

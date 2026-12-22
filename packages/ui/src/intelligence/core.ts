@@ -40,6 +40,26 @@ export function profileFor(identityId: "vesper" | "jester"): IntelligenceProfile
 
 export type CorePoint = readonly [number, number, number];
 
+const SHARDS = 18;
+
+/** An even spread of directions over a sphere: outward, then the two along its surface. */
+export function facing(
+  index: number,
+  count: number,
+  turn: number,
+): readonly [CorePoint, CorePoint, CorePoint] {
+  const y = 1 - ((index + 0.5) / count) * 2;
+  const ring = Math.sqrt(1 - y * y);
+  const angle = index * 2.399963 + turn;
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  return [
+    [cosine * ring, y, sine * ring],
+    [-sine, 0, cosine],
+    [-cosine * y, ring, -sine * y],
+  ];
+}
+
 export function buildCoreGeometry(): {
   points: CorePoint[];
   edges: Array<readonly [number, number]>;
@@ -58,11 +78,7 @@ export function buildCoreGeometry(): {
     const radius = Math.sqrt(1 - y * y);
     const angle = index * 2.399 + random(index) * 0.9;
     const scale = 1.78 * (0.85 + random(index + 200) * 0.23);
-    points.push([
-      Math.cos(angle) * radius * scale,
-      y * scale,
-      Math.sin(angle) * radius * scale * 0.72,
-    ]);
+    points.push([Math.cos(angle) * radius * scale, y * scale, Math.sin(angle) * radius * scale]);
   }
   const connected = new Set<string>();
   points.forEach((point, index) => {
@@ -87,29 +103,34 @@ export function buildCoreGeometry(): {
     }
   });
 
+  // Plates of glass all round the sphere, each lying along its surface.
   const shards: CorePoint[][] = [];
-  for (let index = 0; index < 14; index += 1) {
-    const angle = (index / 14) * Math.PI * 2 + (random(index + 500) - 0.5) * 0.12;
-    const radius = 1.63 + random(index + 600) * 0.3;
-    const point = (offset: number, distance: number, z: number): CorePoint => [
-      Math.cos(angle + offset) * distance,
-      Math.sin(angle + offset) * distance,
-      z,
-    ];
-    shards.push([
-      point(-0.2, radius * 0.84, 0.12),
-      point(0.01, radius + 0.18, 0.25),
-      point(0.22, radius * 0.93, 0.44),
-      point(0.08, radius * 0.59, 0.65),
-    ]);
+  for (let index = 0; index < SHARDS; index += 1) {
+    const [out, across, up] = facing(index, SHARDS, random(index + 500) * 0.5);
+    const large = index % 3 !== 1;
+    const reach = 1.8 + random(index + 600) * 0.22;
+    const size = large ? 0.5 + random(index + 700) * 0.2 : 0.24 + random(index + 700) * 0.1;
+    const lean = random(index + 750) * 1.2 - 0.6;
+    const corners = large && index % 4 !== 0 ? 4 : 3;
+    shards.push(
+      Array.from({ length: corners }, (_, corner): CorePoint => {
+        const angle =
+          ((corner + (random(index * 7 + corner + 900) - 0.5) * 0.8) / corners) * Math.PI * 2;
+        const length = size * (0.6 + random(index * 5 + corner + 950) * 0.8);
+        const x = Math.cos(angle) * length * 0.72;
+        const y = Math.sin(angle) * length * 1.28;
+        const u = x * Math.cos(lean) - y * Math.sin(lean);
+        const v = x * Math.sin(lean) + y * Math.cos(lean);
+        const at = (axis: 0 | 1 | 2): number => out[axis] * reach + across[axis] * u + up[axis] * v;
+        return [at(0), at(1), at(2)];
+      }),
+    );
   }
   const fragments: CorePoint[][] = [];
   for (let index = 0; index < 14; index += 1) {
-    const angle = index * 2.399;
+    const [out] = facing(index, 14, 0);
     const radius = 0.18 + random(index + 800) * 0.27;
-    const x = Math.cos(angle) * radius;
-    const y = Math.sin(angle) * radius;
-    const z = 0.25 + random(index + 1000) * 0.4;
+    const [x, y, z] = [out[0] * radius, out[1] * radius, out[2] * radius];
     const size = 0.045 + random(index + 1100) * 0.073;
     fragments.push([
       [x, y + size, z],
@@ -120,13 +141,43 @@ export function buildCoreGeometry(): {
   return { points, edges, shards, fragments };
 }
 
-export function shouldAnimateCore(
-  state: IntelligenceState,
-  reduced: boolean,
-  visible: boolean,
-  hidden: boolean,
-): boolean {
-  return !reduced && visible && !hidden && state !== "idle";
+export function shouldAnimateCore(reduced: boolean, visible: boolean, hidden: boolean): boolean {
+  return !reduced && visible && !hidden;
+}
+
+/** How the core carries itself in each state. The scene eases from one to the next. */
+export interface CorePose {
+  /** Overall liveliness: how hard the heart burns and how often the cage fires. */
+  readonly energy: number;
+  /** How fast the plates circle, in radians a second. */
+  readonly spin: number;
+  /** How far the plates stand off from the sphere; negative draws them in. */
+  readonly open: number;
+  /** Which way the dust runs: inward while it listens, outward while it speaks. */
+  readonly flow: number;
+}
+
+export const CORE_POSE: Record<IntelligenceState, CorePose> = {
+  asleep: { energy: 0.08, spin: 0.03, open: -0.2, flow: 0 },
+  idle: { energy: 0.36, spin: 0.09, open: 0, flow: 0 },
+  listening: { energy: 0.55, spin: 0.07, open: 0.13, flow: -1 },
+  thinking: { energy: 0.8, spin: 0.75, open: -0.1, flow: 0 },
+  speaking: { energy: 1, spin: 0.2, open: 0.07, flow: 1 },
+  waiting_for_approval: { energy: 0.6, spin: 0.05, open: 0.04, flow: 0 },
+};
+
+/** The heart's pulse, 0 to 1: a voice while speaking, a double beat for approval, else a breath. */
+export function coreBeat(state: IntelligenceState, seconds: number): number {
+  if (state === "speaking") {
+    const phrase = 0.55 + 0.45 * Math.sin(seconds * 1.3 + Math.sin(seconds * 0.47) * 2);
+    return phrase * Math.abs(Math.sin(seconds * 7.1) * 0.6 + Math.sin(seconds * 11.7 + 1) * 0.4);
+  }
+  if (state === "waiting_for_approval") {
+    const beat = (seconds * 0.85) % 1;
+    return Math.exp(-((beat - 0.12) ** 2) * 260) + Math.exp(-((beat - 0.36) ** 2) * 200) * 0.6;
+  }
+  const pace = { asleep: 0.7, idle: 1.15, listening: 1.5, thinking: 3.4 }[state];
+  return (0.5 + 0.5 * Math.sin(seconds * pace)) ** 2 * (state === "asleep" ? 0.35 : 0.6);
 }
 
 export function coreAppearance(
@@ -193,7 +244,7 @@ export interface JesterMarks {
 
 /** On the cage's front surface at (x, y), a little proud of it. */
 function front(x: number, y: number): CorePoint {
-  return [x, y, 0.72 * Math.sqrt(Math.max(0.04, 1.78 * 1.78 - x * x - y * y)) + 0.05];
+  return [x, y, Math.sqrt(Math.max(0.04, 1.78 * 1.78 - x * x - y * y)) + 0.05];
 }
 
 /**
