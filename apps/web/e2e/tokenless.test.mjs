@@ -234,16 +234,16 @@ describe("the tokenless front door: a page the core serves, a cookie it cannot r
 
       assert.ok(!workbench.hasTokenField, "the login screen is still showing after a login");
 
-      // The idle core's breathing is a keyframes rule. This page is served
+      // A button's busy spinner is a keyframes rule. This page is served
       // under the core's own policy, which refuses an inline <style>, so the
       // rule has to arrive in the bundled stylesheet.
       assert.ok(
         await page.evaluate(() =>
           [...document.styleSheets].some((sheet) =>
-            [...sheet.cssRules].some((rule) => rule.name === "noctis-core-breathe"),
+            [...sheet.cssRules].some((rule) => rule.name === "noctis-button-spin"),
           ),
         ),
-        "the core's breathing keyframes never loaded under the core's CSP",
+        "the stylesheet's keyframes never loaded under the core's CSP",
       );
 
       // A pasted screenshot previews from a blob: URL, which the policy has to
@@ -469,7 +469,7 @@ describe("the tokenless front door: a page the core serves, a cookie it cannot r
 
       const out = await waitFor(
         readPage,
-        (state) => state.hasTokenField,
+        (state) => state.hasTokenField && !state.hasNav,
         "signing out did not return the page to the login screen",
       );
 

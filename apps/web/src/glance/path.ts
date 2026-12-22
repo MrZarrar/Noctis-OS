@@ -17,7 +17,7 @@ export function stageFor(width: number, height: number): Stage {
     height,
     cx: width / 2,
     cy: height * 0.42,
-    sphere: Math.min(width * 0.4, height * 0.56),
+    sphere: Math.min(width * 0.47, height * 0.66),
     rx: Math.min(width * 0.365, 640),
     ry: height * 0.15,
   };

@@ -48,6 +48,7 @@ function fixture() {
     nodeJobId: turn.jobId,
   };
   let waiting = false;
+  let asks = 0;
   let sequence = 0;
   let messages = [];
   const sent = [];
@@ -148,8 +149,10 @@ function fixture() {
       });
     },
     set(state) {
+      // Only an ask that was made is declined: the page ignores one already answered.
+      if (waiting) emit("authority.declined.v1", "authority", approval.id);
       waiting = state === "waiting_for_approval";
-      if (!waiting) emit("authority.declined.v1", "authority", approval.id);
+      if (waiting) approval.id = id(`a${String(++asks)}`);
       turn.status = state === "idle" ? "completed" : "running";
       turn.items = [
         {
@@ -288,7 +291,7 @@ it(
             () =>
               document.querySelector(".noctis-intelligence")?.dataset.coreHeartColor === "#ffc16c",
           );
-        const pixelsBefore = state === "idle" ? undefined : await core.screenshot();
+        const pixelsBefore = await core.screenshot();
         const before = await core.evaluate((element) => ({ ...element.dataset }));
         const metricsBefore = await cdp.send("Performance.getMetrics");
         const processesBefore = await browserCdp.send("SystemInfo.getProcessInfo");
@@ -313,27 +316,20 @@ it(
             }, 0) /
             (elapsed / 1000)) *
           100;
-        if (state === "idle") assert.equal(frames, 0, `${name} ${state} keeps drawing`);
-        else
-          assert.ok(
-            frames > 0,
-            `${name} ${state} never animates: ${JSON.stringify({ before, after, errors })}`,
-          );
+        assert.ok(
+          frames > 0,
+          `${name} ${state} never animates: ${JSON.stringify({ before, after, errors })}`,
+        );
+        // At rest it breathes at half the frames, to spare a phone's battery.
         if (state === "idle")
-          assert.equal(
-            await core
-              .locator("canvas")
-              .evaluate((canvas) => getComputedStyle(canvas).animationName),
-            "noctis-core-breathe",
-          );
+          assert.ok(frames / (elapsed / 1000) < 36, `${name} idle draws ${String(frames)} frames`);
         if (state === "waiting_for_approval")
           assert.equal(after.coreHeartColor, "#ffc16c", "the entire centre remains violet");
-        if (pixelsBefore)
-          assert.notDeepEqual(
-            await core.screenshot(),
-            pixelsBefore,
-            `${name} ${state} has no visible motion`,
-          );
+        assert.notDeepEqual(
+          await core.screenshot(),
+          pixelsBefore,
+          `${name} ${state} has no visible motion`,
+        );
         measurements.push({
           viewport: name,
           state,
@@ -362,11 +358,6 @@ it(
         await core.getAttribute("data-core-frames"),
         staticFrames,
         "reduced motion keeps drawing",
-      );
-      await page.evaluate(() => globalThis.s6Fixture.set("idle"));
-      assert.equal(
-        await core.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).animationName),
-        "none",
       );
       if (EVIDENCE) await page.screenshot({ path: join(EVIDENCE, `${name}-reduced-motion.png`) });
       await page.emulateMedia({ reducedMotion: "no-preference" });

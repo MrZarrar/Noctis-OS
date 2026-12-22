@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildCoreGeometry,
   buildJesterMarks,
+  CORE_POSE,
   coreAppearance,
+  coreBeat,
   JESTER_PROFILE,
   profileFor,
   shouldAnimateCore,
@@ -63,16 +65,33 @@ describe("Presence core geometry", () => {
   });
 });
 
+describe("Presence core depth", () => {
+  it("is as deep as it is wide, with plates on every side", () => {
+    const core = buildCoreGeometry();
+    const span = (points: readonly (readonly number[])[], axis: number): number =>
+      Math.max(...points.map((point) => point[axis]!)) -
+      Math.min(...points.map((point) => point[axis]!));
+    expect(span(core.points, 2) / span(core.points, 0)).toBeGreaterThan(0.9);
+    expect(span(core.shards.flat(), 2) / span(core.shards.flat(), 0)).toBeGreaterThan(0.85);
+    expect(core.shards.filter((shard) => shard[0]![2] < 0).length).toBeGreaterThan(5);
+    expect(core.shards.filter((shard) => shard[0]![2] > 0).length).toBeGreaterThan(5);
+  });
+});
+
 describe("Presence core scheduling", () => {
-  it("only animates visible active states", () => {
-    for (const state of ["idle"] as const) {
-      expect(shouldAnimateCore(state, false, true, false)).toBe(false);
-    }
-    for (const state of ["listening", "thinking", "speaking", "waiting_for_approval"] as const) {
-      expect(shouldAnimateCore(state, false, true, false)).toBe(true);
-      expect(shouldAnimateCore(state, true, true, false)).toBe(false);
-      expect(shouldAnimateCore(state, false, false, false)).toBe(false);
-      expect(shouldAnimateCore(state, false, true, true)).toBe(false);
+  it("animates whenever it can be seen, unless motion is reduced", () => {
+    expect(shouldAnimateCore(false, true, false)).toBe(true);
+    expect(shouldAnimateCore(true, true, false)).toBe(false);
+    expect(shouldAnimateCore(false, false, false)).toBe(false);
+    expect(shouldAnimateCore(false, true, true)).toBe(false);
+  });
+
+  it("keeps the pulse in range, and always moving, in every state", () => {
+    for (const state of Object.keys(CORE_POSE) as (keyof typeof CORE_POSE)[]) {
+      const beats = Array.from({ length: 600 }, (_, step) => coreBeat(state, step / 30));
+      expect(Math.min(...beats)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...beats)).toBeLessThanOrEqual(1.05);
+      expect(Math.max(...beats) - Math.min(...beats)).toBeGreaterThan(0.2);
     }
   });
 
