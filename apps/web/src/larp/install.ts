@@ -2,6 +2,7 @@ import { installLarpTransport } from "../core-client.js";
 import { DemoTransport } from "./DemoTransport.js";
 import { ok, type LarpArea } from "./area.js";
 import { files } from "./files.js";
+import { createGlanceShow } from "./glance.js";
 import { healthArea } from "./health.js";
 import { productivity } from "./productivity.js";
 import { palaceArea } from "./palace.js";
@@ -18,6 +19,12 @@ import { worldArea } from "./world.js";
 export async function installLarp(): Promise<void> {
   const url = new URL(window.location.href);
   const seeded = url.searchParams.get("larp") === "approval";
+
+  // The panel is only looked at, so it gets a show that runs by itself.
+  if (url.searchParams.get("screen") === "Glance") {
+    installLarpTransport(createGlanceShow());
+    return;
+  }
 
   if (seeded) {
     url.searchParams.delete("larp");

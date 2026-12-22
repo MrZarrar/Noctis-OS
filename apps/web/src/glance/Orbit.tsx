@@ -172,7 +172,10 @@ export function Orbit({
   const order = useRef<string[]>([]);
   const stars = useRef<{ id: string; tone: string; born: number }[]>([]);
   useEffect(() => {
-    order.current = running.map((row) => row.id);
+    // A session keeps its place in the ring when another one speaks; a new one joins at the end.
+    const ids = running.map((row) => row.id);
+    const staying = order.current.filter((id) => ids.includes(id));
+    order.current = [...staying, ...ids.filter((id) => !staying.includes(id))];
     const known = new Map(stars.current.map((star) => [star.id, star.born]));
     const first = stars.current.length === 0;
     stars.current = finished.map((row) => ({
