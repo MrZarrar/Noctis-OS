@@ -273,6 +273,8 @@ it(
       const cdp = await context.newCDPSession(page);
       const browserCdp = await browser.newBrowserCDPSession();
       await cdp.send("Performance.enable");
+      // It wakes at full rate for a few seconds; what is measured here is what comes after.
+      await page.waitForTimeout(3800);
       for (const state of ["idle", "listening", "thinking", "speaking", "waiting_for_approval"]) {
         await page.getByRole("textbox", { name: "Message Vesper" }).blur();
         await page.evaluate(

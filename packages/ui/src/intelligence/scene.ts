@@ -580,8 +580,7 @@ export function createScene(
     frame = 0;
     if (!animate()) return;
     const resting = (state === "idle" || state === "asleep") && forming >= WAKE_S;
-    const busy =
-      Math.abs(squash.value) > 0.012 || elapsed - blinked < BLINK_S || now - pointer.at < 1800;
+    const busy = now - pointer.at < 1800 && pointer.near > 0;
     const cap = resting && !busy ? RESTING_FPS : Infinity;
     // A little early counts as due, or a 60 Hz screen would settle on every third frame.
     if (now - lastTime >= 1000 / Math.min(cap, maxFps ?? Infinity) - 4) render(now);
