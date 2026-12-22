@@ -1,4 +1,5 @@
 import { semantic } from "@noctis/ui";
+import { Minus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
@@ -6,7 +7,7 @@ import type { CoreTransport } from "../transport/CoreTransport.js";
 import { Aurora } from "./Aurora.js";
 import { approvalsOf, Confirm, useDecide } from "./Decide.js";
 import "./glance.css";
-import { dragWindow, GRIPS, resizeWindow, shellWindow } from "../shell/host.js";
+import { closeWindow, dragWindow, GRIPS, resizeWindow, shellWindow } from "../shell/host.js";
 import {
   freshness,
   glanceView,
@@ -346,6 +347,17 @@ export function Glance({ transport }: { transport: CoreTransport | undefined }):
       )}
 
       <div className="glance-edge" aria-hidden />
+      {shellWindow() !== undefined && (
+        <button
+          type="button"
+          className="glance-hide"
+          aria-label="Hide"
+          title="Hide. Ctrl+Alt+G brings it back."
+          onClick={closeWindow}
+        >
+          <Minus size={16} />
+        </button>
+      )}
       {shellWindow() !== undefined &&
         GRIPS.map((grip) => (
           <div

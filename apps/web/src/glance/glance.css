@@ -486,6 +486,32 @@
   filter: grayscale(0.8);
 }
 
+.glance-hide {
+  position: absolute;
+  z-index: 6;
+  top: 9px;
+  right: 24px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.08);
+  opacity: 0.6;
+  cursor: pointer;
+  transition:
+    opacity 0.2s,
+    background 0.2s;
+}
+.glance-hide:hover,
+.glance-hide:focus-visible {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.2);
+}
+
 /* The window has no frame of its own to take hold of. */
 .glance [data-grip] {
   position: absolute;

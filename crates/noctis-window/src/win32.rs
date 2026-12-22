@@ -34,7 +34,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use wry::{WebView, WebViewExtWindows};
 
 use crate::bounds::{Monitor, Placement, Rect};
-use crate::page::{popout_navigation, same_origin, Link, Role, View, GLANCE_KEYS};
+use crate::page::{popout_navigation, same_origin, Link, Role, View, KEYS};
 
 pub const MIN_SIZE: LogicalSize<u32> = LogicalSize::new(900, 620);
 
@@ -86,24 +86,24 @@ pub fn placement(window: &Window) -> Option<Placement> {
     })
 }
 
-/// Registers the panel's keys on this thread. One already taken by another program stays theirs.
-pub fn register_glance_keys() {
-    for (id, (key, name)) in GLANCE_KEYS.iter().enumerate() {
+/// Registers the global keys on this thread. One already taken by another program stays theirs.
+pub fn register_keys() {
+    for (id, (key, name)) in KEYS.iter().enumerate() {
         let modifiers = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
         if unsafe { RegisterHotKey(null_mut(), id as i32, modifiers, u32::from(*key)) } == 0 {
-            eprintln!("noctis: could not take the glance {name} key");
+            eprintln!("noctis: could not take the {name} key");
         }
     }
 }
 
-/// Which panel key a thread message is, if it is one.
-pub fn glance_key(message: *const std::ffi::c_void) -> Option<&'static str> {
+/// Which global key a thread message is, if it is one.
+pub fn global_key(message: *const std::ffi::c_void) -> Option<&'static str> {
     // Tao hands its message hook a pointer to the MSG it has just read.
     let message = unsafe { &*message.cast::<MSG>() };
     if message.message != WM_HOTKEY || !message.hwnd.is_null() {
         return None;
     }
-    GLANCE_KEYS.get(message.wParam).map(|(_, name)| *name)
+    KEYS.get(message.wParam).map(|(_, name)| *name)
 }
 
 pub fn hide_glance(window: &Window) {

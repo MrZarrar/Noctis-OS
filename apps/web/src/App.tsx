@@ -447,7 +447,21 @@ function Workbench({
     show(item);
   };
 
-  useShellLinks((url) => openShellLink(url, openTaskThread, select));
+  /** The talk key was pressed and Presence's composer has not taken it yet. */
+  const [talkPressed, setTalkPressed] = useState(false);
+  const talkTaken = useCallback(() => setTalkPressed(false), []);
+  const talkToVesper = (): void => {
+    const ready =
+      identity.activeIdentityId === "vesper" ? Promise.resolve() : identity.activate("vesper");
+    void ready.then(
+      () => {
+        select("Presence");
+        setTalkPressed(true);
+      },
+      () => setLinkError("Vesper could not be reached."),
+    );
+  };
+  useShellLinks((url) => openShellLink(url, openTaskThread, select, talkToVesper));
 
   const modeSwitch: ModeSwitch | undefined = business && {
     label: "Business",
@@ -606,6 +620,8 @@ function Workbench({
             onReview={() => show("Threads")}
             onOpenThread={() => show("Threads")}
             onSwitchIdentity={switchIdentity}
+            talkPressed={talkPressed}
+            onTalkTaken={talkTaken}
           />
         )}
         {active === "Threads" && (

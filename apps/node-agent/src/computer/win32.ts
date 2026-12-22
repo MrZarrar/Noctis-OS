@@ -78,10 +78,9 @@ export function chord(value: string): string[] | undefined {
   const ok = parts.every(
     (part, i) => part in KEYS && (i === parts.length - 1 || MODIFIERS.has(part)),
   );
-  // The glance panel's approve and decline keys are the owner's alone, never an agent's.
-  const decides =
-    parts.includes("ctrl") && parts.includes("alt") && /^[yn]$/.test(parts.at(-1)!);
-  return ok && !decides ? parts : undefined;
+  // Approve, decline and talk (which opens the microphone) are the owner's alone, never an agent's.
+  const owners = parts.includes("ctrl") && parts.includes("alt") && /^[ynv]$/.test(parts.at(-1)!);
+  return ok && !owners ? parts : undefined;
 }
 
 /** MOUSEINPUT records: one that places the pointer, then each press and release. */

@@ -282,6 +282,8 @@ export function createGlanceController(
       desktop.hide(handle);
       return "hidden";
     }
+    // Its own Hide button leaves without passing here, so a move before that is kept now.
+    if (handle !== undefined) remember(handle);
     const monitors = desktop.monitors();
     const { rect } = choosePlacement(saved(), monitors);
     const target = handle ?? (await launch(rect));

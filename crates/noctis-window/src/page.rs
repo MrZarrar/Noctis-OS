@@ -145,8 +145,22 @@ pub fn maximized_event(maximized: bool) -> String {
     format!("window.__noctisDispatch?.(\"noctis:maximized\", {maximized});")
 }
 
-/// Keys the glance panel hears from anywhere, with Ctrl+Alt, so a controller paddle can send them.
-pub const GLANCE_KEYS: [(u8, &str); 3] = [(b'Y', "approve"), (b'N', "decline"), (b'J', "next")];
+/// Keys heard from anywhere, with Ctrl+Alt, so a controller paddle can send them. `TALK` is the
+/// main window's; the rest are the glance panel's.
+pub const KEYS: [(u8, &str); 4] = [
+    (b'Y', "approve"),
+    (b'N', "decline"),
+    (b'J', "next"),
+    (b'V', TALK),
+];
+pub const TALK: &str = "talk";
+
+/// Where the talk key sends the main window: Presence, listening. The same link again sends it.
+pub fn talk_link(core: &Url) -> Url {
+    let mut page = Role::App.page(core);
+    page.set_query(Some("talk"));
+    page
+}
 
 pub fn glance_key_event(name: &str) -> String {
     format!(
@@ -191,7 +205,7 @@ pub fn ask(role: Role, message: &str) -> Option<Ask> {
         "resize:sw" => Ask::Resize(Edge::SouthWest),
         "minimize" if role == Role::App => Ask::Minimize,
         "maximize" if role == Role::App => Ask::Maximize,
-        "close" if role == Role::App => Ask::Close,
+        "close" => Ask::Close,
         _ => return None,
     })
 }
@@ -229,13 +243,12 @@ mod tests {
         );
         assert_eq!(ask(Role::App, "resize:middle"), None);
         assert_eq!(ask(Role::App, "open:calc.exe"), None);
-        for (message, expected) in [
-            ("minimize", Ask::Minimize),
-            ("maximize", Ask::Maximize),
-            ("close", Ask::Close),
-        ] {
+        for (message, expected) in [("minimize", Ask::Minimize), ("maximize", Ask::Maximize)] {
             assert_eq!(ask(Role::App, message), Some(expected));
             assert_eq!(ask(Role::Glance, message), None);
+        }
+        for role in [Role::App, Role::Glance] {
+            assert_eq!(ask(role, "close"), Some(Ask::Close));
         }
     }
 
@@ -275,6 +288,10 @@ mod tests {
         assert_eq!(
             Role::App.page(&launch.core).as_str(),
             "https://core.example:8443/"
+        );
+        assert_eq!(
+            talk_link(&launch.core).as_str(),
+            "https://core.example:8443/?talk"
         );
         assert!(parse(&["file:///C:/noctis", "profile", "app"]).is_err());
         assert!(parse(&["https://core.example", "profile", "vault"]).is_err());

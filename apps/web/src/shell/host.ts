@@ -8,8 +8,8 @@ import { useEffect, useState } from "react";
  * inert.
  *
  * To the window, through `window.ipc.postMessage`: `ready`, `drag`,
- * `resize:<grip>`, and from `app` only `minimize`, `maximize` (toggles) and
- * `close` (hides). From the window, as events on `window`: `noctis:open` with a
+ * `resize:<grip>`, `close` (hides), and from `app` only `minimize` and
+ * `maximize` (toggles). From the window, as events on `window`: `noctis:open` with a
  * same-origin url to go to without a reload, and `noctis:maximized` with a boolean.
  */
 export type ShellWindow = "app" | "glance";

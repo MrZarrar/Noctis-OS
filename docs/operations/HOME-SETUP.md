@@ -508,6 +508,10 @@ Noctis and glance share the existing `%LOCALAPPDATA%\Noctis\glance-window` profi
 an HTTPS core or a loopback core and Windows' desktop microphone permission. The shell keeps desktop
 notifications disabled.
 
+**Talk to Vesper (Ctrl+Alt+V):** works from anywhere while Noctis is running, so a controller paddle can send it. The
+first press opens Presence and starts recording. The second press writes down what you said and sends it to Vesper in
+a new chat. If another program owns the combination, Noctis starts without it.
+
 ### The glance panel (Ctrl+Alt+G)
 
 A sheet of clear glass in the middle of monitor 2, with the desktop showing through. The Presence sphere sits in the
@@ -530,6 +534,8 @@ Both windows use the paired core. You can remove the old test `url` field from `
 
 The node opens the window hidden when it starts. Later presses show and hide it. When the panel is hidden, it stops
 drawing. When shown, the sphere, the orbit and the light move at 30 frames a second.
+
+The button in the top right corner hides it too, and the hotkey brings it back.
 
 **Placement:** it has no title bar. Drag it by any empty part of the glass, resize it from its edges, and the next show puts it back there (`glance-window.json` beside `glance.json`).
 While that monitor is unplugged it opens in the middle of the main one and keeps the saved place for when the

@@ -18,7 +18,12 @@ export function openShellLink(
   url: URL,
   openThread: (id: string) => void,
   select: (page: RailItem) => void,
+  talk: () => void,
 ): void {
+  if (url.searchParams.has("talk")) {
+    talk();
+    return;
+  }
   const thread = linkedThread(url.href);
   if (thread !== undefined) {
     openThread(thread);

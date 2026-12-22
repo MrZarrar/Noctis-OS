@@ -287,6 +287,20 @@ describe("createGlanceController", () => {
     expect(state.window?.rect).toEqual(moved);
   });
 
+  it("keeps a move made before the panel's own Hide button hid it", async () => {
+    const { state, desktop } = fakeDesktop();
+    const glance = createGlanceController(desktop, join(home(), "glance-window.json"), {
+      pollMs: 1,
+    });
+
+    await glance.prepare();
+    await glance.toggle();
+    const moved = { x: 2700, y: 400, width: 640, height: 800 };
+    state.window = { visible: false, rect: moved };
+    await glance.toggle();
+    expect(state.window).toEqual({ visible: true, rect: moved });
+  });
+
   it("does not save a place Windows chose while the monitors changed under a shown panel", async () => {
     const { state, desktop } = fakeDesktop();
     const path = join(home(), "glance-window.json");

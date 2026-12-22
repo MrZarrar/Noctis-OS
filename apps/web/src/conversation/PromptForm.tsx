@@ -44,6 +44,13 @@ export interface PromptFormProps {
    */
   transcribe?: ((audio: Blob) => Promise<string>) | undefined;
   /**
+   * The global talk key was pressed. The first press records; the next one sends what was
+   * said without a check, after `beforeSpoken`. `onTalkTaken` clears it, so it acts once.
+   */
+  talkPressed?: boolean;
+  onTalkTaken?: (() => void) | undefined;
+  beforeSpoken?: () => Promise<void>;
+  /**
    * The granted folders this turn could be pinned to. Empty means the core
    * chooses, which is what every send did before Slice 2 Part 2 — the page had
    * no way to name a root at all.
@@ -402,6 +409,9 @@ export function PromptForm({
   disabled,
   canAttach = false,
   transcribe,
+  talkPressed = false,
+  onTalkTaken,
+  beforeSpoken,
   roots = [],
   lockedTo,
   pinnedProvider,
@@ -451,14 +461,22 @@ export function PromptForm({
   const [talkError, setTalkError] = useState<string>();
   const recording = useRef<Awaited<ReturnType<typeof startDictation>>>();
   useEffect(() => () => recording.current?.cancel(), []);
-  const toggleTalk = async () => {
+  const opening = useRef(false);
+  /** Spoken with the talk key and written into the box, waiting to be sent. */
+  const [spoken, setSpoken] = useState(false);
+  const toggleTalk = async (send = false) => {
+    // A second press while the microphone opens must not start a second recording.
+    if (opening.current) return;
     setTalkError(undefined);
     if (talk === "idle") {
+      opening.current = true;
       try {
         recording.current = await startDictation();
         setTalk("listening");
       } catch {
         setTalkError("The microphone isn't available here. Check the browser's permission.");
+      } finally {
+        opening.current = false;
       }
       return;
     }
@@ -469,7 +487,10 @@ export function PromptForm({
     try {
       const words = await transcribe(await current.stop());
       if (words === "") setTalkError("Didn't catch anything. Try again a little closer.");
-      else setText((now) => (now.trim() === "" ? words : `${now.trimEnd()} ${words}`));
+      else {
+        setText((now) => (now.trim() === "" ? words : `${now.trimEnd()} ${words}`));
+        setSpoken(send);
+      }
       textareaRef.current?.focus();
     } catch (error) {
       setTalkError(error instanceof Error ? error.message : "Couldn't transcribe that");
@@ -569,6 +590,17 @@ export function PromptForm({
       }
     });
   };
+
+  useEffect(() => {
+    if (!talkPressed || disabled || transcribe === undefined) return;
+    onTalkTaken?.();
+    void toggleTalk(true);
+  }, [talkPressed, disabled, transcribe]);
+  useEffect(() => {
+    if (!spoken) return;
+    setSpoken(false);
+    void (beforeSpoken?.() ?? Promise.resolve()).then(submit);
+  }, [spoken]);
 
   const cannotSend =
     disabled || stopping || uploading > 0 || sendableText(text, files.length) === undefined;

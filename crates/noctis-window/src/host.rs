@@ -426,13 +426,13 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
     let hook = Rc::clone(&pressed);
     let event_loop = EventLoopBuilder::<Message>::with_user_event()
         .with_msg_hook(move |message| {
-            if let Some(key) = win32::glance_key(message) {
+            if let Some(key) = win32::global_key(message) {
                 hook.set(Some(key));
             }
             false
         })
         .build();
-    win32::register_glance_keys();
+    win32::register_keys();
     let proxy = event_loop.create_proxy();
     // The node locates this window by class and title and owns its placement.
     let window = bare_window()
@@ -469,6 +469,9 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
 
     event_loop.run(move |event, target, flow| {
         match event {
+            Event::UserEvent(Message::Ask(Role::Glance, Ask::Close)) => {
+                win32::hide_glance(&glance.window);
+            }
             Event::UserEvent(Message::Ask(Role::Glance, ask)) => glance.ask(ask),
             Event::UserEvent(Message::Ask(Role::App, ask)) => {
                 if let Some(app) = app.as_mut() {
@@ -536,6 +539,12 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
                     next_look = Instant::now() + LOOK;
                     glance.retry();
                 }
+                let mut key = pressed.take();
+                if key == Some(page::TALK) {
+                    key = None;
+                    links.push_back(page::talk_link(&launch.core));
+                    follow_link = true;
+                }
                 if std::mem::take(&mut follow_link) || requested_app {
                     if let Some(app) = app.as_mut() {
                         app.panel.show();
@@ -551,7 +560,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
                 }
                 glance.sync_visibility();
                 // A hidden panel decides nothing.
-                if let Some(key) = pressed.take().filter(|_| glance.drawing) {
+                if let Some(key) = key.filter(|_| glance.drawing) {
                     let _ = glance.view.evaluate_script(&page::glance_key_event(key));
                 }
                 if let Some(app) = app.as_mut() {

@@ -44,6 +44,9 @@ export interface PresenceProps {
   /** The whole thread, in Threads; Presence shows only the exchange in progress. */
   onOpenThread?: () => void;
   onSwitchIdentity?: (identityId: ConversationalIdentityId) => void;
+  /** The talk key, passed to the composer; what it records goes to a new chat. */
+  talkPressed?: boolean;
+  onTalkTaken?: () => void;
 }
 
 const STATE_WORDS = {
@@ -68,6 +71,8 @@ export function Presence({
   onOpenTaskThread,
   onOpenReminders,
   businessMode = false,
+  talkPressed = false,
+  onTalkTaken,
 }: PresenceProps): JSX.Element {
   // Only what was said from here, this visit: an exchange from yesterday is
   // history, which Threads keeps, not something to greet the owner with.
@@ -461,6 +466,11 @@ export function Presence({
             asleep={asleep}
             onWake={() => void identity.wake(identityId)}
             wakeWhileTyping={wakeWhileTyping}
+            talkPressed={talkPressed}
+            onTalkTaken={onTalkTaken}
+            beforeSpoken={async () => {
+              if (conversation.thread !== undefined) await conversation.startFresh();
+            }}
           />
           {/* Not mid-turn: the turn would carry on in a thread Presence had just let go of. */}
           {conversation.thread !== undefined && (state === "idle" || state === "listening") && (
