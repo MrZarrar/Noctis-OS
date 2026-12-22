@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from "react";
 
+import { shellWindow } from "../shell/host.js";
 import {
   focusLine,
   palette,
@@ -28,7 +29,7 @@ import { onFrame, reducedMotion } from "./ticker.js";
 /**
  * What Spotify is playing: a turning record under the clock and the lyrics
  * below the sphere. It listens to a bridge on this PC (`scripts/glance-music`),
- * off until the owner turns it on with the note button, and feeds the sound to
+ * on in the glance window unless the note button turned it off, and feeds the sound to
  * the aurora and the orbit through `light`.
  */
 
@@ -371,7 +372,11 @@ function Lyrics({ lines, clock }: { lines: Line[]; clock: RefObject<Clock> }): J
 }
 
 export function Music({ light }: { light: MutableRefObject<MusicLight> }): JSX.Element {
-  const [enabled, setEnabled] = useState(() => localStorage.getItem(SETTING) === "on");
+  const [enabled, setEnabled] = useState(() => {
+    // Running the setup was the opt-in, so the glance window starts with it on; a browser tab does not.
+    const saved = localStorage.getItem(SETTING);
+    return saved === null ? shellWindow() === "glance" : saved === "on";
+  });
   const { connected, song, clock, control } = useBridge(enabled, light);
   const toggle = (
     <Toggle

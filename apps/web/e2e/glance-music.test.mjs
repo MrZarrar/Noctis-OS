@@ -84,7 +84,23 @@ test("THE GATE (Glance music): playing, seeking, skipping, pausing, no lyrics an
     const sphereBottom = () =>
       page.locator(".glance-sphere").evaluate((sphere) => sphere.getBoundingClientRect().bottom);
 
-    // Off until the owner asks: no connection is even tried.
+    // The glance window starts with music on; no one has to find the button.
+    const shell = await browser.newPage();
+    let shellCalls = 0;
+    await shell.routeWebSocket(BRIDGE, () => (shellCalls += 1));
+    await shell.addInitScript(() => {
+      globalThis.__noctisWindow = "glance";
+      globalThis.ipc = { postMessage: () => undefined };
+    });
+    await shell.goto(URL);
+    await waitFor(
+      () => shellCalls,
+      (count) => count > 0,
+      "the glance window did not start with music on",
+    );
+    await shell.close();
+
+    // In a browser it is off until the owner asks: no connection is even tried.
     await page.goto(URL);
     await page.getByText("Glance panel music").waitFor();
     await page.waitForTimeout(1_500);

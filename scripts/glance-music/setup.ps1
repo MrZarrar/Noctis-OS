@@ -37,4 +37,4 @@ if ($LASTEXITCODE -ne 0) { throw 'Spicetify could not apply the change.' }
 
 # Without a byte order mark, which JSON.parse refuses.
 [IO.File]::WriteAllText($config, ($glance | ConvertTo-Json))
-Write-Output "Done. Restart the node, then press the note under the glance panel's clock."
+Write-Output "Done. Restart the node, then play a song and show the glance panel."

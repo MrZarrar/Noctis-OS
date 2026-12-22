@@ -545,7 +545,7 @@ every 3 seconds while Noctis is unreachable, and catches up from a fresh read wh
 
 While music plays, the aurora, the sphere and the motes move to the sound. With Spotify the aurora also takes the
 cover's colours, a record turns under the clock (point at it for the title and controls), and the lyrics are sung
-below the sphere. It is off until both of these are done:
+below the sphere. To set it up:
 
 1. Run the setup once. Spotify restarts. Then restart the node.
 
@@ -556,7 +556,7 @@ below the sphere. It is off until both of these are done:
    Add `-Lrclib` to look lyrics up on lrclib.net when Spicy Lyrics has none. That sends the site the song's name,
    artist, album and length.
 
-2. Move the pointer over the panel and select the note under the clock.
+2. Play a song and show the panel. Music starts on there; the note button beside the controls turns it off.
 
 **What runs:** the node starts `scripts/glance-music/bridge.mjs` (`"music": "spicy"` or `"lrclib"` in `glance.json`), a
 socket on 127.0.0.1:47637 that accepts only Spotify and the core's own address. While the panel is on screen it asks a
