@@ -86,6 +86,45 @@ uniform vec3 uViolet;
 uniform vec3 uBlue;
 uniform vec3 uLime;
 uniform vec3 uRed;
+uniform float uEyes;
+uniform float uVoice;
+// Which way it looks: round, up, and how far the head is tipped.
+uniform vec3 uGaze;
+// How open each lid is, how far the lower lid lifts in a smile, and the slant.
+uniform vec2 uLids;
+uniform float uSmile;
+uniform float uSlant;
+uniform vec2 uIris;
+
+vec3 turned(vec3 p) {
+  float c = cos(uGaze.x), s_ = sin(uGaze.x);
+  p = vec3(p.x * c - p.z * s_, p.y, p.x * s_ + p.z * c);
+  c = cos(uGaze.y); s_ = sin(uGaze.y);
+  p = vec3(p.x, p.y * c - p.z * s_, p.y * s_ + p.z * c);
+  c = cos(uGaze.z); s_ = sin(uGaze.z);
+  return vec3(p.x * c + p.y * s_, p.y * c - p.x * s_, p.z);
+}
+
+// One eye: how much of this point is in it, how near it is, and how much of the iris is here.
+vec3 eye(vec2 f, float side, float open) {
+  vec2 e = (f - vec2(side * 0.3, 0.1)) * vec2(side, 1.0);
+  // Outer corners sit higher, and the lids come to a point there.
+  e.y -= e.x * (0.13 + uSlant) + e.x * e.x * 0.5;
+  float q = e.x / (e.x > 0.0 ? 0.205 : 0.15);
+  float arch = pow(max(1.0 - q * q, 0.0), e.x > 0.0 ? 1.25 : 0.8);
+  float lid = 0.006 + 0.098 * open;
+  float top = lid * arch;
+  float low = -lid * 0.8 * arch + uSmile * lid * 1.5 * arch;
+  low = min(low, top - 0.012 * arch);
+  float out_ = max(max(e.y - top, low - e.y), abs(q) > 1.0 ? (abs(q) - 1.0) * 0.17 : -1.0);
+  float shape = smoothstep(0.009, -0.011, out_);
+  vec2 i = f - vec2(side * 0.3, 0.1 + 0.004) - uIris * vec2(0.055, 0.03);
+  float far = length(i);
+  // Light and not an eyeball: a hot point in a soft pool, which is what shows where it looks.
+  float iris = exp(-far * far * 1500.0) * 1.5 + exp(-far * far * 230.0) * 0.62;
+  return vec3(shape, exp(-max(out_, 0.0) * 17.0), iris * shape);
+}
+
 varying vec3 vNormalView;
 varying vec3 vView;
 varying vec3 vOut;
@@ -132,20 +171,42 @@ void main() {
   vec3 colour = deep + uHeart * pow(facing, 5.0) * (0.10 + 0.2 * uBeat) * uLight;
   colour += (lit + bloom) * mix(0.55, 1.0, facing);
 
-  if (uFace > 0.001 && vOut.z > 0.0) {
-    vec2 f = vOut.xy + 0.018 * vec2(sin(vOut.y * 14.0 + uTime * 3.0), sin(vOut.x * 11.0 - uTime * 2.6));
-    vec2 e1 = f - vec2(-0.34, 0.24), e2 = f - vec2(0.36, 0.27);
-    float eye = length(vec2(e1.x, (e1.y + e1.x * 0.38) * 2.7));
-    float other = length(vec2(e2.x, (e2.y - e2.x * 0.3) * 3.4));
-    float jag = abs(fract(f.x * 5.5) - 0.5) * 2.0 - 0.5;
-    float curve = f.y - (-0.4 + 0.8 * f.x * f.x + 0.16 * f.x) + jag * (0.05 + 0.07 * uBeat) * (1.0 - f.x * f.x * 2.6);
-    float ends = smoothstep(0.62, 0.5, abs(f.x));
-    float open = 0.006;
-    float grin = ends * (exp(-max(abs(curve) - open, 0.0) * 75.0) + 0.35 * exp(-abs(curve) * 16.0));
-    colour += uFace * (
-      uRed * (exp(-max(eye - 0.09, 0.0) * 24.0) * 2.2) +
-      uViolet * (exp(-max(other - 0.08, 0.0) * 24.0) * 2.8) +
-      uLime * grin * 1.5);
+  // The face is inside the drop and turns within it, so it slides round the curve as a head does.
+  vec3 h = turned(vOut);
+  if (h.z > 0.0) {
+    vec2 f = h.xy;
+    float front = smoothstep(0.0, 0.35, h.z);
+    if (uEyes > 0.001) {
+      vec3 one = eye(f, -1.0, uLids.x);
+      vec3 two = eye(f, 1.0, uLids.y);
+      float shape = max(one.x, two.x);
+      float glow = max(one.y, two.y);
+      // The flock parts round the eyes, so they are never lost in it.
+      colour *= 1.0 - 0.72 * uEyes * front * glow;
+      float seeing = max(one.z, two.z);
+      vec3 iris = mix(uHeart, vec3(0.93, 0.84, 1.0), 0.5);
+      colour += uEyes * front * (uHeart * shape * 0.95 + iris * seeing * 1.9 + uHeart * glow * glow * 0.5);
+      // A voice: one thin line of light under them.
+      float wide = 1.0 - smoothstep(0.1, 0.3, abs(f.x));
+      float wave = sin(f.x * 26.0 - uTime * 11.0) * 0.6 + sin(f.x * 41.0 + uTime * 15.0) * 0.4;
+      float line = abs(f.y + 0.34 - f.x * f.x * 0.55 - wave * wide * uBeat * 0.075);
+      colour += uVoice * front * wide * iris * (exp(-line * 95.0) * 1.3 + exp(-line * 20.0) * 0.22);
+    }
+    if (uFace > 0.001) {
+      f += 0.012 * vec2(sin(f.y * 14.0 + uTime * 3.0), sin(f.x * 11.0 - uTime * 2.6));
+      vec2 e1 = f - vec2(-0.34, 0.24), e2 = f - vec2(0.36, 0.27);
+      float left_ = length(vec2(e1.x, (e1.y + e1.x * 0.38) * 2.7 / max(uLids.x, 0.12)));
+      float right_ = length(vec2(e2.x, (e2.y - e2.x * 0.3) * 3.4 / max(uLids.y, 0.12)));
+      float jag = abs(fract(f.x * 5.5) - 0.5) * 2.0 - 0.5;
+      float curve = f.y - (-0.4 + 0.8 * f.x * f.x + 0.16 * f.x) +
+        jag * (0.05 + 0.07 * uBeat) * (1.0 - f.x * f.x * 2.6);
+      float grin = smoothstep(0.62, 0.5, abs(f.x)) *
+        (exp(-max(abs(curve) - 0.006, 0.0) * 75.0) + 0.35 * exp(-abs(curve) * 16.0));
+      colour += uFace * front * (
+        uRed * (exp(-max(left_ - 0.09, 0.0) * 24.0) * 2.2) +
+        uViolet * (exp(-max(right_ - 0.08, 0.0) * 24.0) * 2.8) +
+        uLime * grin * 1.5);
+    }
   }
 
   vec3 r = reflect(-v, n);

@@ -19,6 +19,10 @@ import {
  * wind into a vortex and, when the work goes on, break through the skin and
  * circle it before falling back in.
  *
+ * What makes it someone is the face: eyes that jump from one thing to the next
+ * and rest there, blink, lead the body when it turns, and settle on the owner
+ * when it is the owner's turn.
+ *
  * Each frame draws the flock into a texture, then the drop, which bends that
  * texture as glass would, then the particles that are outside it.
  */
@@ -78,6 +82,72 @@ const POSE: Record<IntelligenceState, Pose> = {
     pulse: 0,
   },
 };
+
+/** What the eyes do in each state. */
+interface Look {
+  open: number;
+  smile: number;
+  /** Positive lifts the outer corners, negative the inner ones, as in a question. */
+  slant: number;
+  /** The head tipped to one side. */
+  tip: number;
+  /** How much of the time it looks at the owner, 0 to 1. */
+  meets: number;
+  /** How far it looks away, round and up, and the middle height of those looks. */
+  roam: readonly [number, number, number];
+  /** The shortest and longest it rests on one thing, in seconds. */
+  rest: readonly [number, number];
+}
+
+const LOOK: Record<IntelligenceState, Look> = {
+  asleep: { open: 0, smile: 0, slant: 0, tip: 0.06, meets: 1, roam: [0, 0, 0], rest: [9, 9] },
+  idle: {
+    open: 0.72,
+    smile: 0.06,
+    slant: 0.06,
+    tip: 0,
+    meets: 0.45,
+    roam: [0.4, 0.14, 0.02],
+    rest: [1.1, 3.6],
+  },
+  listening: {
+    open: 0.92,
+    smile: 0,
+    slant: 0,
+    tip: 0.13,
+    meets: 0.92,
+    roam: [0.12, 0.08, 0],
+    rest: [1.6, 3.4],
+  },
+  thinking: {
+    open: 0.46,
+    smile: 0.1,
+    slant: 0.16,
+    tip: -0.05,
+    meets: 0.1,
+    roam: [0.36, 0.08, 0.17],
+    rest: [0.45, 1.5],
+  },
+  speaking: {
+    open: 0.82,
+    smile: 0.24,
+    slant: 0.04,
+    tip: 0.04,
+    meets: 0.78,
+    roam: [0.3, 0.12, 0.06],
+    rest: [0.9, 2.4],
+  },
+  waiting_for_approval: {
+    open: 0.86,
+    smile: 0,
+    slant: -0.1,
+    tip: 0.09,
+    meets: 1,
+    roam: [0, 0, 0],
+    rest: [2, 4],
+  },
+};
+const BLINK_S = 0.21;
 
 /** Follows a target and overshoots a little, which is what makes it feel like liquid. */
 class Spring {
@@ -190,6 +260,13 @@ export function createScene(
     uBlue: value(screen(BLUE)),
     uLime: value(screen("#b6ff3b")),
     uRed: value(screen("#ff3b5c")),
+    uEyes: value(0),
+    uVoice: value(0),
+    uGaze: value(new THREE.Vector3()),
+    uLids: value(new THREE.Vector2(0, 0)),
+    uSmile: value(0),
+    uSlant: value(0),
+    uIris: value(new THREE.Vector2()),
     uTurn: value(0),
     uVortex: value(0),
     uGather: value(0),
@@ -289,6 +366,18 @@ export function createScene(
   const size = new Spring(1, 60, 5);
   const yaw = new Spring(0, 14, 5);
   const pitch = new Spring(0, 14, 5);
+  // Eyes jump and stop; the head comes after them.
+  const eyeX = new Spring(0, 420, 36);
+  const eyeY = new Spring(0, 420, 36);
+  const tip = new Spring(0, 30, 7);
+  const lids = new Spring(0, 130, 17);
+  const smile = new Spring(0, 90, 15);
+  const slant = new Spring(0, 90, 15);
+  const aim = { x: 0, y: 0 };
+  let nextLook = 0;
+  let nextBlink = 2;
+  let blinked = -1;
+  let pleased = 0;
   const pointer = { x: 0, y: 0, near: 0, at: -Infinity };
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -388,6 +477,53 @@ export function createScene(
       }
     }
 
+    // Eyes. They choose something, jump to it and rest there; a big jump often takes a blink with it.
+    const look = LOOK[state];
+    const minding = now - pointer.at < 1800 && pointer.near > 0 && state !== "asleep";
+    if (elapsed > nextLook) {
+      nextLook = elapsed + look.rest[0] + Math.random() * (look.rest[1] - look.rest[0]);
+      const from = aim.x;
+      const meets = Math.random() < look.meets;
+      const small = (): number => (Math.random() - 0.5) * 0.05;
+      aim.x = meets ? small() : (Math.random() * 2 - 1) * look.roam[0];
+      aim.y = meets ? small() : look.roam[2] + (Math.random() * 2 - 1) * look.roam[1];
+      if (Math.abs(aim.x - from) > 0.4 && Math.random() < 0.6) nextBlink = elapsed;
+    }
+    if (moving && elapsed >= nextBlink && form === 1) {
+      blinked = elapsed;
+      // Now and then it blinks twice.
+      nextBlink = elapsed + (Math.random() < 0.16 ? 0.3 : 2.2 + Math.random() * 3.6);
+    }
+    const shut = (elapsed - blinked) / BLINK_S;
+    const lid = blinked >= 0 && shut < 1 ? Math.min(1, Math.abs(shut - 0.38) / 0.38) : 1;
+    // Closed until it has come together, then they open.
+    const awake = form > 0.93 || !moving ? 1 : 0;
+    const glad = elapsed < pleased ? 1 : 0;
+    const lookX = minding ? pointer.x * 0.52 : aim.x;
+    const lookY = minding ? -pointer.y * 0.26 : aim.y;
+    if (moving) {
+      const x = eyeX.to(lookX, delta);
+      const y = eyeY.to(lookY, delta);
+      u.uGaze.value.set(x * 0.72, y * 0.8, tip.to(look.tip, delta));
+      const open = Math.max(0, lids.to(awake * (look.open - outside * 0.25), delta)) * lid;
+      // The far eye narrows a little when it looks to the side.
+      u.uLids.value.set(open * (1 - Math.max(0, -x) * 0.22), open * (1 - Math.max(0, x) * 0.22));
+      u.uSmile.value = Math.max(0, smile.to(glad === 1 ? 0.8 : look.smile + outside * 0.3, delta));
+      u.uSlant.value = slant.to(glad === 1 ? 0 : look.slant, delta);
+      u.uIris.value.set(x * 1.6, y * 1.6);
+    } else {
+      u.uGaze.value.set(0, 0, look.tip);
+      u.uLids.value.setScalar(look.open);
+      u.uSmile.value = look.smile;
+      u.uSlant.value = look.slant;
+    }
+    const eyes =
+      profile.jester === undefined
+        ? THREE.MathUtils.smoothstep(form, 0.84, 0.97) * (state === "asleep" ? 0.35 : 1)
+        : 0;
+    u.uEyes.value += (eyes - u.uEyes.value) * share(6);
+    u.uVoice.value += ((state === "speaking" ? 1 : 0) - u.uVoice.value) * share(7);
+
     // Drawn towards the owner while it listens, and a little towards a pointer that comes near.
     const near = now - pointer.at < 1800 && state !== "asleep" ? pointer.near : 0;
     const listening = target.gather;
@@ -406,8 +542,8 @@ export function createScene(
     body.visible = grown > 0.01;
 
     world.rotation.set(
-      moving ? pitch.to(pointer.y * near * 0.25, delta) : 0.1,
-      moving ? yaw.to(pointer.x * near * 0.35, delta) : 0.2,
+      moving ? pitch.to(-lookY * 0.55, delta) : 0,
+      moving ? yaw.to(lookX * 0.6, delta) : 0,
       0,
     );
     world.position.y = Math.sin(elapsed * 0.6) * 0.045;
@@ -439,7 +575,8 @@ export function createScene(
     frame = 0;
     if (!animate()) return;
     const resting = (state === "idle" || state === "asleep") && forming >= WAKE_S;
-    const busy = Math.abs(squash.value) > 0.012 || now - pointer.at < 1800;
+    const busy =
+      Math.abs(squash.value) > 0.012 || elapsed - blinked < BLINK_S || now - pointer.at < 1800;
     const cap = resting && !busy ? RESTING_FPS : Infinity;
     // A little early counts as due, or a 60 Hz screen would settle on every third frame.
     if (now - lastTime >= 1000 / Math.min(cap, maxFps ?? Infinity) - 4) render(now);
@@ -516,9 +653,14 @@ export function createScene(
         const working = state === "thinking" || state === "speaking";
         if (state === "asleep") wake();
         // Finished: everything drops back in and the liquid takes the weight.
-        else if (working && nextState === "idle") strike(0, 1, 0.15, 1.15);
-        else strike(0, 0.3, 1, 0.6);
+        else if (working && nextState === "idle") {
+          strike(0, 1, 0.15, 1.15);
+          pleased = elapsed + 1.7;
+        } else strike(0, 0.3, 1, 0.6);
         inState = 0;
+        // Its attention changes at once, and the lids say so.
+        nextLook = elapsed;
+        nextBlink = elapsed + 0.05;
       }
       state = nextState;
       profile = nextProfile;
