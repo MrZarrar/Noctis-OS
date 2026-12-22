@@ -11,15 +11,16 @@ export interface Stage {
   ry: number;
 }
 
-export function stageFor(width: number, height: number): Stage {
+/** `lift` goes from 0 to 1 as the sphere and its orbit draw up to make room for lyrics below. */
+export function stageFor(width: number, height: number, lift = 0): Stage {
   return {
     width,
     height,
     cx: width / 2,
-    cy: height * 0.42,
-    sphere: Math.min(width * 0.47, height * 0.66),
+    cy: height * (0.42 - lift * 0.07),
+    sphere: Math.min(width * 0.47, height * 0.66) * (1 - lift * 0.28),
     rx: Math.min(width * 0.365, 640),
-    ry: height * 0.15,
+    ry: height * (0.15 - lift * 0.035),
   };
 }
 

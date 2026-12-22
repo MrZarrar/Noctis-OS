@@ -541,6 +541,36 @@ every 3 seconds while Noctis is unreachable, and catches up from a fresh read wh
 
 **Turn it off:** set `"enabled": false` or delete `glance.json`, and restart the node.
 
+#### Music on the panel
+
+While music plays, the aurora, the sphere and the motes move to the sound. With Spotify the aurora also takes the
+cover's colours, a record turns under the clock (point at it for the title and controls), and the lyrics are sung
+below the sphere. It is off until both of these are done:
+
+1. Run the setup once. Spotify restarts. Then restart the node.
+
+   ```powershell
+   powershell -NoProfile -File .\scripts\glance-music\setup.ps1
+   ```
+
+   Add `-Lrclib` to look lyrics up on lrclib.net when Spicy Lyrics has none. That sends the site the song's name,
+   artist, album and length.
+
+2. Move the pointer over the panel and select the note under the clock.
+
+**What runs:** the node starts `scripts/glance-music/bridge.mjs` (`"music": "spicy"` or `"lrclib"` in `glance.json`), a
+socket on 127.0.0.1:47637 that accepts only Spotify and the core's own address. While the panel is on screen it asks a
+Spicetify extension what is playing and runs `noctis-levels.exe`, which measures the sound going to the default output.
+That is everything the PC plays, never the microphone, and only four numbers leave the program. Nothing is stored and
+the core sees none of it. Hidden, all of it stops.
+
+**Lyrics** come from what Spicy Lyrics has stored on this PC. It fetches a song only while one of its own views is open
+(its page, its pop-up, or its card in Now Playing), and keeps it for a few days. Leave its card open in Now Playing
+and every song it knows is covered.
+
+**Take it away:** the same script with `-Remove`, then restart the node. After a Spotify update, `spicetify backup apply`
+brings the extension back with the rest of Spicetify.
+
 ## 9. Steering a running turn
 
 A message sent while a Claude or Codex turn is still working now reaches that turn. The node on this PC runs the

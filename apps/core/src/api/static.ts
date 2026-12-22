@@ -197,12 +197,20 @@ const CONTENT_SECURITY_POLICY = `${BASE_POLICY}; img-src 'self' blob:; media-src
 export function pageSecurityPolicy(
   gatewayOrigins: readonly string[],
   videoEditorOrigin?: string,
+  glance = false,
 ): string {
-  const base =
+  let base =
     gatewayOrigins.length === 0
       ? CONTENT_SECURITY_POLICY
       : `${BASE_POLICY}; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: ${gatewayOrigins.join(" ")}`;
 
+  // Only the Glance document can reach the optional local playback bridge.
+  if (glance) {
+    base +=
+      gatewayOrigins.length === 0
+        ? "; connect-src 'self' ws://127.0.0.1:47637"
+        : " ws://127.0.0.1:47637";
+  }
   return videoEditorOrigin === undefined ? base : `${base}; frame-src 'self' ${videoEditorOrigin}`;
 }
 

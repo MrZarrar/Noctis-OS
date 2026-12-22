@@ -1,8 +1,9 @@
 import { IntelligenceRenderer, semantic } from "@noctis/ui";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type MutableRefObject } from "react";
 
 import { since, type GlanceView, type RunningRow } from "./model.js";
+import type { MusicLight } from "./music.js";
 import { orbitAngle, place, stageFor, toward, type Stage } from "./path.js";
 import { onFrame } from "./ticker.js";
 import { AMBER, OUTCOME } from "./tones.js";
@@ -24,7 +25,7 @@ const STATUS_TONE: Record<RunningRow["status"], string> = {
 };
 
 /** Motes sit at a fixed random place on one of the rings and drift round it. */
-const MOTES = Array.from({ length: 70 }, (_, index) => {
+const MOTES = Array.from({ length: 170 }, (_, index) => {
   const random = (salt: number): number => {
     const value = Math.sin(index * 91.7 + salt * 37.3) * 43758.5453;
     return value - Math.floor(value);
@@ -38,6 +39,8 @@ const MOTES = Array.from({ length: 70 }, (_, index) => {
     twinkle: random(7) * 6.28,
   };
 });
+/** Motes beyond these are there only for the treble to light up. */
+const RESTING_MOTES = 70;
 
 function ringPath(context: CanvasRenderingContext2D, stage: Stage, reach: number): void {
   context.beginPath();
@@ -56,6 +59,7 @@ function drawSky(
   stage: Stage,
   seconds: number,
   stars: readonly { tone: string; fresh: number }[],
+  music: MusicLight,
 ): void {
   context.clearRect(0, 0, stage.width, stage.height);
   context.lineWidth = 1;
@@ -76,18 +80,26 @@ function drawSky(
     context.fillRect(at.x - 1, at.y - 1, 2, 2);
   }
 
-  for (const mote of MOTES) {
+  // Treble makes the motes glitter, each in its own time, and brings out finer ones.
+  const shimmer = music.high * music.presence;
+  for (const [index, mote] of MOTES.entries()) {
+    const extra = index >= RESTING_MOTES;
+    if (extra && shimmer < 0.02) break;
     const at = place(
       { ...stage, rx: stage.rx * mote.reach, ry: stage.ry * mote.reach },
       mote.start + seconds * mote.speed,
     );
-    const glow = 0.18 + 0.34 * (0.5 + 0.5 * Math.sin(seconds * 0.9 + mote.twinkle));
+    const glint =
+      shimmer * Math.max(0, Math.sin(seconds * (5 + mote.size * 3) + mote.twinkle)) ** 3;
+    const glow = extra
+      ? glint
+      : 0.18 + 0.34 * (0.5 + 0.5 * Math.sin(seconds * 0.9 + mote.twinkle)) + glint * 0.5;
     context.fillStyle = `rgba(222, 234, 255, ${String(glow)})`;
     context.beginPath();
     context.arc(
       at.x,
       at.y + mote.lift + Math.sin(seconds * 0.25 + mote.twinkle) * 8,
-      mote.size,
+      extra ? mote.size * 0.7 : mote.size * (1 + glint * 0.5),
       0,
       6.2832,
     );
@@ -140,7 +152,15 @@ function Card({ row, now }: { row: RunningRow; now: number }): JSX.Element {
   );
 }
 
-export function Orbit({ view, now }: { view: GlanceView | undefined; now: number }): JSX.Element {
+export function Orbit({
+  view,
+  now,
+  music,
+}: {
+  view: GlanceView | undefined;
+  now: number;
+  music: MutableRefObject<MusicLight>;
+}): JSX.Element {
   const hostRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sphereRef = useRef<HTMLDivElement>(null);
@@ -183,6 +203,8 @@ export function Orbit({ view, now }: { view: GlanceView | undefined; now: number
     });
 
     const draw = (seconds: number, delta: number): void => {
+      const sound = music.current;
+      stage = stageFor(stage.width, stage.height, sound.lift);
       // A card under the pointer holds still, so it can be clicked.
       if (!held.current) drift += delta;
       const clock = performance.now() / 1000;
@@ -194,10 +216,16 @@ export function Orbit({ view, now }: { view: GlanceView | undefined; now: number
           tone: star.tone,
           fresh: Math.max(0, 1 - (clock - star.born) / 6),
         })),
+        sound,
       );
       const sphere = sphereRef.current;
       if (sphere !== null) {
-        const breath = 1 + Math.sin(seconds * 0.55) * 0.018;
+        // Its own slow breath, deepened by the bass with a small push on each kick.
+        const push = Math.max(...sound.kicks) ** 4;
+        const breath =
+          1 +
+          Math.sin(seconds * 0.55) * 0.018 +
+          (sound.low * 0.045 + push * 0.022) * sound.presence;
         sphere.style.width = `${String(stage.sphere)}px`;
         sphere.style.height = `${String(stage.sphere)}px`;
         sphere.style.transform = `translate(${String(stage.cx - stage.sphere / 2)}px, ${String(
@@ -240,7 +268,7 @@ export function Orbit({ view, now }: { view: GlanceView | undefined; now: number
       observer.disconnect();
       stop();
     };
-  }, []);
+  }, [music]);
 
   return (
     <section
@@ -261,6 +289,10 @@ export function Orbit({ view, now }: { view: GlanceView | undefined; now: number
           state={view?.mood ?? "idle"}
           maxFps={30}
           solid
+          level={() =>
+            (music.current.low * 0.6 + Math.max(...music.current.kicks) ** 4 * 0.5) *
+            music.current.presence
+          }
         />
       </div>
       <ul>

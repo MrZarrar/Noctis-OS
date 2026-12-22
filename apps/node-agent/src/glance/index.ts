@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join, win32 as winPath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
@@ -15,7 +16,8 @@ import { inInteractiveSession } from "../screen/view.js";
  * The glance panel's window on this PC: one see-through window
  * (`crates/noctis-window`) showing `?screen=Glance`, shown and hidden by a global hotkey without taking the focus
  * from whatever is in front (a game, usually). Off unless `glance.json` beside
- * `node.json` says `{ "enabled": true }`; `hotkey` changes the key (Ctrl+Alt+G).
+ * `node.json` says `{ "enabled": true }`; `hotkey` changes the key (Ctrl+Alt+G)
+ * and `music` runs the local bridge that lets the panel follow Spotify (`scripts/glance-music`).
  * Where the owner leaves the window is kept in `glance-window.json`.
  */
 
@@ -73,6 +75,8 @@ const ConfigSchema = z
       .string()
       .refine((value) => parseHotkey(value) !== undefined)
       .optional(),
+    /** Where lyrics come from: Spicy Lyrics' own store, or LRCLIB as well when that has none. */
+    music: z.enum(["spicy", "lrclib"]).optional(),
     // Accept older configs while both windows always use the paired core.
     url: z.unknown().optional(),
   })
@@ -80,6 +84,7 @@ const ConfigSchema = z
 
 export interface GlanceConfig {
   hotkey: string;
+  music?: "spicy" | "lrclib" | undefined;
   url: string;
   placementPath: string;
 }
@@ -105,6 +110,7 @@ export function readGlanceConfig(
   if (!config.enabled) return undefined;
   return {
     hotkey: config.hotkey ?? DEFAULT_HOTKEY,
+    music: config.music,
     url: coreUrl,
     placementPath: join(home, "glance-window.json"),
   };
@@ -520,6 +526,41 @@ function fileLog(path: string, log: AgentLogger): AgentLogger {
   };
 }
 
+/** Keeps the music bridge running while the node does. It leaves by itself when the node goes. */
+function keepMusicBridge(
+  music: NonNullable<GlanceConfig["music"]>,
+  coreUrl: string,
+  log: AgentLogger,
+): () => void {
+  const script = fileURLToPath(
+    new URL("../../../../scripts/glance-music/bridge.mjs", import.meta.url),
+  );
+  let retry: NodeJS.Timeout | undefined;
+  let stopped = false;
+  let bridge: ReturnType<typeof spawn>;
+  const start = (): void => {
+    bridge = spawn(
+      process.execPath,
+      [script, coreUrl, ...(music === "lrclib" ? ["--lrclib"] : [])],
+      { windowsHide: true, stdio: ["ignore", "ignore", "ignore", "ipc"] },
+    );
+    bridge.on("error", () => undefined);
+    bridge.on("exit", (code) => {
+      if (stopped) return;
+      // After a quick restart the old node's bridge may hold the port for a moment.
+      log("warn", "the glance music bridge stopped; starting it again", { code });
+      retry = setTimeout(start, 5_000);
+    });
+  };
+  start();
+  log("info", "glance music bridge started", { music });
+  return () => {
+    stopped = true;
+    clearTimeout(retry);
+    bridge.kill();
+  };
+}
+
 export function noctisWindowLaunch(
   coreUrl: string,
   role: "app" | "glance",
@@ -591,5 +632,13 @@ export async function startGlance(
       log("info", "glance panel ready", { hotkey });
     },
   });
-  return { show: () => request(false), stop };
+  const stopMusic =
+    config.music === undefined ? undefined : keepMusicBridge(config.music, config.url, log);
+  return {
+    show: () => request(false),
+    stop: () => {
+      stop();
+      stopMusic?.();
+    },
+  };
 }

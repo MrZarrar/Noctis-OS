@@ -1,12 +1,19 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type MutableRefObject } from "react";
 
 import type { GlanceView } from "./model.js";
+import type { MusicLight } from "./music.js";
+import { stageFor } from "./path.js";
 import { onFrame } from "./ticker.js";
 
 /**
  * Slow curtains of light across the glass. Cool and thin when Noctis is quiet,
  * greener and fuller while it works, warm when something needs the owner. Drawn
  * with real transparency, so the desktop shows between and through the ribbons.
+ *
+ * While something plays it moves to the sound: bass swells the curtains, the
+ * midrange draws the middle ones taller, each kick leaves the sphere as a soft
+ * ring, and a drop sends colour across the glass. While Spotify plays it also
+ * takes the cover's colours. In silence every one of those terms is zero.
  */
 
 type Rgb = readonly [number, number, number];
@@ -56,6 +63,10 @@ uniform float pulse;
 uniform vec3 one;
 uniform vec3 two;
 uniform vec3 three;
+uniform vec2 heart;
+uniform vec3 sound;
+uniform vec4 kicks;
+uniform float drop;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -73,11 +84,23 @@ float fbm(vec2 p) {
 float curtain(vec2 uv, float base, float drift, float seed) {
   float hem = base + (fbm(vec2(uv.x * 1.6 + time * drift, seed)) - 0.5) * 0.5
                    + sin(uv.x * 3.2 + time * drift * 1.7 + seed) * 0.05;
+  float middle = exp(-pow(abs(uv.x - 0.5) * 3.4, 2.0));
+  float reach = 1.0 + sound.x * 0.45 + sound.y * middle * 1.5;
+  hem -= sound.x * 0.035;
   float above = uv.y - hem;
-  float fall = above > 0.0 ? exp(-above * 4.6) : exp(above * 26.0);
+  float fall = above > 0.0 ? exp(-above * 4.6 / reach) : exp(above * 26.0 / (1.0 + sound.x * 0.8));
   float streaks = 0.5 + 0.5 * fbm(vec2(uv.x * 16.0 + time * drift * 3.0, uv.y * 0.6 + seed));
+  streaks *= 1.0 + sound.y * middle * (streaks - 0.55) * 1.6;
   float patches = smoothstep(0.3, 0.78, fbm(vec2(uv.x * 1.3 - time * drift * 0.8, seed + 20.0)));
   return fall * streaks * patches;
+}
+
+// A kick on its way out from the sphere's edge, fading as it goes.
+float kick(float ring, float life) {
+  float gone = 1.0 - life;
+  float front = 0.2 + (1.0 - life * life) * 0.62;
+  float from = (ring - front) * (11.0 - gone * 5.0);
+  return exp(-from * from) * life * life * smoothstep(0.0, 0.12, gone);
 }
 
 void main() {
@@ -87,9 +110,21 @@ void main() {
   float c = curtain(uv, 0.66, 0.05, 9.0) * 0.6;
   vec3 light = one * a + two * b + three * c;
   // Something finished: one soft ring of light, out from the sphere.
-  float ring = length((uv - vec2(0.5, 0.59)) * vec2(size.x / size.y, 1.0));
+  float ring = length((uv - heart) * vec2(size.x / size.y, 1.0));
   float wave = pulse > 0.0 ? exp(-pow((ring - (1.0 - pulse) * 1.3) * 7.0, 2.0)) * pulse : 0.0;
   light += three * wave * 0.55;
+  light *= 1.0 + sound.x * 0.4;
+  light += one * exp(-ring * ring * 11.0) * sound.x * 0.2;
+  light += mix(one, three, 0.6) * 0.5 *
+           (kick(ring, kicks.x) + kick(ring, kicks.y) + kick(ring, kicks.z) + kick(ring, kicks.w));
+  // A drop: a broad front of light, streaked like the curtains, with the second colour behind it.
+  if (drop > 0.0) {
+    float behind = (1.0 - drop * drop) * 1.9 - 0.1 - ring;
+    float crest = exp(-behind * behind * 13.0);
+    float wake = smoothstep(-0.16, 0.3, behind) * exp(-max(behind, 0.0) * 2.4);
+    float grain = 0.45 + 0.75 * fbm(vec2(uv.x * 9.0 + time * 0.1, uv.y * 1.6));
+    light += (three * crest * 0.38 + mix(two, one, 0.35) * wake * 0.32) * grain * smoothstep(0.0, 0.35, drop);
+  }
   // Gone before the edge, so the light belongs to the glass and is not cut off by it.
   vec2 edge = smoothstep(0.0, 0.24, uv) * smoothstep(0.0, 0.24, 1.0 - uv);
   light *= strength * edge.x * edge.y;
@@ -125,10 +160,12 @@ const SCALE = 0.5;
 export function Aurora({
   mood,
   finishes,
+  music,
 }: {
   mood: GlanceView["mood"];
   /** Goes up by one each time something finishes. */
   finishes: number;
+  music: MutableRefObject<MusicLight>;
 }): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const look = useRef(LOOKS[mood]);
@@ -161,6 +198,7 @@ export function Aurora({
     const at = (name: string) => gl.getUniformLocation(made, name);
     const [size, time, strength, wave] = [at("size"), at("time"), at("strength"), at("pulse")];
     const slots = [at("one"), at("two"), at("three")];
+    const [heart, sound, kicks, drop] = [at("heart"), at("sound"), at("kicks"), at("drop")];
 
     // What is on screen now, eased toward the mood so a change drifts in over a few seconds.
     let shown = {
@@ -177,16 +215,18 @@ export function Aurora({
         canvas.height = height;
         gl.viewport(0, 0, width, height);
       }
+      const heard = music.current;
+      const target = (heard.playing ? heard.colours : undefined) ?? look.current.colours;
       const share = 1 - Math.exp(-delta * 0.9);
       const ease = (from: number, to: number) => from + (to - from) * share;
       shown = {
         colours: shown.colours.map((colour, i) =>
-          colour.map((value, channel) => ease(value, look.current.colours[i]![channel]!)),
+          colour.map((value, channel) => ease(value, target[i]![channel]!)),
         ),
         strength: ease(shown.strength, look.current.strength),
         speed: ease(shown.speed, look.current.speed),
       };
-      clock += delta * shown.speed;
+      clock += delta * shown.speed * (1 + heard.low * 0.9);
       pulse.current = Math.max(0, pulse.current - delta / 3.2);
       gl.uniform2f(size, width, height);
       gl.uniform1f(time, clock + 40);
@@ -195,10 +235,15 @@ export function Aurora({
       shown.colours.forEach((colour, i) => {
         gl.uniform3f(slots[i]!, colour[0]!, colour[1]!, colour[2]!);
       });
+      const stage = stageFor(1, 1, heard.lift);
+      gl.uniform2f(heart, stage.cx, 1 - stage.cy);
+      gl.uniform3f(sound, heard.low, heard.mid, heard.high);
+      gl.uniform4f(kicks, ...heard.kicks);
+      gl.uniform1f(drop, heard.drop);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     });
     return stop;
-  }, []);
+  }, [music]);
 
   return <canvas ref={canvasRef} aria-hidden className="glance-aurora" />;
 }

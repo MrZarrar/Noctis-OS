@@ -366,3 +366,13 @@ describe("pageSecurityPolicy (Task 3.9)", () => {
     expect(policy).toContain("frame-src 'self' http://100.70.27.11:7700");
   });
 });
+
+it("only the Glance document can connect to the local music bridge", () => {
+  expect(pageSecurityPolicy([])).not.toContain("127.0.0.1:47637");
+  expect(pageSecurityPolicy([], undefined, true)).toContain(
+    "connect-src 'self' ws://127.0.0.1:47637",
+  );
+  expect(pageSecurityPolicy(["wss://gw.example"], undefined, true)).toContain(
+    "wss://gw.example ws://127.0.0.1:47637",
+  );
+});

@@ -3028,6 +3028,7 @@ export async function handleRequest(
         pageSecurityPolicy(
           (remoteFor(deps)?.targets ?? []).map((target) => new URL(target.gatewayUrl).origin),
           deps.config.videoEditorOrigin,
+          url.pathname === "/" && url.searchParams.get("screen") === "Glance",
         ),
       );
       return;

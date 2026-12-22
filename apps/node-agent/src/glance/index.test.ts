@@ -86,6 +86,17 @@ describe("readGlanceConfig", () => {
     );
   });
 
+  it("runs the music bridge only when asked, and refuses a source it does not know", () => {
+    const dir = home();
+    const read = (music?: string) => {
+      writeFileSync(join(dir, "glance.json"), JSON.stringify({ enabled: true, music }));
+      return readGlanceConfig({ NOCTIS_NODE_HOME: dir }, "https://core.example")?.music;
+    };
+    expect(read()).toBeUndefined();
+    expect(read("lrclib")).toBe("lrclib");
+    expect(() => read("else")).toThrow("invalid glance.json");
+  });
+
   it("uses the paired core even when an old config contains a test URL", () => {
     const dir = home();
     writeFileSync(

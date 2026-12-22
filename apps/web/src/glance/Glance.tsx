@@ -16,7 +16,9 @@ import {
   type NeedRow,
   type TodoRow,
 } from "./model.js";
+import { hear, quietLight } from "./music.js";
 import { Orbit } from "./Orbit.js";
+import { Music } from "./Player.js";
 import { onFrame } from "./ticker.js";
 import { AMBER, OUTCOME } from "./tones.js";
 import { useGlance } from "./useGlance.js";
@@ -190,11 +192,13 @@ export function Glance({ transport }: { transport: CoreTransport | undefined }):
   const trusted = fresh.level === "live" || fresh.level === "connecting";
   const finishes = useFinishes(view?.finished);
   const paneRef = useRef<HTMLElement>(null);
+  const music = useRef(quietLight());
 
-  // The light that slides round the glass edge.
+  // What is playing, eased once for everything that moves to it, and the light that slides round the glass edge.
   useEffect(
     () =>
-      onFrame((seconds) => {
+      onFrame((seconds, delta) => {
+        hear(music.current, performance.now(), delta);
         paneRef.current?.style.setProperty("--sheen", `${((seconds * 14) % 360).toFixed(1)}deg`);
       }),
     [],
@@ -206,15 +210,19 @@ export function Glance({ transport }: { transport: CoreTransport | undefined }):
       data-glance={fresh.level}
       className={trusted ? "glance" : "glance glance-doubtful"}
       onPointerDown={(event) => {
-        // The glass has no title bar: anywhere that is not a link moves it.
-        if (event.button === 0 && (event.target as Element).closest("a, [data-grip]") === null) {
+        // The glass has no title bar: anywhere that is not a link or a button moves it.
+        if (
+          event.button === 0 &&
+          (event.target as Element).closest("a, button, [data-grip]") === null
+        ) {
           dragWindow();
         }
       }}
     >
-      <Aurora mood={view?.mood ?? "idle"} finishes={finishes} />
+      <Aurora mood={view?.mood ?? "idle"} finishes={finishes} music={music} />
       <div className="glance-shade" aria-hidden />
-      <Orbit view={view} now={now} />
+      <Orbit view={view} now={now} music={music} />
+      <Music light={music} />
 
       <header>
         <Clock now={now} />

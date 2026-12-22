@@ -26,6 +26,18 @@ describe("the orbit", () => {
     }
   });
 
+  it("clears the lyrics' three lines once it has lifted, and is unmoved without them", () => {
+    expect(stageFor(1360, 900, 0)).toEqual(stage);
+    const lifted = stageFor(1360, 900, 1);
+    // Where music.css puts the line above the one being sung.
+    const lyricsTop = 900 * 0.638 - 42 - 14;
+    for (let step = 0; step < 200; step += 1) {
+      const at = place(lifted, (step / 200) * Math.PI * 2);
+      // A card also bobs by 4 pixels.
+      expect(at.y + HALF.height * at.scale + 4).toBeLessThan(lyricsTop);
+    }
+  });
+
   it("spends most of its time in front, where a card can be read", () => {
     const looks = Array.from({ length: 1000 }, (_, step) =>
       place(stage, orbitAngle(step / 10, 0, 1)),
