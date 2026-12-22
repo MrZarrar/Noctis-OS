@@ -46,6 +46,8 @@ const CAMERA = 8.6;
 const RADIUS = 1.58;
 /** At rest it moves slowly, so half the frames look the same. */
 const RESTING_FPS = 30;
+/** Moving to music, whatever `maxFps` says: a kick is too quick for less. */
+const HEARD_FPS = 60;
 const WAKE_S = 3.4;
 /** Hidden for this long, coming back is an arrival and it wakes again. */
 const AWAY_MS = 30_000;
@@ -581,9 +583,12 @@ export function createScene(
     if (!animate()) return;
     const resting = (state === "idle" || state === "asleep") && forming >= WAKE_S;
     const busy = now - pointer.at < 1800 && pointer.near > 0;
-    const cap = resting && !busy ? RESTING_FPS : Infinity;
+    const heard = (level?.() ?? 0) > 0.02;
+    const cap = heard
+      ? HEARD_FPS
+      : Math.min(resting && !busy ? RESTING_FPS : Infinity, maxFps ?? Infinity);
     // A little early counts as due, or a 60 Hz screen would settle on every third frame.
-    if (now - lastTime >= 1000 / Math.min(cap, maxFps ?? Infinity) - 4) render(now);
+    if (now - lastTime >= 1000 / cap - 4) render(now);
     frame = requestAnimationFrame(tick);
   };
   const reconcile = (): void => {

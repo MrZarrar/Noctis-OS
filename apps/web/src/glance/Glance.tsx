@@ -20,7 +20,7 @@ import {
 import { hear, quietLight } from "./music.js";
 import { Orbit } from "./Orbit.js";
 import { Music } from "./Player.js";
-import { onFrame } from "./ticker.js";
+import { onFrame, setPlaying } from "./ticker.js";
 import { AMBER, OUTCOME } from "./tones.js";
 import { useGlance } from "./useGlance.js";
 
@@ -228,6 +228,7 @@ export function Glance({ transport }: { transport: CoreTransport | undefined }):
     () =>
       onFrame((seconds, delta) => {
         hear(music.current, performance.now(), delta);
+        setPlaying(music.current.presence > 0.02);
         paneRef.current?.style.setProperty("--sheen", `${((seconds * 14) % 360).toFixed(1)}deg`);
       }),
     [],
