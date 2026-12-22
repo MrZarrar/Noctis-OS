@@ -81,8 +81,11 @@
 .noctis-personal [data-panel-composer] {
   --chrome: linear-gradient(125deg, #c1eeff21, transparent 35%, #8092ff0f), #060d23a6;
 }
+/* Frost and no lens here: Chromium draws a backdrop bent by an SVG filter over the
+   element's own contents once one of them is an iframe, which blurs the whole panel. */
 .noctis-personal [data-panel-window],
 .noctis-personal dialog:not(.palace-desk) {
+  --lens: var(--frost);
   --chrome:
     radial-gradient(ellipse at top left, #94cfff26, transparent 72%),
     linear-gradient(148deg, #101c35c9, #090c1bda);
