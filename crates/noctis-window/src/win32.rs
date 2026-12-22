@@ -9,11 +9,14 @@ use tao::window::{Icon, Window};
 use url::Url;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2PermissionRequestedEventArgs3, ICoreWebView2Profile4, ICoreWebView2_13,
-    COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
-    COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY,
+    ICoreWebView2_18, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+    COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+    COREWEBVIEW2_PERMISSION_STATE_DENY,
 };
 use webview2_com::{
-    take_pwstr, PermissionRequestedEventHandler, SetPermissionStateCompletedHandler,
+    take_pwstr, LaunchingExternalUriSchemeEventHandler, NavigationStartingEventHandler,
+    PermissionRequestedEventHandler, SetPermissionStateCompletedHandler,
+    WindowCloseRequestedEventHandler,
 };
 use windows_core::{Interface, HSTRING, PWSTR};
 use windows_sys::Win32::Foundation::RECT;
@@ -28,7 +31,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use wry::{WebView, WebViewExtWindows};
 
 use crate::bounds::{Monitor, Placement, Rect};
-use crate::page::{same_origin, Role};
+use crate::page::{popout_navigation, same_origin, Link, Role, View};
 
 pub const MIN_SIZE: LogicalSize<u32> = LogicalSize::new(900, 620);
 
@@ -115,7 +118,7 @@ pub fn icon() -> Result<Icon, Box<dyn Error>> {
     )?)
 }
 
-pub fn permissions(view: &WebView, core: &Url, role: Role) -> Result<(), Box<dyn Error>> {
+pub fn permissions(view: &WebView, core: &Url, policy: View) -> Result<(), Box<dyn Error>> {
     let webview = view.webview();
     let home = core.clone();
     unsafe {
@@ -126,7 +129,8 @@ pub fn permissions(view: &WebView, core: &Url, role: Role) -> Result<(), Box<dyn
                 };
                 let mut kind = Default::default();
                 request.PermissionKind(&mut kind)?;
-                let state = if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE && role == Role::App
+                let state = if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
+                    && policy.allows_microphone()
                 {
                     let mut source = PWSTR::null();
                     request.Uri(&mut source)?;
@@ -149,7 +153,7 @@ pub fn permissions(view: &WebView, core: &Url, role: Role) -> Result<(), Box<dyn
             })),
             &mut 0,
         )?;
-        if role == Role::Glance {
+        if policy == View::Shell(Role::Glance) {
             // Block notifications for the shared profile, including service worker pushes.
             if let Ok(webview) = webview.cast::<ICoreWebView2_13>() {
                 if let Ok(profile) = webview.Profile()?.cast::<ICoreWebView2Profile4>() {
@@ -163,6 +167,62 @@ pub fn permissions(view: &WebView, core: &Url, role: Role) -> Result<(), Box<dyn
                 }
             }
         }
+    }
+    Ok(())
+}
+
+pub fn popout_settings(
+    view: &WebView,
+    core: &Url,
+    route: impl Fn(Link) + 'static,
+    close: impl Fn() + 'static,
+) -> Result<(), Box<dyn Error>> {
+    let webview = view.webview();
+    let home = core.clone();
+    unsafe {
+        // Wry installs its IPC adapter even without a host IPC handler.
+        webview.Settings()?.SetIsWebMessageEnabled(false)?;
+        webview.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, request| {
+                let Some(request) = request else {
+                    return Ok(());
+                };
+                let mut uri = PWSTR::null();
+                request.Uri(&mut uri)?;
+                let uri = take_pwstr(uri);
+                let (mut initiated, mut redirect) = (Default::default(), Default::default());
+                request.IsUserInitiated(&mut initiated)?;
+                request.IsRedirected(&mut redirect)?;
+                if let Some(link) =
+                    popout_navigation(&home, &uri, initiated.as_bool() && !redirect.as_bool())
+                {
+                    request.SetCancel(true)?;
+                    route(link);
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        // WebView2 has a separate event for requests to OS protocol handlers.
+        webview
+            .cast::<ICoreWebView2_18>()?
+            .add_LaunchingExternalUriScheme(
+                &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, request| {
+                    if let Some(request) = request {
+                        request.SetCancel(true)?;
+                    }
+                    Ok(())
+                })),
+                &mut 0,
+            )?;
+        webview.add_WindowCloseRequested(
+            &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                // Drop the WebView after WebView2 returns from this callback.
+                close();
+                Ok(())
+            })),
+            &mut 0,
+        )?;
     }
     Ok(())
 }

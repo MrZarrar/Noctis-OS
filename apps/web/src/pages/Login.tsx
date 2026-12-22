@@ -52,7 +52,7 @@ export function Login({ baseUrl, onAuthenticated }: LoginProps): JSX.Element {
       style={{
         display: "flex",
         boxSizing: "border-box",
-        height: "100dvh",
+        height: "var(--pane-height, 100dvh)",
         overflowY: "auto",
         background: depth.floor,
         color: typography.color.primary,

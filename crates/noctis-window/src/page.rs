@@ -82,14 +82,43 @@ pub enum Link {
     Refused,
 }
 
-pub fn link(core: &Url, role: Role, input: &str) -> Link {
-    if input == "about:blank" && role == Role::App {
-        return Link::Popout;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Shell(Role),
+    Popout,
+}
+
+impl View {
+    pub fn can_navigate(self, core: &Url, input: &str) -> bool {
+        (self == Self::Popout && input == "about:blank") || same_origin(core, input)
     }
-    match http_url(input) {
-        Some(url) if url.origin() == core.origin() => Link::App(url),
-        Some(url) => Link::Browser(url),
-        None => Link::Refused,
+
+    pub fn link(self, core: &Url, input: &str) -> Link {
+        if input == "about:blank" && self == Self::Shell(Role::App) {
+            return Link::Popout;
+        }
+        match http_url(input) {
+            Some(url) if url.origin() == core.origin() => Link::App(url),
+            Some(url) => Link::Browser(url),
+            None => Link::Refused,
+        }
+    }
+
+    pub fn allows_microphone(self) -> bool {
+        self == Self::Shell(Role::App)
+    }
+}
+
+/// None keeps the navigation in the pop-out. A link cancels it and goes through the shell.
+pub fn popout_navigation(core: &Url, input: &str, clicked: bool) -> Option<Link> {
+    if input == "about:blank" {
+        None
+    } else if clicked {
+        Some(View::Popout.link(core, input))
+    } else if View::Popout.can_navigate(core, input) {
+        None
+    } else {
+        Some(Link::Refused)
     }
 }
 
@@ -247,7 +276,9 @@ mod tests {
     fn routes_new_windows_and_serializes_events() {
         let home = Url::parse("https://core.example/").unwrap();
         let target = "https://CORE.example:443/?thread=42#\"";
-        let Link::App(url) = link(&home, Role::Glance, target) else {
+        let app = View::Shell(Role::App);
+        let glance = View::Shell(Role::Glance);
+        let Link::App(url) = glance.link(&home, target) else {
             panic!("expected app link")
         };
         let script = open_event(&url);
@@ -261,18 +292,18 @@ mod tests {
             url.as_str()
         );
         assert!(matches!(
-            link(&home, Role::App, "http://example.org/"),
+            app.link(&home, "http://example.org/"),
             Link::Browser(_)
         ));
-        assert_eq!(link(&home, Role::App, "about:blank"), Link::Popout);
-        assert_eq!(link(&home, Role::Glance, "about:blank"), Link::Refused);
+        assert_eq!(app.link(&home, "about:blank"), Link::Popout);
+        assert_eq!(glance.link(&home, "about:blank"), Link::Refused);
         for target in [
             "javascript:alert(1)",
             "file:///C:/notes",
             "ms-settings:",
             "blob:https://core.example/id",
         ] {
-            assert_eq!(link(&home, Role::App, target), Link::Refused);
+            assert_eq!(app.link(&home, target), Link::Refused);
         }
         assert!(initialization(&home, Role::App)
             .contains("location.origin !== \"https://core.example\""));
@@ -280,6 +311,75 @@ mod tests {
         assert_eq!(
             maximized_event(true),
             "window.__noctisDispatch?.(\"noctis:maximized\", true);"
+        );
+    }
+
+    #[test]
+    fn popout_navigation_stays_on_blank_or_the_core() {
+        let core = Url::parse("https://core.example:8443/").unwrap();
+        let popout = View::Popout;
+        assert!(popout.can_navigate(&core, "about:blank"));
+        assert!(popout.can_navigate(&core, "https://CORE.example:8443/panel?tab=1"));
+        assert!(!View::Shell(Role::App).can_navigate(&core, "about:blank"));
+        for elsewhere in [
+            "https://core.example/",
+            "https://elsewhere.example/",
+            "https://core.example:8443@elsewhere.example/",
+            "about:srcdoc",
+            "file:///C:/panels",
+            "data:text/html,panel",
+            "blob:https://core.example:8443/panel",
+        ] {
+            assert!(!popout.can_navigate(&core, elsewhere), "{elsewhere}");
+        }
+    }
+
+    #[test]
+    fn popout_links_reuse_app_routing_without_opening_another_popout() {
+        let core = Url::parse("https://core.example/").unwrap();
+        let popout = View::Popout;
+        assert_eq!(
+            popout.link(&core, "https://core.example/?thread=1"),
+            Link::App(core.join("?thread=1").unwrap())
+        );
+        assert_eq!(
+            popout.link(&core, "http://elsewhere.example/"),
+            Link::Browser(Url::parse("http://elsewhere.example/").unwrap())
+        );
+        for refused in [
+            "about:blank",
+            "javascript:alert(1)",
+            "ms-settings:",
+            "file:///C:/panels",
+        ] {
+            assert_eq!(popout.link(&core, refused), Link::Refused);
+        }
+        assert!(!popout.allows_microphone());
+        assert!(View::Shell(Role::App).allows_microphone());
+        assert!(!View::Shell(Role::Glance).allows_microphone());
+    }
+
+    #[test]
+    fn popup_routes_links_and_blocks_off_origin_redirects() {
+        let core = Url::parse("https://core.example/").unwrap();
+        assert_eq!(popout_navigation(&core, "about:blank", true), None);
+        assert_eq!(
+            popout_navigation(&core, "https://core.example/panel", false),
+            None
+        );
+        assert_eq!(
+            popout_navigation(&core, "https://core.example/panel", true),
+            Some(Link::App(core.join("panel").unwrap()))
+        );
+        let other = "https://elsewhere.example/";
+        assert_eq!(
+            popout_navigation(&core, other, true),
+            Some(Link::Browser(Url::parse(other).unwrap()))
+        );
+        assert_eq!(popout_navigation(&core, other, false), Some(Link::Refused));
+        assert_eq!(
+            popout_navigation(&core, "ms-settings:", true),
+            Some(Link::Refused)
         );
     }
 }

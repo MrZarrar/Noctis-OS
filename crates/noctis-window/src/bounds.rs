@@ -77,9 +77,30 @@ pub fn restore(saved: Option<Placement>, monitors: &[Monitor]) -> Option<Placeme
     })
 }
 
+pub fn popout_size(requested: Option<(f64, f64)>) -> (f64, f64) {
+    requested
+        .filter(|(width, height)| {
+            (320.0..=1920.0).contains(width) && (240.0..=1440.0).contains(height)
+        })
+        .unwrap_or((640.0, 720.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn popout_uses_the_requested_size_when_sane() {
+        assert_eq!(popout_size(Some((800.0, 600.0))), (800.0, 600.0));
+        for bad in [
+            None,
+            Some((0.0, 720.0)),
+            Some((640.0, 20_000.0)),
+            Some((f64::NAN, 720.0)),
+        ] {
+            assert_eq!(popout_size(bad), (640.0, 720.0));
+        }
+    }
 
     const PRIMARY: Monitor = Monitor {
         work: Rect {

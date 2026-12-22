@@ -107,11 +107,13 @@ export function ProductivityPresence({
   if (!reminders.length && !result && !error) return null;
   return (
     <aside
+      className="presence-updates"
       aria-label="Due reminders and task results"
       style={{ alignSelf: "stretch", display: "grid", gap: 8, marginTop: 12 }}
     >
       {reminders.slice(0, 3).map((r) => (
         <div
+          className="presence-reminder"
           key={r.id}
           style={{
             display: "flex",

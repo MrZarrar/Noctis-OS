@@ -1,0 +1,169 @@
+:root.shell-app,
+.shell-app body {
+  background: transparent;
+}
+
+.window-frame {
+  --rim: 11px;
+  --bar: 52px;
+  --radius: 27px;
+  --pane-height: calc(100dvh - var(--bar) - var(--rim));
+  position: relative;
+  box-sizing: border-box;
+  height: 100dvh;
+  padding: var(--bar) var(--rim) var(--rim);
+  overflow: hidden;
+  border-radius: var(--radius);
+  color: #f6f8ff;
+  background:
+    radial-gradient(ellipse 335px 120px at 0 0, #060914ed 30%, transparent),
+    radial-gradient(ellipse 265px 90px at 100% 0, #060914e8 24%, transparent),
+    linear-gradient(114deg, #6bd5ff29, transparent 24%, #818ad41a 62%, #72f6f026),
+    rgba(6, 9, 22, 0.39);
+  box-shadow: inset 0 0 10px #c0eaff35;
+}
+
+.window-frame[data-maximized="true"] {
+  --rim: 0px;
+  --radius: 0px;
+}
+.window-frame[data-maximized="true"] > .glance-edge {
+  clip-path: inset(0 0 calc(100% - var(--bar)));
+}
+
+/* Paint containment gives fixed panels the same viewport as the pages. */
+.window-pane {
+  height: 100%;
+  contain: paint;
+  background: #050409;
+  border-radius: max(0px, calc(var(--radius) - var(--rim)));
+  box-shadow:
+    0 0 0 1px #d0edff4d,
+    0 3px 12px #010514b3;
+}
+
+/* The dock measures the slot in screen coordinates. Undo the pane origin once. */
+.window-pane [data-core-dock] {
+  translate: calc(-1 * var(--rim)) calc(-1 * var(--bar));
+}
+
+.window-caption,
+.window-actions {
+  position: absolute;
+  top: 0;
+  height: var(--bar);
+  display: flex;
+  align-items: center;
+  user-select: none;
+  pointer-events: none;
+}
+.window-caption {
+  left: 17px;
+  right: 166px;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  text-shadow:
+    0 1px 3px #020412,
+    0 0 10px #060816;
+}
+.window-caption > svg {
+  flex: none;
+}
+.window-caption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  border-left: 1px solid #ffffff52;
+  padding-left: 11px;
+}
+.window-actions {
+  right: 16px;
+  gap: 4px;
+}
+.window-actions button {
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  width: 44px;
+  height: 36px;
+  color: inherit;
+  background: #080c1f66;
+  box-shadow: inset 0 1px #ffffff14;
+  border: 1px solid #e2f6ff2b;
+  border-radius: 11px;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    scale 160ms ease;
+}
+.window-actions svg {
+  width: 16px;
+  height: 16px;
+}
+.window-actions button:focus-visible {
+  outline-color: white;
+  box-shadow: 0 0 0 5px #111525;
+}
+.window-actions button:hover {
+  background-color: #455572;
+}
+.window-actions button:last-child:hover {
+  background-color: #b42f43;
+}
+
+.window-frame > [data-grip] {
+  position: absolute;
+  z-index: 7;
+  touch-action: none;
+  width: 17px;
+  height: 17px;
+}
+.window-frame > [data-grip^="n"] {
+  top: 0;
+}
+.window-frame > [data-grip^="s"] {
+  bottom: 0;
+}
+.window-frame > [data-grip$="w"] {
+  left: 0;
+}
+.window-frame > [data-grip$="e"] {
+  right: 0;
+}
+.window-frame > :is([data-grip="n"], [data-grip="s"]) {
+  left: 17px;
+  right: 17px;
+  width: auto;
+  height: 6px;
+  cursor: ns-resize;
+}
+.window-frame > :is([data-grip="e"], [data-grip="w"]) {
+  top: 17px;
+  bottom: 17px;
+  height: auto;
+  width: 6px;
+  cursor: ew-resize;
+}
+.window-frame > :is([data-grip="nw"], [data-grip="se"]) {
+  cursor: nwse-resize;
+}
+.window-frame > :is([data-grip="ne"], [data-grip="sw"]) {
+  cursor: nesw-resize;
+}
+
+/* Native modal dialogs enter the browser top layer outside paint containment. */
+.window-pane dialog:modal {
+  max-width: calc(100vw - 2 * var(--rim)) !important;
+  inset: var(--bar) var(--rim) var(--rim);
+  box-sizing: border-box;
+}
+.window-pane :is(.business-drawer, .palace-desk):modal {
+  max-height: var(--pane-height);
+}
+.window-pane dialog:modal::backdrop {
+  inset: var(--bar) var(--rim) var(--rim);
+  border-radius: max(0px, calc(var(--radius) - var(--rim)));
+}

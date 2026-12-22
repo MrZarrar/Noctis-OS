@@ -111,7 +111,10 @@ export function AutomationsView({
     .safeParse(automations.find((setting) => setting.key === "places")?.value);
 
   return (
-    <section style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}>
+    <section
+      className="glass-card"
+      style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}
+    >
       <SectionHeading>Automations</SectionHeading>
       <p style={{ ...muted, maxWidth: typography.measurePx }}>
         Your phone tells Noctis when you arrive at or leave a place, so it knows when you were at

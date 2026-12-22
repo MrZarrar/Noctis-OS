@@ -136,6 +136,18 @@ export function Presence({
   const exchange = sent ? lastExchange(conversation) : undefined;
   const asking = conversation.turns.at(-1);
   const presenceRun = lastRun(conversation.turns);
+  const addPanel = (
+    <AddPanel
+      transport={transport}
+      identityId={identityId}
+      owner={{ presence: true }}
+      {...pagePanelContext(panels, {
+        thread: conversation.thread,
+        roots: conversation.roots,
+      })}
+      onAdded={() => panels.sources.forEach((source) => source.composition.refresh())}
+    />
+  );
 
   return (
     <section
@@ -166,6 +178,7 @@ export function Presence({
       </h1>
       {/* Always wrapped, so a side panel arriving never remounts the composer. */}
       <div
+        className="presence-stage"
         style={{
           flex: 1,
           minWidth: 0,
@@ -281,6 +294,7 @@ export function Presence({
           }}
         >
           <div
+            className="core-reflection"
             aria-hidden="true"
             style={{
               position: "absolute",
@@ -297,7 +311,7 @@ export function Presence({
             }}
           />
         </div>
-        <div style={{ width: "100%", maxWidth: 560, flexShrink: 0 }}>
+        <div className="presence-chat" style={{ width: "100%", maxWidth: 560, flexShrink: 0 }}>
           <p
             role="status"
             aria-live="polite"
@@ -412,22 +426,14 @@ export function Presence({
               <PanelTray panels={panels} sheet={sheet} />
             </MarkdownFiles.Provider>
           )}
-          <AddPanel
-            transport={transport}
-            identityId={identityId}
-            owner={{ presence: true }}
-            {...pagePanelContext(panels, {
-              thread: conversation.thread,
-              roots: conversation.roots,
-            })}
-            onAdded={() => panels.sources.forEach((source) => source.composition.refresh())}
-          />
+          {businessMode && addPanel}
           {stop.error !== undefined && (
             <p role="alert" style={{ color: semantic.error }}>
               {stop.error}
             </p>
           )}
           <PromptForm
+            aside={businessMode ? undefined : addPanel}
             identityId={identityId}
             models={conversation.models}
             defaultModel={conversation.defaultModel}

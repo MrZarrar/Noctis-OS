@@ -1,24 +1,26 @@
-use std::collections::VecDeque;
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::ffi::OsString;
 use std::fs;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::WindowBuilderExtWindows;
-use tao::window::{ResizeDirection, Window, WindowBuilder};
+use tao::window::{ResizeDirection, Theme, Window, WindowBuilder, WindowId};
 use url::Url;
 use wry::{
-    NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder,
+    NewWindowFeatures, NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder,
     WebViewBuilderExtWindows, WebViewExtWindows,
 };
 
 use crate::bounds::{self, Placement};
 use crate::instance::Instance;
-use crate::page::{self, Ask, Edge, Launch, Link, Role};
+use crate::page::{self, Ask, Edge, Launch, Link, Role, View};
 use crate::win32;
 
 const LOOK: Duration = Duration::from_millis(120);
@@ -29,6 +31,131 @@ enum Message {
     Ask(Role, Ask),
     Loading(Role),
     Open(Url),
+    OpenBrowser(Url),
+    PopoutBuilt(Option<WindowId>),
+    ClosePopout(WindowId),
+}
+
+fn route_link(
+    link: Link,
+    proxy: &EventLoopProxy<Message>,
+    open_popout: impl FnOnce() -> NewWindowResponse,
+) -> NewWindowResponse {
+    match link {
+        Link::App(url) => {
+            let _ = proxy.send_event(Message::Open(url));
+        }
+        Link::Browser(url) => {
+            let _ = proxy.send_event(Message::OpenBrowser(url));
+        }
+        Link::Popout => return open_popout(),
+        Link::Refused => {}
+    }
+    NewWindowResponse::Deny
+}
+
+struct Popout {
+    view: WebView,
+    window: Window,
+}
+
+impl Popout {
+    fn new(
+        window: Window,
+        features: NewWindowFeatures,
+        proxy: &EventLoopProxy<Message>,
+        core: &Url,
+    ) -> Result<Self, Box<dyn Error>> {
+        let (width, height) =
+            bounds::popout_size(features.size.map(|size| (size.width, size.height)));
+        window.set_inner_size(LogicalSize::new(width, height));
+
+        let id = window.id();
+        let links = core.clone();
+        let (open, navigate, close) = (proxy.clone(), proxy.clone(), proxy.clone());
+        let view = WebViewBuilder::new()
+            .with_environment(features.opener.environment)
+            .with_background_color((18, 20, 26, 255))
+            .with_focused(false)
+            .with_new_window_req_handler(move |to, _| {
+                route_link(View::Popout.link(&links, &to), &open, || {
+                    NewWindowResponse::Deny
+                })
+            })
+            // WebView2 assigns the opener and performs the first navigation when it adopts this view.
+            .build(&window)?;
+        win32::permissions(&view, core, View::Popout)?;
+        win32::popout_settings(
+            &view,
+            core,
+            move |link| {
+                route_link(link, &navigate, || NewWindowResponse::Deny);
+            },
+            move || {
+                let _ = close.send_event(Message::ClosePopout(id));
+            },
+        )?;
+        Ok(Self { view, window })
+    }
+}
+
+#[derive(Default)]
+struct Popouts {
+    spare: Option<Window>,
+    open: HashMap<WindowId, Rc<Popout>>,
+}
+
+impl Popouts {
+    fn prepare(state: &RefCell<Self>, target: &EventLoopWindowTarget<Message>) {
+        // Tao needs the event-loop target to build the top-level window. Wry's
+        // deferred request handler can then attach a WebView and hand it back.
+        let result = win32::icon().and_then(|icon| {
+            Ok(WindowBuilder::new()
+                .with_title("Noctis panels")
+                .with_visible(false)
+                .with_focused(false)
+                .with_theme(Some(Theme::Dark))
+                .with_window_icon(Some(icon.clone()))
+                .with_taskbar_icon(Some(icon))
+                .build(target)?)
+        });
+        match result {
+            Ok(window) => state.borrow_mut().spare = Some(window),
+            Err(error) => eprintln!("noctis: could not prepare a panel window: {error}"),
+        }
+    }
+
+    fn create(
+        state: &RefCell<Self>,
+        features: NewWindowFeatures,
+        proxy: &EventLoopProxy<Message>,
+        core: &Url,
+    ) -> NewWindowResponse {
+        let Some(window) = state.borrow_mut().spare.take() else {
+            return NewWindowResponse::Deny;
+        };
+        // Wry resumes the request on the UI thread after its COM callback returns.
+        // Creating a controller pumps messages, so the shared state is unborrowed here.
+        match Popout::new(window, features, proxy, core) {
+            Ok(popout) => {
+                let id = popout.window.id();
+                let webview = popout.view.webview();
+                state.borrow_mut().open.insert(id, Rc::new(popout));
+                let _ = proxy.send_event(Message::PopoutBuilt(Some(id)));
+                NewWindowResponse::Create { webview }
+            }
+            Err(error) => {
+                eprintln!("noctis: could not open a panel window: {error}");
+                let _ = proxy.send_event(Message::PopoutBuilt(None));
+                NewWindowResponse::Deny
+            }
+        }
+    }
+
+    fn close(state: &RefCell<Self>, id: WindowId) {
+        let popout = state.borrow_mut().open.remove(&id);
+        drop(popout);
+    }
 }
 
 struct Panel {
@@ -47,8 +174,10 @@ impl Panel {
         proxy: &EventLoopProxy<Message>,
         core: &Url,
         role: Role,
+        popouts: Option<Rc<RefCell<Popouts>>>,
     ) -> Result<Self, Box<dyn Error>> {
         let address = role.page(core);
+        let policy = View::Shell(role);
         let (ipc, loading, open) = (proxy.clone(), proxy.clone(), proxy.clone());
         let (source, home, links) = (core.clone(), core.clone(), core.clone());
         let view = builder
@@ -63,25 +192,21 @@ impl Panel {
                     }
                 }
             })
-            .with_navigation_handler(move |to| page::same_origin(&home, &to))
+            .with_navigation_handler(move |to| policy.can_navigate(&home, &to))
             .with_on_page_load_handler(move |event, _| {
                 if matches!(event, PageLoadEvent::Started) {
                     let _ = loading.send_event(Message::Loading(role));
                 }
             })
-            .with_new_window_req_handler(move |to, _| {
-                match page::link(&links, role, &to) {
-                    Link::App(url) => {
-                        let _ = open.send_event(Message::Open(url));
-                    }
-                    Link::Browser(url) => win32::open_browser(&url),
-                    Link::Popout => return NewWindowResponse::Allow,
-                    Link::Refused => {}
-                }
-                NewWindowResponse::Deny
+            .with_new_window_req_handler(move |to, features| {
+                route_link(policy.link(&links, &to), &open, || {
+                    popouts.as_ref().map_or(NewWindowResponse::Deny, |state| {
+                        Popouts::create(state, features, &open, &links)
+                    })
+                })
             })
             .build(&window)?;
-        win32::permissions(&view, core, role)?;
+        win32::permissions(&view, core, policy)?;
         view.load_url(address.as_str())?;
         Ok(Self {
             view,
@@ -110,6 +235,10 @@ impl Panel {
             self.window.set_minimized(false);
         }
         self.sync_visibility();
+        // Windows may refuse the focus when a background program asked for the window (the
+        // double clap does). Topmost and straight back still brings it above the others.
+        self.window.set_always_on_top(true);
+        self.window.set_always_on_top(false);
         self.window.set_focus();
         let _ = self.view.focus();
     }
@@ -137,6 +266,7 @@ impl Panel {
 
 struct App {
     panel: Panel,
+    popouts: Rc<RefCell<Popouts>>,
     placement_file: PathBuf,
     saved: Option<Placement>,
     pending_placement: Option<(Placement, Instant)>,
@@ -177,6 +307,8 @@ impl App {
             builder = builder.with_inner_size(LogicalSize::new(1100, 740));
         }
         let window = builder.build(target)?;
+        let popouts = Rc::new(RefCell::new(Popouts::default()));
+        Popouts::prepare(&popouts, target);
         let mut panel = Panel::new(
             window,
             WebViewBuilder::new_with_web_context(context)
@@ -184,6 +316,7 @@ impl App {
             proxy,
             &launch.core,
             Role::App,
+            Some(Rc::clone(&popouts)),
         )?;
         panel.show();
         if placement.is_some_and(|placement| placement.maximized) {
@@ -191,6 +324,7 @@ impl App {
         }
         Ok(Self {
             panel,
+            popouts,
             placement_file,
             saved,
             pending_placement: None,
@@ -306,6 +440,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
         &proxy,
         &launch.core,
         Role::Glance,
+        None,
     )?;
     let mut app = if launch.role == Role::App {
         Some(App::new(
@@ -345,6 +480,27 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
                 links.push_back(url);
                 follow_link = true;
             }
+            Event::UserEvent(Message::OpenBrowser(url)) => win32::open_browser(&url),
+            Event::UserEvent(Message::PopoutBuilt(id)) => {
+                if let Some(app) = app.as_ref() {
+                    let popout = id.and_then(|id| app.popouts.borrow().open.get(&id).cloned());
+                    if let Some(popout) = popout {
+                        popout.window.set_visible(true);
+                        popout.window.set_focus();
+                    }
+                    Popouts::prepare(&app.popouts, target);
+                }
+            }
+            Event::UserEvent(Message::ClosePopout(id))
+            | Event::WindowEvent {
+                window_id: id,
+                event: WindowEvent::Destroyed,
+                ..
+            } => {
+                if let Some(app) = app.as_ref() {
+                    Popouts::close(&app.popouts, id);
+                }
+            }
             Event::WindowEvent {
                 window_id,
                 event: WindowEvent::CloseRequested,
@@ -352,12 +508,13 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
             } => {
                 if window_id == glance.window.id() {
                     win32::hide_glance(&glance.window);
-                } else if let Some(app) = app
-                    .as_mut()
-                    .filter(|app| app.panel.window.id() == window_id)
-                {
-                    app.remember(true);
-                    app.panel.ask(Ask::Close);
+                } else if let Some(app) = app.as_mut() {
+                    if app.panel.window.id() == window_id {
+                        app.remember(true);
+                        app.panel.ask(Ask::Close);
+                    } else {
+                        Popouts::close(&app.popouts, window_id);
+                    }
                 }
             }
             Event::MainEventsCleared => {

@@ -43,6 +43,7 @@ export function MemoryBrief({
 }): JSX.Element {
   return (
     <section
+      className="glass-card"
       aria-label="Memory brief"
       style={{ ...glass, padding: spacing.lg, minWidth: 0, display: "grid", gap: spacing.md }}
     >

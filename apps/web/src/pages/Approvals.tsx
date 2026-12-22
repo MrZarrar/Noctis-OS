@@ -160,6 +160,7 @@ export function Approvals({ transport }: { transport: CoreTransport | undefined 
           {waiting.map((approval) => (
             <li
               key={approval.id}
+              className="glass-card"
               data-entry="approval"
               style={{
                 ...glass,

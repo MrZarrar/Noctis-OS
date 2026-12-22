@@ -314,7 +314,10 @@ export function Settings({ transport, onSignedOut }: SettingsProps): JSX.Element
     >
       {/* First while it is on, so a device in LARP mode says so the moment Settings opens. */}
       {larpEnabled() && <LarpSettings transport={transport} />}
-      <section style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}>
+      <section
+        className="glass-card"
+        style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}
+      >
         <SectionHeading>Default model</SectionHeading>
         <p style={{ margin: 0, maxWidth: typography.measurePx, color: typography.color.muted }}>
           What each identity runs on when a prompt does not choose. The list is what connected nodes
@@ -362,7 +365,10 @@ export function Settings({ transport, onSignedOut }: SettingsProps): JSX.Element
         })}
       </section>
 
-      <section style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}>
+      <section
+        className="glass-card"
+        style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}
+      >
         <SectionHeading>Notifications</SectionHeading>
         <p style={{ margin: 0, maxWidth: typography.measurePx, color: typography.color.muted }}>
           This device is told when an approval is waiting and when a turn fails or is blocked —
@@ -405,7 +411,10 @@ export function Settings({ transport, onSignedOut }: SettingsProps): JSX.Element
         )}
       </section>
 
-      <section style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}>
+      <section
+        className="glass-card"
+        style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}
+      >
         <SectionHeading>Standing permissions</SectionHeading>
         <p style={{ margin: 0, maxWidth: typography.measurePx, color: typography.color.muted }}>
           A standing permission turns one confirmation into an allow, for one actor, one capability,
@@ -431,7 +440,10 @@ export function Settings({ transport, onSignedOut }: SettingsProps): JSX.Element
       </section>
 
       {revoked.length > 0 && (
-        <section style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}>
+        <section
+          className="glass-card"
+          style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}
+        >
           <SectionHeading>Revoked</SectionHeading>
           <p style={{ margin: 0, maxWidth: typography.measurePx, color: typography.color.muted }}>
             Kept, not deleted. A decision these once upgraded has to stay explainable.
@@ -449,7 +461,10 @@ export function Settings({ transport, onSignedOut }: SettingsProps): JSX.Element
       {!larpEnabled() && <LarpSettings transport={transport} />}
 
       {onSignedOut !== undefined && (
-        <section style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}>
+        <section
+          className="glass-card"
+          style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}
+        >
           <SectionHeading>This browser</SectionHeading>
           <p style={{ margin: 0, maxWidth: typography.measurePx, color: typography.color.muted }}>
             Signing out ends this browser&apos;s session and asks for the core token again. It

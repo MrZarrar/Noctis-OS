@@ -146,9 +146,11 @@ export function AgentMap({
           boxSizing: "border-box",
           padding: spacing.lg,
           width: mobile ? "100vw" : "min(760px, 92vw)",
-          height: mobile ? "100dvh" : undefined,
+          height: mobile ? "var(--pane-height, 100dvh)" : undefined,
           maxWidth: mobile ? "100vw" : "92vw",
-          maxHeight: mobile ? "100dvh" : "90dvh",
+          maxHeight: mobile
+            ? "var(--pane-height, 100dvh)"
+            : "min(90dvh, var(--pane-height, 100dvh))",
           margin: mobile ? 0 : "auto",
           overflowY: "auto",
         }}

@@ -316,7 +316,10 @@ export function CoreSettingsView({
   error?: string;
 }): JSX.Element {
   return (
-    <section style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}>
+    <section
+      className="glass-card"
+      style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}
+    >
       <SectionHeading>How Noctis runs</SectionHeading>
       <p style={{ ...muted, maxWidth: typography.measurePx }}>
         These take effect straight away. Reset goes back to the start-up value, or the default.
@@ -459,7 +462,7 @@ export function CoreSettings({ transport }: { transport: CoreTransport | undefin
 
   if (configuration === undefined) {
     return (
-      <section style={{ ...glass, padding: spacing.lg }}>
+      <section className="glass-card" style={{ ...glass, padding: spacing.lg }}>
         <SectionHeading>How Noctis runs</SectionHeading>
         <p style={muted}>Reading…</p>
       </section>
@@ -489,7 +492,9 @@ export function CoreSettings({ transport }: { transport: CoreTransport | undefin
             value: z
               .array(z.string())
               .catch([])
-              .parse(configuration.settings.find((setting) => setting.key === "dotPushKinds")?.value),
+              .parse(
+                configuration.settings.find((setting) => setting.key === "dotPushKinds")?.value,
+              ),
             onSet: (kinds) => onSet("dotPushKinds", kinds),
           }}
         />

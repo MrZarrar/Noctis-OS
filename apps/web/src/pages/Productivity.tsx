@@ -54,7 +54,7 @@ const card = {
   padding: 16,
   border: `1px solid ${material.border}`,
   borderRadius: corner.md,
-  background: `var(--noctis-surface, ${material.fill})`,
+  background: `var(--noctis-surface, var(--glass-face, ${material.fill}))`,
   minWidth: 0,
   overflowWrap: "anywhere",
 } as const;
@@ -842,6 +842,7 @@ function ProductivityContent({
         {kind === "notes"
           ? searchNotes(notes, query).map((n) => (
               <motion.article
+                className="glass-card"
                 key={n.id}
                 initial={entrance(fresh, n.id)}
                 animate={SETTLED}
@@ -884,6 +885,7 @@ function ProductivityContent({
           : kind === "tasks"
             ? tasks.map((t) => (
                 <motion.article
+                  className="glass-card"
                   key={t.id}
                   initial={entrance(fresh, t.id)}
                   animate={SETTLED}
@@ -1006,6 +1008,7 @@ function ProductivityContent({
                       <SectionHeading plain={businessMode}>Done</SectionHeading>
                     )}
                     <motion.article
+                      className="glass-card"
                       key={r.id}
                       ref={acknowledged ? completedRef : undefined}
                       tabIndex={-1}
@@ -1080,7 +1083,9 @@ function ProductivityContent({
                       >
                         <div style={{ display: "flex", gap: spacing.sm, alignItems: "baseline" }}>
                           {kind === "todos" && (
-                            <span aria-hidden="true">{r.status === "done" ? "☑" : "□"}</span>
+                            <span className="todo-marker" aria-hidden="true">
+                              {r.status === "done" ? "☑" : "□"}
+                            </span>
                           )}
                           <strong
                             style={{

@@ -575,6 +575,7 @@ export function PromptForm({
 
   return (
     <form
+      className="noctis-prompt"
       onSubmit={(event) => {
         event.preventDefault();
         submit();
@@ -914,6 +915,7 @@ export function PromptForm({
               maxWidth: 200,
               minHeight: 32,
               accentColor: identityAccent[identityId].primary,
+              ...{ "--effort": `${(effortIndex / levels.length) * 100}%` },
             }}
           />
           <span style={{ minWidth: 52, textTransform: "capitalize" }}>

@@ -1,0 +1,692 @@
+/* Translucent chrome, denser floating windows and painted reading surfaces. */
+.noctis-personal {
+  position: relative;
+  isolation: isolate;
+  --glass-face: var(--painted-face);
+  --sent-face: linear-gradient(140deg, #302e58, #1c1c37 62%, #282043);
+  --glass-message: var(--sent-face);
+  --chrome:
+    radial-gradient(ellipse 58% 110px at 0% 0%, #c8f5ff27, transparent 82%),
+    linear-gradient(118deg, #bbddff13, transparent 26% 70%, #81d8ff10),
+    linear-gradient(168deg, #10254055, #080e215e 58%, #11173669);
+  --edge-light:
+    inset 0 1px #f0ffff96, inset 1px 0 #d0f5ff36, inset -1px 0 #b0dcff24, inset 0 -1px #a3deff42,
+    inset 0 0 22px #85d2ff15, inset 0 3px 6px #dbf9ff0e;
+  --floating-shadow: 0 14px 38px -8px #01071894, 0 2px 6px #02071447;
+  --frost: blur(23px) saturate(145%);
+  --lens: var(--frost);
+}
+.glass-sky {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.46;
+  transition: opacity 310ms ease;
+}
+.glass-sky[data-presence="true"] {
+  opacity: 0.87;
+}
+.glass-sky > div {
+  position: absolute;
+  inset: -12% -11%;
+  background-size: 100% 100%;
+  will-change: transform;
+}
+.glass-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 56% 34% at 10% 0%, #2a9fcb70, transparent 76%),
+    radial-gradient(ellipse 50% 42% at 91% 6%, #375bcd7a, transparent),
+    radial-gradient(ellipse 40% 25% at 34% 97%, #2675c18a, transparent),
+    linear-gradient(0deg, #03061254, transparent 40%);
+}
+.noctis-personal .core-reflection {
+  background: radial-gradient(ellipse, #74dfff54, transparent 70%) !important;
+}
+
+/* The displaced image is sampled once per chrome element. iOS keeps the
+   ordinary blur. Lists have no backdrop filter, even while hovered. */
+@supports (backdrop-filter: url("#noctis-lens")) and (not (-webkit-backdrop-filter: blur(1px))) {
+  @media (min-width: 720px) {
+    .noctis-personal {
+      --lens: url("#noctis-lens") saturate(155%);
+    }
+  }
+}
+.noctis-personal > nav[aria-label="Primary"],
+.noctis-personal > header,
+.noctis-personal .presence-chat .noctis-prompt,
+.noctis-personal .presence-updates,
+.noctis-personal [data-panel-composer],
+.noctis-personal .page-heading,
+.noctis-personal dialog:not(.palace-desk),
+.noctis-personal [data-panel-window] {
+  background: var(--chrome) !important;
+  box-shadow: var(--edge-light), var(--floating-shadow) !important;
+  -webkit-backdrop-filter: var(--frost) !important;
+  backdrop-filter: var(--lens) !important;
+  border: 1px solid #c7ebff57 !important;
+  box-sizing: border-box;
+}
+.noctis-personal > nav[aria-label="Primary"],
+.noctis-personal > header {
+  --chrome:
+    linear-gradient(140deg, #c6e7ff1f, transparent 25%, #497cc713 82%, #8bbcff28), #0710267a;
+}
+.noctis-personal .page-heading,
+.noctis-personal [data-panel-composer] {
+  --chrome: linear-gradient(125deg, #c1eeff21, transparent 35%, #8092ff0f), #060d23a6;
+}
+.noctis-personal [data-panel-window],
+.noctis-personal dialog:not(.palace-desk) {
+  --chrome:
+    radial-gradient(ellipse at top left, #94cfff26, transparent 72%),
+    linear-gradient(148deg, #101c35c9, #090c1bda);
+  --floating-shadow: 0 26px 62px #01041299, 0 4px 18px #01051459;
+}
+/* Desktop WebKit can report support while compositing an unfiltered
+   backdrop. Protect overlapping text there and on engines without blur.
+   Touch WebKit keeps its native frosted backdrop. */
+@supports ((-webkit-backdrop-filter: blur(1px)) and (not (-webkit-touch-callout: none))) or
+  ((not (backdrop-filter: blur(1px))) and (not (-webkit-backdrop-filter: blur(1px)))) {
+  .noctis-personal .page-heading,
+  .noctis-personal [data-panel-composer],
+  .noctis-personal [data-panel-window],
+  .noctis-personal dialog:not(.palace-desk) {
+    --chrome: linear-gradient(130deg, #2d465e, #0a1028 50%, #162545);
+  }
+}
+.noctis-personal [data-panel-window] > section {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.noctis-personal [data-panel-window]:focus-within {
+  outline: 1px solid #caf6ffd1;
+}
+.noctis-personal dialog::backdrop {
+  background: #01061665;
+}
+.noctis-personal dialog[open]:not(.palace-desk) {
+  animation: none;
+}
+.noctis-personal dialog [role="option"] {
+  box-shadow: none !important;
+  border-radius: 10px;
+}
+.noctis-personal dialog [role="option"]:is(:hover, [aria-selected="true"]) {
+  background: linear-gradient(115deg, #9ce3ff33, #779aff1a) !important;
+  box-shadow:
+    inset 0 1px #bcffff44,
+    inset 0 0 0 1px #a4e3ff2b !important;
+}
+/* Keep the gap above the sticky bar outside the scrollport. */
+.noctis-personal .noctis-page {
+  margin-top: 12px;
+  padding-top: 4px !important;
+  scroll-padding-top: 94px;
+}
+.noctis-personal .page-heading {
+  top: -4px !important;
+  margin: 0 -4px 3px !important;
+  padding: 13px 18px !important;
+  border-radius: 21px;
+}
+.noctis-personal .presence-stage time,
+.noctis-personal [data-presence-state],
+.noctis-personal [data-usage-limits] {
+  text-shadow: 0 1px 5px #03081cb3;
+}
+.noctis-personal .presence-stage time > span:not(:first-child),
+.noctis-personal [data-presence-state]:not([data-presence-state="waiting_for_approval"]),
+.noctis-personal [data-usage-limits],
+.noctis-personal .noctis-prompt button[aria-haspopup="listbox"],
+.noctis-personal .page-heading p,
+.noctis-personal .noctis-prompt label,
+.noctis-personal .presence-updates p {
+  color: #c0cde2 !important;
+}
+.noctis-personal :is(.section-heading, .picker-heading) {
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  font-size: 15px !important;
+  font-weight: 600;
+  color: #c2cee3 !important;
+}
+.noctis-personal .glass-card {
+  --glint: radial-gradient(ellipse 290px 145px at var(--glint-at, 0 0), #b3f5ff21, transparent);
+  border-radius: 18px !important;
+  box-shadow: var(--glass-shadow) !important;
+  transition:
+    translate 190ms ease,
+    box-shadow 220ms ease,
+    border-color 200ms ease;
+}
+.noctis-personal .glass-card[data-entry="message"] {
+  border-bottom-left-radius: 4px !important;
+}
+.noctis-personal .glass-card[data-entry="message"][data-role="user"] {
+  border-bottom-left-radius: 18px !important;
+  border-bottom-right-radius: 4px !important;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .noctis-personal .glass-card:hover {
+    --glass-face: var(--glint), var(--painted-face);
+    --glass-message: var(--glint), var(--sent-face);
+    box-shadow:
+      inset 0 1px #e7ffffa3,
+      inset 0 0 22px #91e8ff14,
+      0 16px 30px -12px #020718b3 !important;
+    border-top-color: #d9ffff85 !important;
+    translate: 0 -2px;
+  }
+}
+.noctis-personal > nav[aria-label="Primary"] {
+  border-radius: 22px;
+  margin: 14px 0 14px 14px;
+  width: 102px !important;
+  position: relative;
+}
+.noctis-personal > nav[aria-label="Primary"] button {
+  letter-spacing: normal !important;
+  color: #b0bdd4 !important;
+}
+.noctis-personal > nav[aria-label="Primary"] button[aria-current="page"] {
+  color: #e1f5ff !important;
+}
+.noctis-personal
+  > nav[aria-label="Primary"]
+  button[aria-current="page"]
+  > span[aria-hidden]:first-child {
+  border-radius: 14px !important;
+  background: linear-gradient(138deg, #9eedff44, #6f93ec28 60%, #b7a6ff24) !important;
+  box-shadow:
+    var(--edge-light),
+    inset 0 0 12px #8ad8ff21,
+    0 4px 12px #01041233 !important;
+}
+.noctis-personal > nav[aria-label="Primary"] button[aria-current="page"] svg {
+  filter: drop-shadow(0 0 5px #86dcffc9);
+}
+
+.noctis-personal [aria-label="Presence"] .noctis-prompt,
+.noctis-personal [data-panel-composer] {
+  border-radius: 22px !important;
+  padding: 12px !important;
+}
+.noctis-personal button {
+  transition:
+    scale 150ms ease,
+    filter 170ms ease,
+    box-shadow 170ms ease,
+    border-color 170ms ease,
+    opacity 150ms ease;
+}
+@media (hover: hover) {
+  .noctis-personal button:enabled:not(.glass-card):hover {
+    border-color: #b5eaff73 !important;
+    box-shadow:
+      inset 0 1px #efffff40,
+      inset 0 0 16px #7ecfff19,
+      0 3px 12px #03071b33 !important;
+    filter: brightness(1.15);
+  }
+}
+.noctis-personal button:enabled:active {
+  box-shadow: inset 0 2px 8px #03071252 !important;
+}
+.noctis-personal :focus-visible {
+  outline-color: #a2e3ff;
+}
+
+@media (max-width: 719px) {
+  .noctis-personal > nav[aria-label="Primary"] {
+    width: auto !important;
+    margin: 0 6px;
+    border-radius: 20px 20px 0 0;
+    border-bottom: none !important;
+  }
+  .noctis-personal > header {
+    border-radius: 0 0 18px 18px;
+    border-top: none !important;
+  }
+  .noctis-personal [aria-label="Presence"] .noctis-prompt,
+  .noctis-personal [data-panel-composer] {
+    padding: 8px !important;
+  }
+}
+
+/* Leave the mark in the title bar when the shell already supplies one. */
+.window-pane .noctis-personal > nav[aria-label="Primary"] > div:first-child {
+  display: none !important;
+}
+.noctis-personal > nav[aria-label="Primary"] button > span:not([aria-hidden]) {
+  white-space: normal !important;
+}
+@media (min-width: 720px) {
+  .noctis-personal > nav[aria-label="Primary"] button {
+    padding-block: 6px !important;
+    min-height: 52px !important;
+  }
+}
+.noctis-personal .presence-stage {
+  position: relative;
+  container: stage / inline-size;
+}
+.noctis-personal .presence-updates {
+  flex: none;
+  box-sizing: border-box;
+  padding: 14px;
+  gap: 14px !important;
+  font-size: 14px;
+  line-height: 1.45;
+  border-radius: 20px;
+  border: 1px solid var(--glass-line);
+
+  max-height: min(58dvh, 580px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.noctis-personal .presence-reminder {
+  padding: 0 0 14px !important;
+}
+.noctis-personal .presence-reminder > span {
+  font-weight: 500;
+  flex-basis: 130px !important;
+}
+.noctis-personal .presence-updates p {
+  margin: 6px 0 12px;
+}
+.noctis-personal .presence-updates strong {
+  font-weight: 600;
+  color: #9be4d0;
+}
+.noctis-personal .presence-stage [data-core-slot="hero"] {
+  min-height: clamp(190px, 28dvh, 300px) !important;
+}
+.noctis-personal .presence-stage [data-core-slot="hero"]::before,
+.noctis-personal .presence-stage [data-core-slot="hero"]::after {
+  content: "";
+  position: absolute;
+  inset: 30% 3%;
+  transform: rotate(-8deg);
+  pointer-events: none;
+  border-radius: 50%;
+  border: 1px solid #b3ddff33;
+  mask-image: linear-gradient(100deg, black, transparent 55%, #0009);
+}
+.noctis-personal .presence-stage [data-core-slot="hero"]::after {
+  inset: 33% 10%;
+  transform: rotate(5deg);
+  opacity: 0.55;
+}
+.noctis-personal .presence-reminder :is(select, button) {
+  padding-inline: 8px !important;
+}
+@container stage (max-width: 339px) {
+  .presence-reminder > div {
+    flex-direction: column;
+  }
+}
+
+.noctis-personal .noctis-prompt [aria-pressed="true"] {
+  background: #a1bdff1a !important;
+  color: #e5eaff !important;
+}
+.noctis-personal .noctis-prompt button[aria-label="Add panel"] {
+  font-size: 19px;
+}
+
+/* Give due items their own column only when both columns fit, including
+   when the user focuses a separate panel beside Presence. */
+@container stage (min-width: 920px) {
+  .presence-updates {
+    position: absolute;
+    top: 122px;
+    right: 0;
+    width: clamp(332px, 30cqw, 370px);
+  }
+  .presence-updates ~ :is([data-core-slot="hero"], .presence-chat) {
+    margin-right: clamp(350px, 32cqw, 396px);
+    max-width: min(62cqw, 620px) !important;
+  }
+  .presence-updates ~ .presence-chat {
+    max-width: min(60cqw, 560px) !important;
+  }
+}
+@container stage (max-width: 919.99px) {
+  /* Keep a sliver of the following item visible as a swipe cue. */
+  .noctis-personal .presence-updates {
+    display: flex !important;
+    scroll-snap-type: x proximity;
+    max-height: 174px;
+    background: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border-radius: 18px;
+    padding: 0;
+    gap: 8px !important;
+  }
+  .noctis-personal .presence-updates > * {
+    box-sizing: border-box;
+    flex: 0 0 min(94%, 350px);
+    scroll-snap-align: start;
+    min-width: 0;
+    margin: 0;
+    border: 1px solid var(--glass-line);
+    border-radius: 18px;
+    background: var(--chrome);
+    box-shadow: var(--edge-light);
+    -webkit-backdrop-filter: var(--frost);
+    backdrop-filter: var(--frost);
+    padding: 10px !important;
+    align-content: center;
+  }
+  .noctis-personal .presence-updates > :only-child {
+    flex-grow: 1;
+  }
+}
+@media (max-width: 719px) {
+  .noctis-personal .presence-stage [data-usage-limits] {
+    grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
+    max-width: none !important;
+  }
+  .noctis-personal .presence-stage [data-usage-limits] > div > div {
+    grid-template-columns: 16px minmax(14px, 1fr) 28px 62px !important;
+    column-gap: 4px !important;
+  }
+  .noctis-personal .presence-stage [data-core-slot="hero"] {
+    min-height: 164px !important;
+  }
+}
+
+/* The bright bevel breaks into two highlights as the glass turns away.
+   Keep the mask on a separate layer, clear of labels and focus outlines. */
+.noctis-personal .presence-chat .noctis-prompt {
+  position: relative;
+}
+@supports (mask-composite: exclude) {
+  .noctis-personal > nav[aria-label="Primary"]::before,
+  .noctis-personal .presence-chat .noctis-prompt::before,
+  .noctis-personal [data-panel-composer]::before,
+  .noctis-personal .page-heading::before,
+  .noctis-personal [data-panel-window]::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    pointer-events: none;
+    z-index: 1;
+    border-radius: inherit;
+    padding: 1.5px;
+    background: linear-gradient(
+      128deg,
+      #d9fbffb5,
+      #8dabff26 12%,
+      transparent 34% 62%,
+      #72dedf44 83%,
+      #e0f8ffaa
+    );
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+  }
+}
+
+/* Native controls retain their keyboard behaviour and accessible names. */
+.noctis-personal
+  :is(
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="search"],
+      [type="password"],
+      [type="number"],
+      [type="url"],
+      [type="email"],
+      [type="date"],
+      [type="datetime-local"],
+      [type="time"]
+    ),
+    textarea,
+    :where(select),
+    button[aria-haspopup="listbox"]
+  ) {
+  background: linear-gradient(115deg, #9ccfff13, transparent 52%, #77bcff0e), #030a1c88 !important;
+  color: #e8f5ff;
+  border: 1px solid #aad6fc54 !important;
+  box-shadow:
+    inset 0 2px 5px #02061755,
+    inset 0 -1px #82caff13,
+    0 1px #efffff33 !important;
+  border-radius: 13px !important;
+  transition:
+    border-color 160ms,
+    box-shadow 160ms;
+}
+.noctis-personal :is(input, textarea)::placeholder {
+  color: #acb9cd;
+}
+.noctis-personal :is(input, textarea, select, button[aria-haspopup="listbox"]):focus-visible {
+  box-shadow:
+    inset 0 0 16px #69d8ff14,
+    0 0 15px #80e7ff38 !important;
+}
+.noctis-personal select:not([multiple]),
+.noctis-personal .presence-reminder select {
+  appearance: none;
+  padding-right: 30px !important;
+  background:
+    linear-gradient(45deg, transparent 43%, #d4f2ff 44% 61%, transparent 62%) right 16px center/6px
+      7px no-repeat,
+    linear-gradient(-45deg, transparent 43%, #d4f2ff 44% 61%, transparent 62%) right 11px center/6px
+      7px no-repeat,
+    var(--glass-control) !important;
+}
+.noctis-personal select option {
+  color: #eef5ff;
+  background-color: #10192b;
+}
+.noctis-personal input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  flex: none;
+  width: 19px;
+  height: 19px;
+  margin: 0 3px 0 0;
+  vertical-align: middle;
+  border-radius: 6px;
+  border: 1px solid #cdf4ff69;
+  background: linear-gradient(145deg, #c3edff25, #6585c012), #07102280;
+  box-shadow:
+    inset 0 1px #d7f4ff42,
+    inset 0 -2px 4px #02081355,
+    0 2px 4px #03051733;
+  cursor: pointer;
+}
+.noctis-personal input[type="checkbox"]:checked {
+  background: linear-gradient(145deg, #afffff, #7ad6ff 48%, #a09bff);
+  box-shadow:
+    inset 0 1px #fff9,
+    0 0 13px #73ccff55;
+}
+.noctis-personal input[type="checkbox"]::after {
+  content: "";
+  height: 9px;
+  width: 5px;
+  border: solid #071835;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(42deg);
+  scale: 0;
+  transition: scale 225ms cubic-bezier(0.24, 1.65, 0.34, 1);
+}
+.noctis-personal input[type="checkbox"]:checked::after {
+  scale: 1;
+}
+.noctis-personal input[type="checkbox"]:indeterminate::after {
+  scale: 1;
+  transform: none;
+  border: 0;
+  width: 9px;
+  height: 2px;
+  background: #e2fcff;
+}
+.noctis-personal input:disabled {
+  cursor: default;
+  opacity: 0.64;
+}
+.noctis-personal .todo-marker {
+  color: #80e5fc;
+}
+.noctis-personal .noctis-prompt input[type="range"] {
+  appearance: none;
+  background: none;
+  margin: 0;
+  cursor: pointer;
+  --bead:
+    radial-gradient(circle at 33% 22%, #fff 0 8%, #e3fbffbd 13%, transparent 39%),
+    linear-gradient(150deg, #74ddff, #5772e3 68%, #c5fffc);
+  --bead-depth: inset 0 -2px 4px #fff9, 0 0 10px #79daff80, 0 2px 4px #0008;
+  --track:
+    linear-gradient(90deg, #8b92ff, #70edff) left center / var(--effort) 100% no-repeat,
+    linear-gradient(#050d22, #354665);
+}
+.noctis-personal .noctis-prompt input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9px;
+  background: var(--track);
+  box-shadow: 0 1px #c5eeff4d;
+}
+.noctis-personal .noctis-prompt input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 9px;
+  background: var(--track);
+  box-shadow: 0 1px #c5eeff4d;
+}
+.noctis-personal .noctis-prompt input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  height: 20px;
+  width: 20px;
+  border-radius: 50%;
+  margin-top: -7px;
+  border: 1px solid #ceffff;
+  background: var(--bead);
+  box-shadow: var(--bead-depth);
+}
+.noctis-personal .noctis-prompt input[type="range"]::-moz-range-thumb {
+  height: 20px;
+  width: 20px;
+  border-radius: 50%;
+  border: 1px solid #ceffff;
+  background: var(--bead);
+  box-shadow: var(--bead-depth);
+}
+.noctis-personal .noctis-prompt button[type="submit"]:enabled {
+  background: linear-gradient(142deg, #b5f6ff, #74ceff 46%, #979aff) !important;
+  color: #07172c !important;
+  font-weight: 600 !important;
+  border-color: #cbfaffad !important;
+  box-shadow:
+    inset 0 1px #fff9,
+    inset 0 -3px 10px #4b52ca52,
+    0 0 22px #4ecfff78,
+    0 4px 14px #00132f73 !important;
+}
+.noctis-personal .noctis-prompt button[type="submit"]:disabled {
+  opacity: 0.84 !important;
+  background: linear-gradient(142deg, #8caff959, #6f82d838 66%, #94bbff42) !important;
+  color: #d5e2fa !important;
+  border-color: #bedaff52 !important;
+  box-shadow: var(--glass-bevel) !important;
+}
+@media (forced-colors: active) {
+  .noctis-personal :is(input[type="checkbox"], select),
+  .noctis-personal .noctis-prompt input[type="range"] {
+    appearance: auto;
+  }
+}
+
+@media (max-width: 719px) {
+  .noctis-personal .page-heading {
+    padding: 9px !important;
+    margin: 0 -6px !important;
+    border-radius: 17px;
+  }
+  .noctis-personal [aria-label="Threads"] > div > .page-heading {
+    padding: 6px !important;
+  }
+  .noctis-personal article label:has(> input[type="checkbox"]) {
+    font-size: 14px;
+  }
+  .noctis-personal article button {
+    padding-inline: 11px !important;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .noctis-personal button:enabled {
+    transition:
+      scale 285ms cubic-bezier(0.22, 1.85, 0.35, 1),
+      box-shadow 180ms,
+      filter 160ms,
+      border-color 170ms,
+      opacity 150ms;
+  }
+  .noctis-personal button:enabled:active {
+    scale: 0.968 0.91;
+    transition-duration: 85ms;
+    transition-timing-function: ease-out;
+  }
+  .noctis-personal > nav button[aria-current="page"] {
+    overflow: visible !important;
+    --stretch: 0.92 1.44;
+  }
+  .noctis-personal > header ~ nav button[aria-current="page"] {
+    --stretch: 1.42 0.92;
+  }
+  .noctis-personal > nav button[aria-current="page"] > span[aria-hidden]:first-child {
+    animation: liquid-pill 305ms cubic-bezier(0.3, 0, 0.23, 1);
+  }
+  :root:has(.noctis-personal):active-view-transition {
+    view-transition-name: none;
+  }
+  :root:active-view-transition .noctis-personal > main {
+    view-transition-name: noctis-content;
+  }
+  ::view-transition-group(noctis-content),
+  ::view-transition-old(noctis-content),
+  ::view-transition-new(noctis-content) {
+    animation-duration: 190ms;
+  }
+  :root:has(.noctis-personal)::view-transition {
+    pointer-events: none;
+  }
+}
+@keyframes liquid-pill {
+  0% {
+    scale: 1;
+  }
+  32% {
+    scale: var(--stretch);
+  }
+  73% {
+    scale: 1.04 0.96;
+  }
+  100% {
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .noctis-personal *::before,
+  .noctis-personal *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

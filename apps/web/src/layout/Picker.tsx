@@ -122,12 +122,16 @@ export function Picker<T extends string>({
       sheet.style.removeProperty("top");
       sheet.style.removeProperty("left");
     } else {
-      const below = ownerWindow.innerHeight - anchor.bottom - spacing.xs - EDGE;
-      const above = anchor.top - spacing.xs - EDGE;
-      const width = Math.min(Math.max(anchor.width, 240), ownerWindow.innerWidth - 2 * EDGE);
+      // Modal coordinates use the viewport, even inside the shell's inset pane.
+      const pane = sheet.closest(".window-pane")?.getBoundingClientRect();
+      const left = (pane?.left ?? 0) + EDGE;
+      const right = (pane?.right ?? ownerWindow.innerWidth) - EDGE;
+      const below = (pane?.bottom ?? ownerWindow.innerHeight) - anchor.bottom - spacing.xs - EDGE;
+      const above = anchor.top - (pane?.top ?? 0) - spacing.xs - EDGE;
+      const width = Math.min(Math.max(anchor.width, 240), right - left);
 
       sheet.style.width = `${String(width)}px`;
-      sheet.style.left = `${String(Math.max(EDGE, Math.min(anchor.left, ownerWindow.innerWidth - EDGE - width)))}px`;
+      sheet.style.left = `${String(Math.max(left, Math.min(anchor.left, right - width)))}px`;
       sheet.style.maxHeight = `${String(Math.min(420, Math.max(below, above)))}px`;
 
       // Measured once it is open and sized, so "is there room below" is
@@ -274,6 +278,7 @@ export function Picker<T extends string>({
       >
         <p
           id={id}
+          className="picker-heading"
           style={{
             margin: `${String(spacing.sm)}px ${String(spacing.md)}px`,
             fontSize: typography.scale.xs,

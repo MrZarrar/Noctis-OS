@@ -35,6 +35,7 @@ export function Page({
 
   return (
     <section
+      className="noctis-page"
       aria-label={label ?? title}
       style={{
         flex: 1,
@@ -75,6 +76,7 @@ export function Page({
         }}
       >
         <header
+          className="page-heading"
           style={{
             display: "flex",
             flexWrap: compact ? "nowrap" : "wrap",
@@ -150,6 +152,7 @@ export function SectionHeading({
 }): JSX.Element {
   return (
     <h2
+      className={plain ? undefined : "section-heading"}
       style={{
         margin: 0,
         font: `600 ${String(plain ? typography.scale.md : typography.scale.xs)}px ${typography.family}`,
@@ -170,7 +173,8 @@ export const buttonStyle = {
   boxSizing: "border-box",
   font: `500 ${String(typography.scale.sm)}px ${typography.family}`,
   color: `var(--noctis-text, ${typography.color.primary})`,
-  background: `var(--noctis-surface, ${material.fillElevated})`,
+  background: `var(--noctis-surface, var(--glass-control, ${material.fillElevated}))`,
+  boxShadow: "var(--glass-bevel, none)",
   border: `1px solid ${material.border}`,
   borderRadius: corner.md,
   padding: `0 ${String(spacing.lg)}px`,
@@ -184,7 +188,7 @@ export const fieldStyle = {
   minWidth: 0,
   font: `${String(typography.scale.base)}px ${typography.family}`,
   color: "inherit",
-  background: `var(--noctis-surface, ${material.fill})`,
+  background: `var(--noctis-surface, var(--glass-field, ${material.fill}))`,
   border: `1px solid ${material.border}`,
   borderRadius: corner.md,
   padding: `0 ${String(spacing.md)}px`,

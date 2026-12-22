@@ -380,6 +380,7 @@ export function Conversations({
                               onOpen(conversation.kind === "free" ? undefined : conversation.id);
                               onClose();
                             }}
+                            className="glass-card"
                             style={{
                               ...rowStyle,
                               minWidth: 0,
@@ -497,6 +498,7 @@ export function Conversations({
                     type="button"
                     aria-label={placeLabel(root)}
                     onClick={() => setStep({ kind: "sessions", place: root })}
+                    className="glass-card"
                     style={rowStyle}
                   >
                     <span>{placeLabel(root)}</span>
@@ -538,6 +540,7 @@ export function Conversations({
                         title: session.title.trim() === "" ? "Untitled session" : session.title,
                       })
                     }
+                    className="glass-card"
                     style={rowStyle}
                   >
                     <span

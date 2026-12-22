@@ -12,7 +12,8 @@ let handle = 0;
 let last = 0;
 let elapsed = 0;
 
-const reduced = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reducedMotion = (): boolean =>
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function tick(now: number): void {
   handle = 0;
@@ -30,7 +31,7 @@ function tick(now: number): void {
 }
 
 function start(): void {
-  if (handle === 0 && !document.hidden && !reduced()) handle = requestAnimationFrame(tick);
+  if (handle === 0 && !document.hidden && !reducedMotion()) handle = requestAnimationFrame(tick);
 }
 
 export function onFrame(frame: Frame): () => void {

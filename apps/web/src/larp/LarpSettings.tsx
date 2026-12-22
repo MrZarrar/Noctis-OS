@@ -32,6 +32,7 @@ export function LarpSettings({ transport }: { transport: CoreTransport | undefin
 
   return (
     <section
+      className="glass-card"
       aria-label="LARP mode"
       style={{
         ...glass,

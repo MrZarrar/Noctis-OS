@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 940" preserveAspectRatio="none">
+  <!-- Soft light baked into the texture. Only its position moves. -->
+  <defs>
+    <linearGradient id="tide">
+      <stop stop-color="#4259e9"/>
+      <stop offset=".18" stop-color="#1ce5d6"/>
+      <stop offset=".42" stop-color="#1588db"/>
+      <stop offset=".68" stop-color="#7685ff"/>
+      <stop offset=".83" stop-color="#277ece"/>
+      <stop offset="1" stop-color="#39ebee"/>
+    </linearGradient>
+    <linearGradient id="night">
+      <stop stop-color="#8958ff"/>
+      <stop offset=".25" stop-color="#2465cf"/>
+      <stop offset=".51" stop-color="#43e3e3"/>
+      <stop offset=".78" stop-color="#4674ed"/>
+      <stop offset="1" stop-color="#7a52ee"/>
+    </linearGradient>
+    <linearGradient id="veil" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset=".34" stop-color="white" stop-opacity=".26"/>
+      <stop offset=".75" stop-color="white" stop-opacity=".72"/>
+      <stop offset="1" stop-color="white"/>
+    </linearGradient>
+    <mask id="fade"><path d="M0 0H1400V940H0Z" fill="url(#veil)"/></mask>
+    <filter id="haze" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="54"/></filter>
+    <filter id="silk" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="14"/></filter>
+  </defs>
+  <g filter="url(#haze)">
+    <path fill="url(#night)" opacity=".44" d="M-80 40Q230 40 454 245T815 241Q1100 -174 1480 120V408Q1208 156 960 305T430 385Q240 235 -80 490Z"/>
+    <path fill="url(#tide)" opacity=".58" d="M-160 658C180 510 322 85 758 356S1078 279 1520 214V590C1180 370 1110 800 760 538S140 880 -160 658Z"/>
+    <path fill="url(#night)" opacity=".37" d="M-10 408Q228 802 522 642C1000 331 1122 1020 1520 550V897Q1200 840 950 735C714 628 624 748 418 814T-10 654Z"/>
+  </g>
+  <g filter="url(#silk)">
+    <path fill="url(#tide)" opacity=".41" d="M-60 612C202 630 237 130 675 352S1120 527 1500 239C1100 639 887 489 670 387S352 365 139 601Q4 692 -60 612Z"/>
+    <path fill="url(#night)" opacity=".36" d="M-50 285C229 168 391 526 693 423S1093 24 1490 180C1010 106 1019 425 677 479S144 208 -50 370Z"/>
+    <path fill="url(#tide)" opacity=".35" d="M-100 345C250 476 269 888 632 588S965 802 1500 533C1055 877 894 441 659 631S251 724 -100 345Z"/>
+  </g>
+  <g mask="url(#fade)" fill="none" stroke="url(#tide)">
+    <path opacity=".22" stroke-width="5" filter="url(#silk)" d="M-80 565C325 842 170 67 710 398S1154 183 1500 346"/>
+    <path opacity=".26" stroke-width="12" filter="url(#silk)" d="M-20 281C264 633 302 880 625 623S1102 789 1490 521"/>
+  </g>
+</svg>

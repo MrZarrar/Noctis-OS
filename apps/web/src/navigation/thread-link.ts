@@ -12,3 +12,18 @@ export function linkedThread(url: string): string | undefined {
 export function linkedScreen(url: string): RailItem | undefined {
   return entryPage({ page: new URL(url).searchParams.get("screen") });
 }
+
+/** Route through the same actions that own thread validation and page history. */
+export function openShellLink(
+  url: URL,
+  openThread: (id: string) => void,
+  select: (page: RailItem) => void,
+): void {
+  const thread = linkedThread(url.href);
+  if (thread !== undefined) {
+    openThread(thread);
+    return;
+  }
+  const page = linkedScreen(url.href);
+  if (page !== undefined) select(page);
+}

@@ -239,6 +239,7 @@ export function Files({
                           setFolder("");
                           viewer.dismiss();
                         }}
+                        className="glass-card"
                         style={{
                           ...rowStyle,
                           opacity: root.connected ? 1 : 0.6,
@@ -323,6 +324,7 @@ export function Files({
                         }
                       }
                     }}
+                    className={selected ? undefined : "glass-card"}
                     style={selected ? selectedRowStyle : rowStyle}
                   >
                     <span

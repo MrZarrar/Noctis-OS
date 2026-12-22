@@ -1,7 +1,11 @@
 import type { ConversationalIdentityId } from "@noctis/contracts";
 import { ConversationThreadSchema } from "@noctis/contracts";
 import { Glance } from "./glance/Glance.js";
-import { linkedScreen, linkedThread } from "./navigation/thread-link.js";
+import { changePage } from "./layout/glass-motion.js";
+import { GlassLight } from "./layout/GlassLight.js";
+import { WindowFrame } from "./shell/WindowFrame.js";
+import { useShellLinks } from "./shell/host.js";
+import { linkedScreen, linkedThread, openShellLink } from "./navigation/thread-link.js";
 import {
   BUSINESS_ITEMS,
   HIDDEN_ITEMS,
@@ -132,14 +136,23 @@ export function App(): JSX.Element {
   // stable; this keeps that, keyed on the only thing that can change it.
   const transport = useMemo(() => resolveCoreTransport(csrf), [csrf]);
   const mode = useBusinessMode(transport);
+  const [requestedPage, setActive] = useState(() => linkedScreen(window.location.href));
+  const active = pageFor(mode.on, requestedPage);
 
   if (needsLogin() && csrf === undefined) {
     // Nothing but the floor while the core is asked. Drawing the login screen
     // first would flash a token prompt at an owner who does not need one.
-    return resuming ? (
-      <main style={{ height: "100vh", background: depth.floor }} aria-busy="true" />
-    ) : (
-      <Login baseUrl={coreBaseUrl()} onAuthenticated={setCsrf} />
+    return (
+      <WindowFrame page={resuming ? "Loading" : "Sign in"}>
+        {resuming ? (
+          <main
+            style={{ height: "var(--pane-height, 100dvh)", background: depth.floor }}
+            aria-busy="true"
+          />
+        ) : (
+          <Login baseUrl={coreBaseUrl()} onAuthenticated={setCsrf} />
+        )}
+      </WindowFrame>
     );
   }
 
@@ -148,31 +161,43 @@ export function App(): JSX.Element {
     return <Glance transport={transport} />;
   }
 
-  if (mode.restoring) {
-    return <main style={{ height: "100vh", background: depth.floor }} aria-busy="true" />;
-  }
-
   return (
-    <Workbench
-      transport={transport}
-      mode={mode}
-      {...(needsLogin()
-        ? {
-            onSignedOut: () => {
-              setCsrf(undefined);
-              setResuming(false);
-            },
-          }
-        : {})}
-    />
+    <WindowFrame page={mode.restoring ? "Loading" : active}>
+      {mode.restoring ? (
+        <main
+          style={{ height: "var(--pane-height, 100dvh)", background: depth.floor }}
+          aria-busy="true"
+        />
+      ) : (
+        <Workbench
+          active={active}
+          setActive={setActive}
+          transport={transport}
+          mode={mode}
+          {...(needsLogin()
+            ? {
+                onSignedOut: () => {
+                  setActive(undefined);
+                  setCsrf(undefined);
+                  setResuming(false);
+                },
+              }
+            : {})}
+        />
+      )}
+    </WindowFrame>
   );
 }
 
 function Workbench({
+  active,
+  setActive,
   transport,
   mode: { business, on: businessOn, setOn: setBusinessOn },
   onSignedOut,
 }: {
+  active: RailItem;
+  setActive: (page: RailItem) => void;
   transport: CoreTransport | undefined;
   mode: ReturnType<typeof useBusinessMode>;
   /** Absent for the packaged shell and a token build, which have no session to end. */
@@ -182,9 +207,7 @@ function Workbench({
   const [jobFocus, setJobFocus] = useState<string>();
   const [productivityFocus, setProductivityFocus] = useState<{ id: string; task: boolean }>();
   usePalaceSession(transport);
-  const initialPage = useRef(pageFor(businessOn, linkedScreen(window.location.href)));
-  const [requestedPage, setActive] = useState<RailItem>(initialPage.current);
-  const active = pageFor(businessOn, requestedPage);
+  const initialPage = useRef(active);
   const initialThreadLink = useRef(linkedThread(window.location.href));
   const [linkError, setLinkError] = useState<string>();
   const [handoff, setHandoff] = useState<VaultHandoff>();
@@ -215,8 +238,8 @@ function Workbench({
   const objectiveId = freeThread ? undefined : identity.activeObjectiveId;
   /** A delegated thread the owner opened; undefined is the identity's own thread. */
   const [openThreadId, setOpenThreadId] = useState<string | undefined>(undefined);
-  const [threadsList, setThreadsList] = useState(false);
-  const listOpened = useCallback(() => setThreadsList(false), []);
+  const [threadsList, setThreadsList] = useState<boolean>();
+  const listHandled = useCallback(() => setThreadsList(undefined), []);
   // Unlike the layers inside a page, an open thread stays open across a page
   // change, so its history entry does too.
   const threadLayer = useBackLayer(
@@ -255,8 +278,8 @@ function Workbench({
     if (pagesFor(businessOn, [item]).length === 0) return;
     if (item !== active) {
       pushPage(item, replace);
+      changePage(businessOn, () => setActive(item));
     }
-    setActive(item);
   };
 
   /** What arriving on a page resets, whether by a tap or by going back to it. */
@@ -274,18 +297,20 @@ function Workbench({
   // lands on the one before it.
   useEffect(() => {
     history.replaceState({ page: initialPage.current, depth: 0 } satisfies HistoryEntry, "");
+  }, []);
+  useEffect(() => {
     const onPop = (event: PopStateEvent): void => {
       const page = entryPage(event.state);
       if (page !== undefined) {
         arrive(page);
-        setActive(page);
+        if (page !== active) changePage(businessOn, () => setActive(page));
       }
     };
     addEventListener("popstate", onPop);
     return () => {
       removeEventListener("popstate", onPop);
     };
-  }, []);
+  }, [active, businessOn, setActive]);
 
   const openInVault = (entityId: string): void => {
     setHandoff({ entityId, returnTo: active });
@@ -313,6 +338,7 @@ function Workbench({
           throw new Error("This task thread could not be opened.");
         await identity.activate(parsed.data.identityId);
         setFreeThread(parsed.data.objectiveId === undefined);
+        setThreadsList(false);
         show("Threads");
         openThread(id);
       })
@@ -421,6 +447,8 @@ function Workbench({
     show(item);
   };
 
+  useShellLinks((url) => openShellLink(url, openTaskThread, select));
+
   const modeSwitch: ModeSwitch | undefined = business && {
     label: "Business",
     on: businessOn,
@@ -452,8 +480,11 @@ function Workbench({
 
   return (
     <div
-      className={businessOn ? "noctis-workbench noctis-business" : "noctis-workbench"}
+      className={
+        businessOn ? "noctis-workbench noctis-business" : "noctis-workbench noctis-personal"
+      }
       style={{
+        ...(!businessOn && material.liquid),
         display: "flex",
         // Side by side where there is width for it, stacked where there is
         // not: a rail column is a fifth of a 400px phone.
@@ -461,7 +492,7 @@ function Workbench({
         boxSizing: "border-box",
         // The dynamic height, so a phone's collapsing address bar does not
         // leave the tab bar sitting below the fold.
-        height: "100dvh",
+        height: "var(--pane-height, 100dvh)",
         // The bar is fixed, so it is out of flow and would otherwise sit on top
         // of the last row of whatever page is showing. The inset is in the sum
         // because the bar pads by it too — without it a phone with a home
@@ -485,6 +516,7 @@ function Workbench({
         fontFamily: typography.family,
       }}
     >
+      {!businessOn && <GlassLight presence={active === "Presence"} />}
       {!isMobile && (
         <Rail
           active={active}
@@ -522,10 +554,10 @@ function Workbench({
               <span
                 style={{
                   font: `600 ${String(typography.scale.xs)}px ${typography.family}`,
-                  letterSpacing: "0.32em",
+                  letterSpacing: "0.01em",
                 }}
               >
-                NOCTIS
+                Noctis
               </span>
             </>
           )}
@@ -603,7 +635,7 @@ function Workbench({
               : { freeThread, onUseFreeThread: setFreeThread })}
             onOpenThread={openThread}
             openList={threadsList}
-            onListOpened={listOpened}
+            onListHandled={listHandled}
             onSwitchIdentity={switchIdentity}
             transport={transport}
             onOpenFile={(target) => {
@@ -786,7 +818,7 @@ function Workbench({
               style={{
                 margin: "auto auto 0",
                 width: "min(100%, 480px)",
-                maxHeight: "calc(100dvh - 28px)",
+                maxHeight: "calc(var(--pane-height, 100dvh) - 28px)",
                 overflowY: "auto",
                 border: `1px solid ${material.border}`,
                 borderRadius: `${String(corner.lg)}px ${String(corner.lg)}px 0 0`,

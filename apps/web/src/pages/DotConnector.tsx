@@ -38,7 +38,10 @@ export function DotConnectorView({
   push?: { value: readonly string[]; onSet: (kinds: string[]) => void | Promise<unknown> };
 }): JSX.Element {
   return (
-    <section style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}>
+    <section
+      className="glass-card"
+      style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}
+    >
       <SectionHeading>ChatGPT Dot</SectionHeading>
       <p style={{ ...muted, maxWidth: typography.measurePx }}>
         {enabled ? "On." : "Off."}{" "}
@@ -55,7 +58,10 @@ export function DotConnectorView({
             Dot gets a notification for these. It can always read everything with noctis_updates.
           </p>
           {PUSH_CHOICES.map(([kind, label]) => (
-            <label key={kind} style={{ display: "flex", alignItems: "center", gap: spacing.sm, minHeight: 44 }}>
+            <label
+              key={kind}
+              style={{ display: "flex", alignItems: "center", gap: spacing.sm, minHeight: 44 }}
+            >
               <input
                 type="checkbox"
                 checked={push.value.includes(kind)}

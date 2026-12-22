@@ -1144,6 +1144,7 @@ function NodeCard({ node }: { node: NodeView }): JSX.Element {
 
   return (
     <li
+      className="glass-card"
       data-node={node.hostId}
       style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.sm }}
     >

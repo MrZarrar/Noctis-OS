@@ -63,7 +63,10 @@ export function DexcomSettings({
   }
 
   return (
-    <section style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}>
+    <section
+      className="glass-card"
+      style={{ ...glass, padding: spacing.lg, display: "grid", gap: spacing.md }}
+    >
       <SectionHeading>Dexcom</SectionHeading>
       <p style={{ ...muted, maxWidth: typography.measurePx }}>
         Your Dexcom Share login, the same one the Follow app uses. Read-only: Noctis polls your

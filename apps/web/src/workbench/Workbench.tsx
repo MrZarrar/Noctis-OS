@@ -98,7 +98,10 @@ function storedWindows(scope: string | undefined): PanelWindows {
   }
 }
 function viewportSize(): Viewport {
-  return { width: window.innerWidth, height: window.innerHeight };
+  const pane = window.document?.querySelector<HTMLElement>(".window-pane");
+  return pane
+    ? { width: pane.clientWidth, height: pane.clientHeight }
+    : { width: window.innerWidth, height: window.innerHeight };
 }
 
 export interface WorkbenchProps {
@@ -363,9 +366,13 @@ export function Workbench({
       if (event.key === "Escape") cancel();
     };
     const onResize = (): void => setViewport(viewportSize());
+    const pane = window.document?.querySelector(".window-pane");
+    const observer = pane ? new ResizeObserver(onResize) : undefined;
+    if (pane) observer?.observe(pane);
     window.addEventListener("keydown", onEscape);
     window.addEventListener("resize", onResize);
     return () => {
+      observer?.disconnect();
       window.removeEventListener("keydown", onEscape);
       window.removeEventListener("resize", onResize);
     };

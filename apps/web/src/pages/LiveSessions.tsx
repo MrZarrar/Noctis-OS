@@ -119,6 +119,7 @@ export function LiveSessionList({
               onClick={() => {
                 onOpen(session);
               }}
+              className="glass-card"
               style={rowStyle}
             >
               <span style={{ ...detailStyle, fontSize: typography.scale.base, color: "inherit" }}>
@@ -204,6 +205,7 @@ export function LiveSessionView({
         {(entries ?? []).map((entry) => (
           <li
             key={entry.id}
+            className="glass-card"
             style={{
               ...glass,
               borderRadius: 12,

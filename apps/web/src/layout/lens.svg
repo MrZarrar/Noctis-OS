@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+  <!-- Red moves samples horizontally, green vertically. Mid-grey leaves the centre still. -->
+  <linearGradient id="across">
+    <stop stop-color="#ff8080"/>
+    <stop offset=".06" stop-color="#808080"/>
+    <stop offset=".94" stop-color="#808080"/>
+    <stop offset="1" stop-color="#008080"/>
+  </linearGradient>
+  <linearGradient id="down" x2="0" y2="1">
+    <stop stop-color="#80ff80"/>
+    <stop offset=".08" stop-color="#808080" stop-opacity="0"/>
+    <stop offset=".92" stop-color="#808080" stop-opacity="0"/>
+    <stop offset="1" stop-color="#800080"/>
+  </linearGradient>
+  <path fill="url(#across)" d="M0 0H100V100H0Z"/>
+  <path fill="url(#down)" d="M0 0H100V100H0Z"/>
+</svg>

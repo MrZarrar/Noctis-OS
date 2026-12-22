@@ -87,9 +87,9 @@ export interface ThreadsProps {
   onOpenFile?: (target: FileTarget<RuntimeRootOption>) => void;
   /** For the conversation list. Absent, there is no list to open. */
   transport?: CoreTransport | undefined;
-  /** The Threads tab was pressed: show the list, then say so, so it is shown once per press. */
-  openList?: boolean;
-  onListOpened?: () => void;
+  /** A one-shot request from the tab (list) or a direct link (conversation). */
+  openList?: boolean | undefined;
+  onListHandled?: () => void;
   /** Business mode: the conversation list shows the business's conversations only. */
   businessMode?: boolean;
 }
@@ -304,7 +304,7 @@ function TurnRow({
         display: "grid",
         gap: spacing.xs,
         minWidth: 0,
-        background: material.fill,
+        background: `var(--glass-field, ${material.fill})`,
         font: `${String(typography.scale.xs)}px/1.5 ${typography.family}`,
         color: typography.color.muted,
       }}
@@ -525,7 +525,7 @@ export function Threads({
   transport,
   renderPage,
   openList,
-  onListOpened,
+  onListHandled,
   businessMode = false,
 }: ThreadsProps): JSX.Element {
   const mobile = useIsMobile();
@@ -540,11 +540,11 @@ export function Threads({
   // No history entry of its own: opened from the tab, the list is the page, so
   // back leaves Threads rather than landing on a thread nobody asked for.
   useEffect(() => {
-    if (openList === true) {
-      setListing(true);
-      onListOpened?.();
+    if (openList !== undefined) {
+      setListing(openList);
+      onListHandled?.();
     }
-  }, [openList, onListOpened]);
+  }, [openList, onListHandled]);
   const {
     thread,
     messages,
@@ -825,6 +825,7 @@ export function Threads({
                         key={entry.message.id}
                         initial={entrance(arrived, entryKey(entry))}
                         animate={SETTLED}
+                        className="glass-card"
                         data-entry="message"
                         data-role={entry.message.role}
                         style={bubbleStyle(entry.message.role === "user")}
@@ -915,6 +916,7 @@ export function Threads({
                       key={approval.id}
                       initial={entrance(arrived, entryKey(entry))}
                       animate={SETTLED}
+                      className="glass-card"
                       data-entry="approval"
                       style={{
                         ...glass,
@@ -1047,7 +1049,7 @@ export function Threads({
                     justifyContent: "center",
                     fontSize: 18,
                     lineHeight: 1,
-                    background: material.fillElevated,
+                    background: `var(--glass-control, ${material.fillElevated})`,
                   }}
                 >
                   ↓
@@ -1133,7 +1135,9 @@ function bubbleStyle(own: boolean): MotionStyle {
     padding: `${String(spacing.sm)}px ${String(spacing.md)}px`,
     borderRadius: own ? "16px 16px 4px 16px" : "16px 16px 16px 4px",
     border: `1px solid ${own ? identityAccent.vesper.secondary : material.border}`,
-    background: own ? "rgba(91, 79, 224, 0.18)" : material.fillElevated,
+    background: own
+      ? "var(--glass-message, rgba(91, 79, 224, 0.18))"
+      : `var(--glass-face, ${material.fillElevated})`,
     lineHeight: 1.5,
   };
 }
