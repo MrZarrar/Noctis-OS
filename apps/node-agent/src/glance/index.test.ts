@@ -165,6 +165,7 @@ function fakeDesktop(monitors: Monitor[] = [PRIMARY, SECOND]) {
     window: undefined as { visible: boolean; rect: Rect } | undefined,
     foreground: "game",
     launches: 0,
+    handle: "glance",
     calls: [] as string[],
   };
   const desktop: GlanceDesktop = {
@@ -174,7 +175,7 @@ function fakeDesktop(monitors: Monitor[] = [PRIMARY, SECOND]) {
       state.calls.push(`focus ${String(handle)}`);
       state.foreground = String(handle);
     },
-    find: () => (state.window === undefined ? undefined : "glance"),
+    find: () => (state.window === undefined ? undefined : state.handle),
     launch: (rect) => {
       state.launches += 1;
       // The worst case: the new window takes the focus.
@@ -299,6 +300,21 @@ describe("createGlanceController", () => {
     state.window = { visible: false, rect: moved };
     await glance.toggle();
     expect(state.window).toEqual({ visible: true, rect: moved });
+  });
+
+  it("does not take a restarted window's first position for the owner's", async () => {
+    const { state, desktop } = fakeDesktop();
+    const path = join(home(), "glance-window.json");
+    const glance = createGlanceController(desktop, path, { pollMs: 1 });
+
+    await glance.prepare();
+    await glance.toggle();
+    const shown = state.window!.rect;
+    state.handle = "restarted";
+    state.window = { visible: false, rect: { x: 0, y: 0, width: 1360, height: 900 } };
+    await glance.toggle();
+    expect(state.window).toEqual({ visible: true, rect: shown });
+    expect(() => readFileSync(path, "utf8")).toThrow();
   });
 
   it("does not save a place Windows chose while the monitors changed under a shown panel", async () => {

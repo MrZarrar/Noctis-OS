@@ -216,7 +216,7 @@ export function createGlanceController(
   const waitMs = options.waitMs ?? 20_000;
   const settleMs = options.settleMs ?? 4_000;
   /** Where the window was last put, and on which monitors, to tell the owner's moves from Windows'. */
-  let applied: { rect: Rect; monitors: string } | undefined;
+  let applied: { handle: unknown; rect: Rect; monitors: string } | undefined;
   let queue: Promise<unknown> = Promise.resolve();
 
   const saved = (): Rect | undefined => {
@@ -263,13 +263,14 @@ export function createGlanceController(
 
   const show = (handle: unknown, monitors: Monitor[], rect: Rect): void => {
     desktop.show(handle, rect);
-    applied = { rect, monitors: JSON.stringify(monitors) };
+    applied = { handle, rect, monitors: JSON.stringify(monitors) };
   };
 
   /** Keeps a place the owner chose by dragging; ignores one Windows forced when a monitor went. */
   const remember = (handle: unknown): void => {
     const rect = desktop.rect(handle);
-    if (rect === undefined || applied === undefined) return;
+    // A window opened since then sits where it started, which nobody chose.
+    if (rect === undefined || applied === undefined || applied.handle !== handle) return;
     if (JSON.stringify(desktop.monitors()) !== applied.monitors || same(rect, applied.rect)) return;
     writeFileSync(placementPath, JSON.stringify(rect));
   };
