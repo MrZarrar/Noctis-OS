@@ -145,6 +145,15 @@ pub fn maximized_event(maximized: bool) -> String {
     format!("window.__noctisDispatch?.(\"noctis:maximized\", {maximized});")
 }
 
+/// Keys the glance panel hears from anywhere, with Ctrl+Alt, so a controller paddle can send them.
+pub const GLANCE_KEYS: [(u8, &str); 3] = [(b'Y', "approve"), (b'N', "decline"), (b'J', "next")];
+
+pub fn glance_key_event(name: &str) -> String {
+    format!(
+        "window.dispatchEvent(new CustomEvent(\"noctis-glance-key\", {{ detail: \"{name}\" }}));"
+    )
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Ask {
     /// The page has loaded, so the core answered.

@@ -206,18 +206,22 @@ describe("the glance panel: running, needs me, finished, and what it does when c
         60_000,
       );
       assert.match(asking.needs[0].id, /^approval:/);
-      assert.match(asking.needs[0].text, /Review/);
+      assert.match(asking.needs[0].text, /Approve.*Decline/);
       assert.match(asking.running[0].text, /Chat with Vesper/);
       assert.match(asking.running[0].text, /Waiting on you/);
       assert.match(asking.running[0].text, /Vesper · Fake/);
 
-      // The decision stays in the review flow: confirmed there, the panel only follows.
-      const approval = await waitingApproval();
-      const confirmed = await coreCommand(CORE_URL, "authority.confirm", {
-        idempotencyKey: "e2e-glance-confirm-1",
-        requestId: approval.id,
-      });
-      assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+      // Decided from the panel, the way a paddle does it: once arms, twice sends.
+      const press = () =>
+        page.evaluate(() =>
+          window.dispatchEvent(new CustomEvent("noctis-glance-key", { detail: "approve" })),
+        );
+      await press();
+      await page.getByRole("alertdialog", { name: "Confirm approve" }).waitFor();
+      assert.ok(await waitingApproval(), "one press must decide nothing");
+      await page.screenshot({ path: join(scratch, "glance-confirm.png") });
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await press();
       const done = await waitFor(
         readGlance,
         (state) =>

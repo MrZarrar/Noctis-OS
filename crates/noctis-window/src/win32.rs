@@ -23,15 +23,18 @@ use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowPlacement, ShowWindow, MONITORINFOF_PRIMARY, SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL,
-    WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+    GetWindowPlacement, ShowWindow, MONITORINFOF_PRIMARY, MSG, SW_HIDE, SW_SHOWMAXIMIZED,
+    SW_SHOWNORMAL, WINDOWPLACEMENT, WM_HOTKEY, WPF_RESTORETOMAXIMIZED,
 };
 use wry::{WebView, WebViewExtWindows};
 
 use crate::bounds::{Monitor, Placement, Rect};
-use crate::page::{popout_navigation, same_origin, Link, Role, View};
+use crate::page::{popout_navigation, same_origin, Link, Role, View, GLANCE_KEYS};
 
 pub const MIN_SIZE: LogicalSize<u32> = LogicalSize::new(900, 620);
 
@@ -81,6 +84,26 @@ pub fn placement(window: &Window) -> Option<Placement> {
         maximized: placement.showCmd == SW_SHOWMAXIMIZED as u32
             || (window.is_minimized() && placement.flags & WPF_RESTORETOMAXIMIZED != 0),
     })
+}
+
+/// Registers the panel's keys on this thread. One already taken by another program stays theirs.
+pub fn register_glance_keys() {
+    for (id, (key, name)) in GLANCE_KEYS.iter().enumerate() {
+        let modifiers = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
+        if unsafe { RegisterHotKey(null_mut(), id as i32, modifiers, u32::from(*key)) } == 0 {
+            eprintln!("noctis: could not take the glance {name} key");
+        }
+    }
+}
+
+/// Which panel key a thread message is, if it is one.
+pub fn glance_key(message: *const std::ffi::c_void) -> Option<&'static str> {
+    // Tao hands its message hook a pointer to the MSG it has just read.
+    let message = unsafe { &*message.cast::<MSG>() };
+    if message.message != WM_HOTKEY || !message.hwnd.is_null() {
+        return None;
+    }
+    GLANCE_KEYS.get(message.wParam).map(|(_, name)| *name)
 }
 
 pub fn hide_glance(window: &Window) {

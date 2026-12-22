@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 
 import type { CoreTransport } from "../transport/CoreTransport.js";
 import { Aurora } from "./Aurora.js";
+import { approvalsOf, Confirm, useDecide } from "./Decide.js";
 import "./glance.css";
 import { dragWindow, GRIPS, resizeWindow, shellWindow } from "../shell/host.js";
 import {
@@ -28,8 +29,8 @@ import { useGlance } from "./useGlance.js";
  * looked at in passing while something else has the focus. The sphere sits in
  * the middle with the sessions circling it, slow light behind them takes the
  * colour of the work, and the clock, to-dos, what needs the owner and what just
- * finished sit at the edges. It only reads: every row is a link to the page
- * where the thing is actually done.
+ * finished sit at the edges. Approvals can be decided here; every other row is
+ * a link to the page where the thing is done.
  */
 
 const TONE: Record<Freshness["level"], string> = {
@@ -118,16 +119,40 @@ function List<Row extends { id: string }>({
   );
 }
 
-function Need({ row, now }: { row: NeedRow; now: number }): JSX.Element {
+function Need({
+  row,
+  now,
+  picked,
+  act,
+}: {
+  row: NeedRow;
+  now: number;
+  picked: boolean;
+  act: ReturnType<typeof useDecide>["act"];
+}): JSX.Element {
+  const id = row.approvalId;
   return (
-    <a href={row.href} target="_blank" rel="noreferrer" className="glance-need" style={tone(AMBER)}>
+    <div className={picked ? "glance-need glance-picked" : "glance-need"} style={tone(AMBER)}>
       <i className="glance-dot glance-pulse" />
-      <span>
+      <a href={row.href} target="_blank" rel="noreferrer" className="glance-need-text">
         <strong>{row.title}</strong>
         <small>{`${row.detail} · ${since(row.raisedAt, now)}`}</small>
-      </span>
-      <b>{row.kind === "approval" ? "Review" : "Answer"}</b>
-    </a>
+      </a>
+      {row.canApprove === true && id !== undefined ? (
+        <button type="button" onClick={() => act("approve", id)}>
+          Approve
+        </button>
+      ) : (
+        <a href={row.href} target="_blank" rel="noreferrer">
+          <b>{id === undefined ? "Answer" : "Review"}</b>
+        </a>
+      )}
+      {id !== undefined && (
+        <button type="button" className="glance-decline" onClick={() => act("decline", id)}>
+          Decline
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -191,6 +216,10 @@ export function Glance({ transport }: { transport: CoreTransport | undefined }):
     snapshot === undefined ? undefined : glanceView(snapshot, now, window.location.origin);
   const trusted = fresh.level === "live" || fresh.level === "connecting";
   const finishes = useFinishes(view?.finished);
+  const decide = useDecide(transport, approvalsOf(view?.needs ?? []), now);
+  // The picked approval stays among the three shown.
+  const at = view?.needs.findIndex((row) => row.approvalId === decide.picked?.approvalId) ?? 0;
+  const from = Math.max(0, at - 2);
   const paneRef = useRef<HTMLElement>(null);
   const music = useRef(quietLight());
 
@@ -277,12 +306,21 @@ export function Glance({ transport }: { transport: CoreTransport | undefined }):
           <List
             title="Needs you"
             className="glance-middle"
-            rows={view.needs}
+            rows={view.needs.slice(from)}
             count={view.needs.length}
             show={3}
             empty="Nothing is waiting on you."
           >
-            {(row) => <Need row={row} now={now} />}
+            {(row) => (
+              <Need
+                row={row}
+                now={now}
+                picked={
+                  row.approvalId !== undefined && row.approvalId === decide.picked?.approvalId
+                }
+                act={decide.act}
+              />
+            )}
           </List>
           <List
             title="Recently finished"
@@ -295,6 +333,15 @@ export function Glance({ transport }: { transport: CoreTransport | undefined }):
             {(row) => <Finished row={row} />}
           </List>
         </footer>
+      )}
+
+      {decide.picked !== undefined && decide.armed !== undefined && (
+        <Confirm row={decide.picked} action={decide.armed} />
+      )}
+      {decide.said !== undefined && (
+        <p className="glance-said" role="status">
+          {decide.said}
+        </p>
       )}
 
       <div className="glance-edge" aria-hidden />

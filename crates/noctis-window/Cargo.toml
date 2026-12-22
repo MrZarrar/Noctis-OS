@@ -21,5 +21,5 @@ ico = "=0.5.0"
 tao = { version = "=0.35.3", default-features = false, features = ["rwh_06"] }
 webview2-com = "=0.38.2"
 windows-core = "=0.61.2"
-windows-sys = { version = "=0.61.2", features = ["Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 wry = { version = "=0.55.1", default-features = false, features = ["protocol", "os-webview"] }

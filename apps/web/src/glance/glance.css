@@ -325,18 +325,21 @@
   display: grid;
   gap: 11px;
 }
-.glance-list a {
+.glance-list a,
+.glance-list .glance-need {
   display: flex;
   align-items: center;
   gap: 13px;
   min-width: 0;
 }
-.glance-list a > span {
+.glance-list a > span,
+.glance-list .glance-need-text {
   display: grid;
   gap: 2px;
   min-width: 0;
 }
-.glance-list a > span:not(.glance-end) {
+.glance-list a > span:not(.glance-end),
+.glance-list .glance-need-text {
   flex: 1;
 }
 .glance-list a strong,
@@ -400,13 +403,69 @@
     opacity: 0.25;
   }
 }
-.glance-list .glance-need b {
+.glance-list .glance-need b,
+.glance-need button {
   flex-shrink: 0;
   padding: 7px 14px;
   border-radius: 999px;
   color: #1c1206;
   background: var(--tone);
   text-shadow: none;
+}
+
+.glance-need button {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  color: #1c1206;
+  background: var(--tone);
+}
+.glance-need .glance-decline {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.14);
+}
+.glance-list .glance-need.glance-picked {
+  border: 2px solid #fff;
+}
+.glance-confirm,
+.glance-said {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  margin: 0;
+  border-radius: 22px;
+  background: rgba(16, 12, 14, 0.94);
+  border: 1px solid rgba(255, 201, 128, 0.7);
+  text-align: center;
+}
+.glance-confirm {
+  top: 16%;
+  width: min(640px, 86%);
+  max-height: 56%;
+  overflow: auto;
+  display: grid;
+  gap: 14px;
+  padding: 24px 30px;
+}
+.glance-confirm strong {
+  font-size: 22px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.glance-confirm span {
+  font-size: 16px;
+  color: #ffc98a;
+}
+.glance-said {
+  bottom: 31%;
+  padding: 10px 20px;
 }
 
 /* What it shows may be old: the light goes out and the lists step back. */

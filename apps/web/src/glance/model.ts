@@ -63,6 +63,10 @@ export interface NeedRow {
   detail: string;
   raisedAt: string;
   href: string;
+  /** Set on approvals, which the panel can decide. */
+  approvalId?: string;
+  canApprove?: boolean;
+  summary?: string;
 }
 
 export interface FinishedRow {
@@ -233,6 +237,15 @@ export function glanceView(snapshot: GlanceSnapshot, now: number, origin: string
       detail: `${IDENTITY_NAMES[approval.actorId] ?? approval.actorId} · ${approval.capability}`,
       raisedAt: approval.requestedAt,
       href: `${origin}/?screen=Approvals`,
+      approvalId: approval.id,
+      // A typed phrase, a step still to execute, or a Vault summary the panel hides: not from here.
+      canApprove:
+        approval.outcome === "require_confirmation" &&
+        approval.nodeJobId !== undefined &&
+        !approval.capability.startsWith("vault"),
+      summary: approval.capability.startsWith("vault")
+        ? approval.capability
+        : approval.consequenceSummary,
     })),
     ...questions,
   ].sort((one, other) => time(other.raisedAt) - time(one.raisedAt));

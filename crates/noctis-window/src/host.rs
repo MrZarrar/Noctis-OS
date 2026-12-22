@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::ffi::OsString;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
-use tao::platform::windows::WindowBuilderExtWindows;
+use tao::platform::windows::{EventLoopBuilderExtWindows, WindowBuilderExtWindows};
 use tao::window::{ResizeDirection, Theme, Window, WindowBuilder, WindowId};
 use url::Url;
 use wry::{
@@ -422,7 +422,17 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
     let Some(instance) = Instance::start(&launch.profile, launch.role)? else {
         return Ok(());
     };
-    let event_loop = EventLoopBuilder::<Message>::with_user_event().build();
+    let pressed = Rc::new(Cell::new(None));
+    let hook = Rc::clone(&pressed);
+    let event_loop = EventLoopBuilder::<Message>::with_user_event()
+        .with_msg_hook(move |message| {
+            if let Some(key) = win32::glance_key(message) {
+                hook.set(Some(key));
+            }
+            false
+        })
+        .build();
+    win32::register_glance_keys();
     let proxy = event_loop.create_proxy();
     // The node locates this window by class and title and owns its placement.
     let window = bare_window()
@@ -540,6 +550,10 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
                     }
                 }
                 glance.sync_visibility();
+                // A hidden panel decides nothing.
+                if let Some(key) = pressed.take().filter(|_| glance.drawing) {
+                    let _ = glance.view.evaluate_script(&page::glance_key_event(key));
+                }
                 if let Some(app) = app.as_mut() {
                     app.panel.sync_visibility();
                     if look {
