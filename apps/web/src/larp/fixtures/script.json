@@ -1,5 +1,5 @@
 {
-  "_readme": "LARP mode's scripted behaviour. Each 'match' list holds phrases; a message containing any of them (any case) runs that script. Scripts are tried top to bottom: wake, benchmark, panels, demoTask, options, recall, launch, then the identity's fallback lines. Times are milliseconds. A line list cycles, one line per ask. 'options' opens one options panel from its own list; 'recall' opens a vault_recall panel built from the fixture Vault, using the words after the match phrase as the query. 'launch' opens one timeline after its opening reply, updates each step in place, shows evidence partway through, then opens an inline launch brief and says the closing line. Launch timings are measured from the end of the opening reply.",
+  "_readme": "LARP mode's scripted behaviour. Each 'match' list holds phrases; a message containing any of them (any case) runs that script. Scripts are tried top to bottom: wake, roast, benchmark, panels, demoTask, options, recall, launch, then the identity's fallback lines. Times are milliseconds. A line list cycles, one line per ask. 'options' opens one options panel from its own list; 'recall' opens a vault_recall panel built from the fixture Vault, using the words after the match phrase as the query. 'launch' opens one timeline after its opening reply, updates each step in place, shows evidence partway through, then opens an inline launch brief and says the closing line. Launch timings are measured from the end of the opening reply.",
   "typing": {
     "charsPerSecond": 110,
     "thinkMs": 1400,
@@ -17,6 +17,14 @@
       ],
       "replies": [
         "Welcome home. Both PCs are up and the Vault is indexed."
+      ]
+    },
+    "roast": {
+      "match": ["roast"],
+      "replies": [
+        "It compiles. That's the nicest thing I can say.",
+        "I showed it to Ultron. He wants to help you.",
+        "I checked 14,000,605 versions of it. This is the worst one."
       ]
     },
     "benchmark": {

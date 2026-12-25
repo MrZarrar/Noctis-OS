@@ -5,8 +5,8 @@
       "revision": 0,
       "createdAt": "2026-10-19T09:00:00Z",
       "updatedAt": "2026-10-22T09:00:00Z",
-      "text": "Review the hardware panel sketch",
-      "note": "Check the CPU and memory labels before the next pass.",
+      "text": "Return Thor's hammer",
+      "note": "Nobody can lift it. Ask Vesper to file a ticket.",
       "trigger": { "kind": "at", "at": "2026-10-22T12:00:00Z" },
       "status": "due",
       "nextDueAt": "2026-10-22T12:00:00Z"
@@ -16,8 +16,8 @@
       "revision": 0,
       "createdAt": "2026-10-20T09:00:00Z",
       "updatedAt": "2026-10-22T09:00:00Z",
-      "text": "Review Paperbird sample feedback",
-      "note": "Compare the cream stock with recycled white.",
+      "text": "Tell Jester no. Again",
+      "note": "He asked for the lights. Then the car.",
       "trigger": { "kind": "at", "at": "2026-10-22T11:00:00Z" },
       "status": "due",
       "nextDueAt": "2026-10-22T11:00:00Z"

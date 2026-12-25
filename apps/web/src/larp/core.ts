@@ -303,6 +303,8 @@ export function createLarpCore(options: LarpCoreOptions = {}): LarpCore {
       );
     } else if (matches(text, vesper.wake.match)) {
       reply(turn, nextLine("vesper.wake", vesper.wake.replies));
+    } else if (matches(text, vesper.roast.match)) {
+      reply(turn, nextLine("vesper.roast", vesper.roast.replies));
     } else if (matches(text, vesper.benchmark.match)) {
       setHardwareLoad(true);
       later(vesper.benchmark.loadMs, () => setHardwareLoad(false));
