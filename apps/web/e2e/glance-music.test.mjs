@@ -159,6 +159,17 @@ test("THE GATE (Glance music): playing, seeking, skipping, pausing, no lyrics an
       time(ONE, 4_100 + ((i * 250) % 1_900));
       await page.waitForTimeout(250);
     }
+    // The beat changes his size. That must not redraw him between frames: each extra draw restarted
+    // his clock, and he froze and then jumped.
+    const drawn = await page.evaluate(async () => {
+      const core = document.querySelector(".noctis-intelligence");
+      const next = () => new Promise((done) => globalThis.requestAnimationFrame(done));
+      await next();
+      const before = Number(core.dataset.coreFrames);
+      for (let i = 0; i < 60; i += 1) await next();
+      return Number(core.dataset.coreFrames) - before;
+    });
+    assert.ok(drawn > 0 && drawn <= 62, `60 frames drew him ${String(drawn)} times`);
     await shot("2-playing");
     for (const part of ["a", "b", "c"]) await shot(`2-playing-${part}`);
 

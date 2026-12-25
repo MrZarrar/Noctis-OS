@@ -354,6 +354,7 @@ export function createScene(
   let maxDraw = 0;
   let lastTime = 0;
   let elapsed = 0;
+  let sizeDue = true;
   let inState = 0;
   let forming = WAKE_S;
   let hiddenAt = 0;
@@ -412,6 +413,7 @@ export function createScene(
   };
 
   const render = (now: number): void => {
+    if (sizeDue) applySize();
     const started = performance.now();
     const moving = animate();
     const delta = moving ? Math.min(0.05, Math.max(0, (now - lastTime) / 1000)) : 0;
@@ -610,7 +612,8 @@ export function createScene(
     else if (hiddenAt > 0 && performance.now() - hiddenAt > AWAY_MS && state !== "asleep") wake();
     reconcile();
   };
-  const resize = (): void => {
+  const applySize = (): void => {
+    sizeDue = false;
     const { width, height } = host.getBoundingClientRect();
     if (width <= 0 || height <= 0 || disposed || lost) return;
     renderer.setSize(width, height, false);
@@ -623,7 +626,12 @@ export function createScene(
     const across = Math.min(width, height);
     u.uScale.value = Math.max(0.55, across / 480) * ratio;
     flockGeometry.setDrawRange(0, Math.round(Math.min(1, (across / 420) ** 1.4 + 0.08) * 13000));
-    reconcile();
+  };
+  // Music changes its size many times a second. Restarting the clock for each one froze it between beats,
+  // so a running core takes the new size on its next frame.
+  const resize = (): void => {
+    sizeDue = true;
+    if (frame === 0) reconcile();
   };
   const look = (event: PointerEvent): void => {
     const box = host.getBoundingClientRect();
