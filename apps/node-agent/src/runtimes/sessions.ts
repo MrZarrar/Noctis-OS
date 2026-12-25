@@ -32,7 +32,7 @@ export function processKey(payload: RuntimeTurnPayload, roots: ResolvedRoots): s
 export interface ProcessPool<P extends LiveProcess> {
   run<T>(
     threadId: string,
-    want: { key: string; sessionRef: string | undefined; toolless?: boolean },
+    want: { key: string; sessionRef: string | undefined; toolless?: boolean; signal?: AbortSignal },
     open: () => P,
     turn: (process: P) => Promise<T>,
   ): Promise<T>;
@@ -61,11 +61,13 @@ export function createProcessPool<P extends LiveProcess>(idleMs = RUNTIME_IDLE_M
 
   async function runNow<T>(
     threadId: string,
-    want: { key: string; sessionRef: string | undefined; toolless?: boolean },
+    want: { key: string; sessionRef: string | undefined; toolless?: boolean; signal?: AbortSignal },
     open: () => P,
     turn: (process: P) => Promise<T>,
   ): Promise<T> {
     if (closed) throw new Error("runtime process pool is closed");
+    // Stopped while it waited behind the previous turn: never open or prompt for it.
+    if (want.signal?.aborted === true) throw new Error("job was cancelled");
     clearTimeout(timers.get(threadId));
     timers.delete(threadId);
 

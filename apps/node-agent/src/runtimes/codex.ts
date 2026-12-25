@@ -1427,7 +1427,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions): Runtime {
 
       return pool.run(
         payload.threadId,
-        { key, sessionRef: payload.sessionRef },
+        { key, sessionRef: payload.sessionRef, signal },
         () => open(input, key, command),
         (proc) => run(proc, input, sink),
       );

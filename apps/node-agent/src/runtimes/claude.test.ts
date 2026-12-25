@@ -1617,6 +1617,27 @@ describe("the Claude Agent SDK runtime", () => {
     await expect(turn).resolves.toMatchObject({ stoppedReason: "cancelled", sessionRef: SESSION });
   });
 
+  it("never runs a turn cancelled while it waited behind another on its thread", async () => {
+    let finish = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const { query, calls } = scripted(async function* () {
+      yield init();
+      await gate;
+      yield result();
+    });
+    const runtime = createClaudeRuntime({ query });
+    const first = runtime.turn(input(), recorder().sink);
+    const controller = new AbortController();
+    const second = runtime.turn(input({}, controller.signal), recorder().sink);
+
+    controller.abort();
+    finish();
+
+    await first;
+    await expect(second).rejects.toThrow("job was cancelled");
+    expect(calls).toHaveLength(1);
+  });
+
   it("reports a failed turn when the result is an error", async () => {
     const { query } = scripted(
       list(init(), result({ subtype: "error_during_execution", is_error: true, errors: ["boom"] })),

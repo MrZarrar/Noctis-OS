@@ -1663,10 +1663,15 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         payload.threadId,
         // No session named for a toolless turn, so the pool always opens a fresh process.
         payload.toolless === true
-          ? { key, sessionRef: undefined, toolless: true }
-          : { key, sessionRef: payload.sessionRef },
+          ? { key, sessionRef: undefined, toolless: true, signal }
+          : { key, sessionRef: payload.sessionRef, signal },
         () => open(input, key),
-        (proc) => proc.useMemory(input.memory).then(() => answer(proc, input, sink)),
+        (proc) =>
+          proc.useMemory(input.memory).then(() => {
+            // Stop may have arrived while this waited behind the thread's previous turn.
+            if (signal.aborted) throw new AdapterRefused("job was cancelled");
+            return answer(proc, input, sink);
+          }),
       );
     },
     close: () => pool.closeAll(),

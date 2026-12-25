@@ -837,7 +837,7 @@ export function createHermesRuntime(options: HermesRuntimeOptions): Runtime {
 
       return pool.run(
         input.payload.threadId,
-        { key, sessionRef: input.payload.sessionRef },
+        { key, sessionRef: input.payload.sessionRef, signal: input.signal },
         () => open(input, key, command),
         (proc) => run(proc, input, sink),
       );
