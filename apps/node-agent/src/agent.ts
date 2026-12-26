@@ -432,8 +432,8 @@ export function startAgent(options: AgentOptions): RunningAgent {
       releaseScheduled?.();
       running.delete(jobId);
       steerers.delete(jobId);
-      pendingAsks.delete(jobId);
-      pendingDelegations.delete(jobId);
+      // An ask still open when its turn ends would leave the CLI waiting for an answer for good.
+      rejectAsks(jobId, "the turn ended");
     }
   }
 

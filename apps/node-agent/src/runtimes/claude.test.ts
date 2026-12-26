@@ -1317,6 +1317,33 @@ describe("the Claude Agent SDK runtime", () => {
       });
     });
 
+    it("steers a message into a reply that is only waiting on background work", async () => {
+      const { query } = scripted(async function* (params) {
+        yield init();
+        let turn = 0;
+
+        for await (const message of params.prompt) {
+          turn += message.type === "user" ? 1 : 0;
+
+          if (turn === 1) {
+            yield* launch;
+          } else {
+            yield result({ result: "stopped it", user_message_uuid: message.uuid });
+            yield* reportBack;
+          }
+        }
+      });
+      const r = recorder();
+      let steer: ((text: string) => boolean | Promise<boolean>) | undefined;
+      r.sink.steerable = (handler) => (steer = handler);
+      const turn = createClaudeRuntime({ query }).turn(input(), r.sink);
+
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(await steer?.("stop that")).toBe(true);
+      await expect(turn).resolves.toMatchObject({ finalText: "finished" });
+    });
+
     it("hands the background work to the owner's next message rather than queueing it", async () => {
       const { query } = scripted(async function* (params) {
         yield init();

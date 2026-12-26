@@ -1532,9 +1532,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
       signal.addEventListener("abort", cancel, { once: true });
       proc.send(payload.prompt, payload.ownerTimeZone, payload.targets);
       sink.steerable?.((text) => {
-        // Background work the CLI is only finishing off belongs to an answer
-        // already given; the message is the next turn's.
-        if (settled || held !== undefined || proc.current !== turn || !proc.alive) {
+        // Also while only background work holds the turn open: the owner is steering that work.
+        if (settled || proc.current !== turn || !proc.alive) {
           return false;
         }
 
