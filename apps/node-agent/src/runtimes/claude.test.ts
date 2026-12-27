@@ -1750,9 +1750,9 @@ describe("the Claude Agent SDK runtime", () => {
         yield init();
         const prompts = (params.prompt as AsyncIterable<Sent>)[Symbol.asyncIterator]();
         await prompts.next();
-        yield delta("working");
+        yield assistant([toolUse("capture", "Bash", { command: "capture-game-frames" })]);
 
-        const delivery = Promise.resolve(steer?.("use the blue one"));
+        const delivery = Promise.resolve(steer?.("Use Astra for the flash and horn"));
         let acknowledged = false;
         void delivery.then(() => {
           acknowledged = true;
@@ -1780,13 +1780,48 @@ describe("the Claude Agent SDK runtime", () => {
 
       const evidence = await runtime.turn(input(), recorded.sink);
 
-      expect(textOf(steered[0] as Sent)).toBe("use the blue one");
+      expect(textOf(steered[0] as Sent)).toBe("Use Astra for the flash and horn");
       expect(steered[0]).toMatchObject({ priority: "now", origin: { kind: "human" } });
       expect(typeof steered[0]?.uuid).toBe("string");
       expect(evidence.finalText).toBe("blue it is");
       expect(await steer?.("too late")).toBe(false);
 
       await runtime.close?.();
+    });
+
+    it("keeps a steer when the CLI interrupts the old reply and queues the follow-up", async () => {
+      let steer: Steer | undefined;
+      const { query } = scripted(async function* (params) {
+        yield init();
+        const prompts = (params.prompt as AsyncIterable<Sent>)[Symbol.asyncIterator]();
+        await prompts.next();
+        const delivery = steer?.("Use Astra");
+        const next = await prompts.next();
+        const message = next.value as Sent;
+        yield result({
+          subtype: "error_during_execution",
+          is_error: true,
+          queued_turn_count: 1,
+          user_message_uuids: ["u-first"],
+        });
+        yield { ...message, type: "user", isReplay: true };
+        expect(await delivery).toBe(true);
+        yield result({ result: "Astra started", user_message_uuids: [message.uuid] });
+      });
+
+      const runtime = createClaudeRuntime({ query });
+      const recorded = recorder();
+      recorded.sink.steerable = (handler) => {
+        steer = handler;
+      };
+      try {
+        await expect(runtime.turn(input(), recorded.sink)).resolves.toMatchObject({
+          stoppedReason: "completed",
+          finalText: "Astra started",
+        });
+      } finally {
+        await runtime.close?.();
+      }
     });
 
     it("ends with the turn when the agent folded the message into the work it was doing", async () => {

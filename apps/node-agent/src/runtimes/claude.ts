@@ -1396,7 +1396,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
                 steered.delete(uuid);
               }
 
-              if (answered === undefined && (message.queued_turn_count ?? 0) === 0) {
+              const queued = message.queued_turn_count;
+              if (answered === undefined && (queued ?? 0) === 0) {
                 for (const acknowledge of steered.values()) acknowledge("unconfirmed");
                 steered.clear();
               }
@@ -1421,7 +1422,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
                 } else {
                   settle(outcome);
                 }
-              } else {
+              } else if (signal.aborted || steered.size === 0 || (queued ?? 0) === 0) {
                 settle(evidence(signal.aborted ? "cancelled" : "failed"));
               }
 
@@ -1548,6 +1549,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
         }
 
         const uuid = randomUUID();
+        held = undefined;
 
         return new Promise<true | "unconfirmed">((acknowledge) => {
           steered.set(uuid, acknowledge);

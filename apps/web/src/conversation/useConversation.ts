@@ -352,10 +352,22 @@ export function createConversation(
     return parsed.data;
   }
 
+  let messageRead = 0;
+  let appliedMessageRead = 0;
+
   async function loadMessages(threadId: string): Promise<void> {
+    const readId = ++messageRead;
+    const openedIn = generation;
     const page = await read(`/threads/${threadId}/messages`, MessagesSchema, "messages");
 
-    if (page !== undefined) {
+    // A message and its receipt can arrive close together on the live stream.
+    if (
+      page !== undefined &&
+      openedIn === generation &&
+      state.thread?.id === threadId &&
+      readId > appliedMessageRead
+    ) {
+      appliedMessageRead = readId;
       set({ messages: page.messages });
     }
   }
@@ -871,8 +883,13 @@ export function createConversation(
     }
 
     if (state.thread?.id === turn.data.threadId) {
-      // Known thread: the job id is what lets the first delta through.
-      upsertTurn(turn.data);
+      // A steer returns the existing turn. Its live state can be newer than
+      // the command's snapshot, including a completion in the meantime.
+      if (
+        options?.duringTurn?.mode !== "steer" ||
+        !state.turns.some((existing) => existing.id === turn.data.id)
+      )
+        upsertTurn(turn.data);
       await loadMessages(turn.data.threadId);
       return true;
     }

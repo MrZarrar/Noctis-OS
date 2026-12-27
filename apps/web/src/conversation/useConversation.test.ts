@@ -491,6 +491,52 @@ describe("createConversation", () => {
     store.close();
   });
 
+  it("keeps a newer steering receipt when the earlier message read finishes last", async () => {
+    const scripted = core();
+    const messagesPath = `/threads/${THREAD_ID}/messages`;
+    let releaseOld: ((response: CoreResponse) => void) | undefined;
+    let delayNext = false;
+    const transport: CoreTransport = {
+      ...scripted.transport,
+      request(method, path, body) {
+        if (delayNext && method === "GET" && path === messagesPath) {
+          delayNext = false;
+          return new Promise((resolve) => {
+            releaseOld = resolve;
+          });
+        }
+        return scripted.transport.request(method, path, body);
+      },
+    };
+    const store = createConversation(transport, "vesper", undefined);
+    store.start();
+    await vi.waitFor(() => expect(store.getState().messages).toHaveLength(1));
+
+    delayNext = true;
+    scripted.live().onEvent(
+      event("identity.message_added.v1", "identity", THREAD_ID, {
+        messageId: USER_MESSAGE_ID,
+        role: "user",
+        turnId: TURN_ID,
+      }),
+    );
+    scripted.answer(`GET ${messagesPath}`, {
+      status: 200,
+      body: { messages: [{ ...userMessage, steering: "delivered" }] },
+    });
+    scripted.live().onEvent(
+      event("identity.message_delivery_changed.v1", "identity", THREAD_ID, {
+        messageId: USER_MESSAGE_ID,
+        status: "delivered",
+      }),
+    );
+    await vi.waitFor(() => expect(store.getState().messages[0]?.steering).toBe("delivered"));
+    releaseOld?.({ status: 200, body: { messages: [{ ...userMessage, steering: "sending" }] } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.getState().messages[0]?.steering).toBe("delivered");
+    store.close();
+  });
+
   it("ignores a delta for a thread it is not showing", async () => {
     const scripted = core();
     const store = createConversation(scripted.transport, "vesper", undefined);

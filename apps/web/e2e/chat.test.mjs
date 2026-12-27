@@ -951,16 +951,18 @@ describe("Chat: a prompt becomes a turn, and the turn's ask is answered from the
       await openChat();
       await prompt("STEER: wait here");
       await page.getByText("Hello STEER: wait here", { exact: true }).waitFor();
-      const composer = page.getByRole("textbox", { name: "Message Vesper" });
+      const form = page.locator("form.noctis-prompt");
+      const composer = form.getByRole("textbox", { name: "Message Vesper" });
       await composer.fill("Use Astra for the flash and horn");
-      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await form.getByRole("button", { name: "Send", exact: true }).click();
       await page.getByText("Received by the session", { exact: true }).waitFor();
       await page.getByText("Steered: Use Astra for the flash and horn", { exact: true }).waitFor();
+      await form.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "hidden" });
 
       await prompt("ASK: hold the old task");
       await page.getByRole("button", { name: "Confirm", exact: true }).waitFor();
       await composer.fill("Work on the left-hand animation");
-      await page.getByRole("button", { name: "Stop and send", exact: true }).click();
+      await form.getByRole("button", { name: "Stop and send", exact: true }).click();
       await page.getByText("Hello Work on the left-hand animation", { exact: true }).waitFor();
       await waitFor(
         readPage,

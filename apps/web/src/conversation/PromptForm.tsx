@@ -67,7 +67,7 @@ export interface PromptFormProps {
   /** The open thread. Another one brings its own model and folder with it. */
   threadId?: string;
   /** What the thread's latest turn ran on, shown until the owner picks otherwise. */
-  current?: { model?: ModelRef; rootGrantId?: string };
+  current?: { model?: ModelRef; rootGrantId?: string | undefined };
   /** A turn is still working: what is sent now joins it, so the box says so. */
   steering?: boolean;
   onStop?: () => void;
