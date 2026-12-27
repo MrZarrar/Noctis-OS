@@ -11,6 +11,7 @@ import type {
   RuntimeDelegationResult,
   RuntimeProbe,
   RuntimeProviderId,
+  SteerDelivery,
 } from "@noctis/contracts";
 import {
   NODE_ENVELOPE_VERSION,
@@ -131,7 +132,7 @@ export function startAgent(options: AgentOptions): RunningAgent {
   /** Per job, the asks whose answer has not arrived. Rejected on cancel and on disconnect. */
   const pendingAsks = new Map<string, Map<string, PendingAsk>>();
   /** Per running turn, how its runtime takes the owner's mid-turn message. */
-  const steerers = new Map<string, (text: string) => boolean | Promise<boolean>>();
+  const steerers = new Map<string, (text: string) => SteerDelivery | Promise<SteerDelivery>>();
   /**
    * Per job, the delegations whose child turn has not ended. No timeout of
    * their own: the child's asks time out on the node that runs it, and the
@@ -452,10 +453,10 @@ export function startAgent(options: AgentOptions): RunningAgent {
   /** Always answered: a steer nothing took runs as a turn of its own on the core. */
   async function onSteer(jobId: string, steerId: string, text: string): Promise<void> {
     const steer = steerers.get(jobId);
-    let delivered = false;
+    let delivery: SteerDelivery = false;
 
     try {
-      delivered = steer === undefined ? false : await steer(text);
+      delivery = steer === undefined ? false : await steer(text);
     } catch (error) {
       log("warn", "a steer did not reach the turn", {
         jobId,
@@ -463,7 +464,14 @@ export function startAgent(options: AgentOptions): RunningAgent {
       });
     }
 
-    send({ kind: "steered", envelopeVersion: NODE_ENVELOPE_VERSION, jobId, steerId, delivered });
+    send({
+      kind: "steered",
+      envelopeVersion: NODE_ENVELOPE_VERSION,
+      jobId,
+      steerId,
+      delivered: delivery === true,
+      ...(delivery === "unconfirmed" ? { unconfirmed: true } : {}),
+    });
   }
 
   function onAnswer(jobId: string, answer: RuntimeAnswer): void {

@@ -52,7 +52,13 @@ export function lastExchange(
       : [],
   );
 
-  return { you: body(turn.userMessageId) ?? "", sent: sentFiles(turn), reply, outputs };
+  const latest = snapshot.messages.findLast((message) => message.role === "user");
+  return {
+    you: latest?.steering === undefined ? (body(turn.userMessageId) ?? "") : latest.body,
+    sent: sentFiles(turn),
+    reply,
+    outputs,
+  };
 }
 
 /** The files the owner attached to a turn's message, shaped like the files a turn made. */

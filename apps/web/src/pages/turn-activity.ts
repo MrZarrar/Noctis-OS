@@ -1,6 +1,6 @@
 import type { RuntimeItem } from "@noctis/contracts";
 
-import type { Turn } from "../conversation/useConversation.js";
+import type { Message, Turn } from "../conversation/useConversation.js";
 
 export function messageTime(
   createdAt: string,
@@ -57,6 +57,28 @@ export function formatDuration(milliseconds: number): string {
 
 export function isTurnRunning(turn: Turn): boolean {
   return turn.status === "running" || turn.status === "queued";
+}
+
+export function activeConversationTurn(
+  turns: readonly Turn[],
+): (Turn & { jobId: string }) | undefined {
+  const turn =
+    turns.find((candidate) => candidate.status === "running" && candidate.jobId !== undefined) ??
+    turns.find((candidate) => candidate.status === "queued" && candidate.jobId !== undefined);
+  return turn?.jobId === undefined ? undefined : { ...turn, jobId: turn.jobId };
+}
+
+export function steeringLabel(steering: Message["steering"]): string | undefined {
+  switch (steering) {
+    case "sending":
+      return "Sending to the running session";
+    case "delivered":
+      return "Received by the session";
+    case "unconfirmed":
+      return "Delivery unconfirmed";
+    default:
+      return undefined;
+  }
 }
 
 export function turnDuration(turn: Turn, now: number): string | undefined {

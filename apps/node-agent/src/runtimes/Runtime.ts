@@ -11,6 +11,7 @@ import type {
   RuntimeTurnPayload,
   RuntimeWarmPayload,
   SessionExchange,
+  SteerDelivery,
   UsageLimits,
 } from "@noctis/contracts";
 
@@ -56,7 +57,7 @@ export interface RuntimeSink {
    * works. The handler says whether the message reached the running turn;
    * false once the turn has ended, and the core runs it as a turn of its own.
    */
-  steerable?(handler: (text: string) => boolean | Promise<boolean>): void;
+  steerable?(handler: (text: string) => SteerDelivery | Promise<SteerDelivery>): void;
 }
 
 export interface RuntimeUpload {

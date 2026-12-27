@@ -595,9 +595,13 @@ export const NodeFrameSchema = z.discriminatedUnion("kind", [
       jobId: UuidSchema,
       steerId: UuidSchema,
       delivered: z.boolean(),
+      unconfirmed: z.literal(true).optional(),
     })
     .strict(),
 ]);
+
+/** False means the runtime refused the steer. Unconfirmed means it may have read it. */
+export type SteerDelivery = boolean | "unconfirmed";
 
 /** Core -> node. */
 export const NodeServerFrameSchema = z.discriminatedUnion("kind", [

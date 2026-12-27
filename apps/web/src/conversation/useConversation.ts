@@ -5,6 +5,7 @@ import type {
   ModelRef,
   OrchestrationEvent,
   RuntimeItem,
+  SendConversationMessageCommand,
   ServerFrame,
 } from "@noctis/contracts";
 import {
@@ -36,6 +37,7 @@ export const MessageSchema = z
     body: z.string(),
     createdAt: z.string().min(1),
     protocolId: z.string().min(1).optional(),
+    steering: z.enum(["sending", "delivered", "unconfirmed"]).optional(),
   })
   .strict();
 
@@ -191,6 +193,7 @@ export interface SendOptions {
   /** Present only when the selector overrides the identity's default. */
   model?: ModelRef;
   files?: readonly File[];
+  duringTurn?: NonNullable<SendConversationMessageCommand["duringTurn"]>;
   /** Absent means the chosen node's first writable root, which the core picks. */
   rootGrantId?: string;
 }
@@ -581,6 +584,9 @@ export function createConversation(
         void loadMessages(event.streamId);
         return;
       }
+      case "identity.message_delivery_changed.v1":
+        if (event.streamId === threadId) void loadMessages(event.streamId);
+        return;
       case "identity.turn_item.v1": {
         const payload = TurnItemPayloadSchema.safeParse(event.payload);
         if (!workingThreads.has(event.streamId)) {
@@ -600,6 +606,7 @@ export function createConversation(
         set({ officeRevision: event.sequence });
         if (event.streamId === threadId) {
           void loadTurns(event.streamId);
+          if (event.type === "identity.turn_completed.v1") void loadMessages(event.streamId);
           void refreshThread();
         } else if (
           event.type === "identity.turn_started.v1" &&
@@ -806,7 +813,10 @@ export function createConversation(
       return false;
     }
 
-    const sendThreadId = options?.threadId ?? openThreadId;
+    const sendThreadId =
+      options?.threadId ??
+      openThreadId ??
+      (options?.duringTurn === undefined ? undefined : state.thread?.id);
     const body = await command("conversation.send", {
       identityId,
       text,
@@ -818,6 +828,7 @@ export function createConversation(
       ...(options?.model === undefined ? {} : { model: options.model }),
       ...(options?.rootGrantId === undefined ? {} : { rootGrantId: options.rootGrantId }),
       ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
+      ...(options?.duringTurn === undefined ? {} : { duringTurn: options.duringTurn }),
     });
 
     if (body === undefined) {
@@ -825,6 +836,19 @@ export function createConversation(
       // sendable. Offered rather than retried automatically — "run this on a
       // different machine" is a decision about where the owner's files are,
       // and it is not one to make on their behalf.
+      if (options?.duringTurn !== undefined) {
+        if (lastRefusal?.reason === "active_turn_changed") {
+          fail(
+            "The turn you were steering has ended or changed. Your message is still in the composer.",
+          );
+        } else if (lastRefusal?.reason === "steering_unavailable") {
+          fail(
+            "The running session could not take your message. Your draft is still in the composer.",
+          );
+        }
+        return false;
+      }
+
       if (lastRefusal?.reason === "node_offline") {
         set({
           offlineRetry: { text, options: options ?? {} },

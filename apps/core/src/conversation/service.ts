@@ -23,6 +23,7 @@ import type {
   RuntimeTurnPayload,
   RuntimeWarmPayload,
   SendConversationMessageCommand,
+  SteerDelivery,
   StreamType,
   WarmConversationCommand,
 } from "@noctis/contracts";
@@ -48,7 +49,12 @@ import { runCommand } from "../kernel.js";
 import { revokeMcpTokens } from "../mcp/tokens.js";
 import type { Dispatcher } from "../nodes/dispatch.js";
 import type { NodeJobRecord } from "../nodes/jobs.js";
-import { cancelJob, enqueueJobInTransaction, getJob } from "../nodes/jobs.js";
+import {
+  cancelJob,
+  cancelJobInTransaction,
+  enqueueJobInTransaction,
+  getJob,
+} from "../nodes/jobs.js";
 import {
   getOwnerPresence,
   listNodes,
@@ -104,6 +110,7 @@ export interface Message {
   body: string;
   createdAt: string;
   protocolId?: string;
+  steering?: "sending" | "delivered" | "unconfirmed";
 }
 
 type TurnRow = {
@@ -130,6 +137,7 @@ type MessageRow = {
   thread_id: string;
   role: string;
   protocol_id: string | null;
+  steering: NonNullable<Message["steering"]> | null;
   created_at: string;
   body: string | null;
 };
@@ -221,7 +229,7 @@ export function listRecentTurns(db: NoctisDatabase, limit: number): Turn[] {
 export function listMessages(db: NoctisDatabase, threadId: string, limit: number): Message[] {
   const rows = db
     .prepare(
-      `SELECT m.id, m.thread_id, m.role, m.protocol_id, m.created_at, c.body
+      `SELECT m.id, m.thread_id, m.role, m.protocol_id, m.steering, m.created_at, c.body
          FROM identity_messages m
          LEFT JOIN identity_message_content c ON c.message_id = m.id
         WHERE m.thread_id = ?
@@ -237,6 +245,7 @@ export function listMessages(db: NoctisDatabase, threadId: string, limit: number
     body: row.body ?? "",
     createdAt: row.created_at,
     ...(row.protocol_id === null ? {} : { protocolId: row.protocol_id }),
+    ...(row.steering === null ? {} : { steering: row.steering }),
   }));
 }
 
@@ -372,6 +381,9 @@ interface TurnRequest {
 /** The owner's message on its way to a running turn, until the node says whether it landed. */
 interface PendingSteer {
   context: CommandContext;
+  jobId: string;
+  targetNodeId: string;
+  targeted: boolean;
   threadId: string;
   messageId: string;
   text: string;
@@ -1148,7 +1160,10 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     return ok({ thread, model, rootGrantId });
   }
 
-  /** Steers on their way to a node, by steer id. Memory only: a restart forgets them. */
+  /** Receipts cannot reach a core that has restarted. Leave the message visible. */
+  kernel.db
+    .prepare("UPDATE identity_messages SET steering = 'unconfirmed' WHERE steering = 'sending'")
+    .run();
   const steers = new Map<string, PendingSteer>();
 
   function sendMessage(
@@ -1158,11 +1173,15 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     const now = kernel.clock.now();
     const at = new Date(now).toISOString();
     const turnId = kernel.ids.nextId();
-    let steer: { id: string; nodeId: string; jobId: string } | undefined;
+    let steer: { id: string; nodeId: string; jobId: string; pending: PendingSteer } | undefined;
+    let stopped: { nodeId: string; jobId: string } | undefined;
+    const during = command.duringTurn;
+    const resultId =
+      during?.mode === "steer" ? (getTurnByJobId(kernel.db, during.jobId)?.id ?? turnId) : turnId;
 
     const outcome = runCommand<Turn>(
       kernel,
-      { scope: "conversation.send", key: command.idempotencyKey, resultId: turnId },
+      { scope: "conversation.send", key: command.idempotencyKey, resultId },
       (tx) => {
         const resolved = resolveThread(tx, command, at);
 
@@ -1171,35 +1190,57 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
         }
 
         const { thread, model, rootGrantId } = resolved.value;
-        const live = runningTurn(tx, thread.id);
+        const live =
+          during === undefined ? runningTurn(tx, thread.id) : getTurnByJobId(tx, during.jobId);
+        if (
+          during !== undefined &&
+          (command.threadId !== thread.id ||
+            live?.threadId !== thread.id ||
+            (live.status !== "running" && live.status !== "queued"))
+        ) {
+          return conflict({ kind: "unavailable", entity: "turn", reason: "active_turn_changed" });
+        }
+
+        const steerModel = during === undefined ? model : command.model;
 
         // A message to a thread whose turn is still working joins that turn, the
         // way VS Code takes one mid-run. Another model or folder, or a file to
         // stage, needs a turn of its own.
         if (
+          during?.mode !== "interrupt" &&
+          command.toolless !== true &&
           live?.jobId !== undefined &&
           live.nodeId !== undefined &&
           dispatcher.isConnected(live.nodeId) &&
           (command.attachmentIds ?? []).length === 0 &&
-          (model === undefined ||
-            (model.providerId === live.model.providerId &&
-              model.model === live.model.model &&
-              model.effort === live.model.effort)) &&
+          (steerModel === undefined ||
+            (steerModel.providerId === live.model.providerId &&
+              steerModel.model === live.model.model &&
+              steerModel.effort === live.model.effort)) &&
           (rootGrantId === undefined || rootGrantId === live.rootGrantId)
         ) {
           const messageId = insertMessage(tx, kernel, thread.id, "user", command.text, at);
           const id = kernel.ids.nextId();
 
-          steer = { id, nodeId: live.nodeId, jobId: live.jobId };
-          steers.set(id, {
+          if (during !== undefined) {
+            tx.prepare(
+              "UPDATE identity_messages SET steering = 'sending', steer_job_id = ? WHERE id = ?",
+            ).run(live.jobId, messageId);
+          }
+
+          const pending: PendingSteer = {
             context,
+            jobId: live.jobId,
+            targetNodeId: live.nodeId,
+            targeted: during !== undefined,
             threadId: thread.id,
             messageId,
             text: command.text,
             model: live.model,
             ...(live.rootGrantId === undefined ? {} : { rootGrantId: live.rootGrantId }),
             ...(thread.nodeId === undefined ? {} : { nodeId: thread.nodeId }),
-          });
+          };
+          steer = { id, nodeId: live.nodeId, jobId: live.jobId, pending };
 
           return ok({
             value: live,
@@ -1216,37 +1257,66 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
           });
         }
 
-        return openTurn(
+        if (during?.mode === "steer") {
+          return conflict({ kind: "unavailable", entity: "turn", reason: "steering_unavailable" });
+        }
+
+        const targetRoot = rootGrantId ?? (during === undefined ? undefined : live?.rootGrantId);
+        const targetNode = during === undefined ? thread.nodeId : (live?.nodeId ?? thread.nodeId);
+        const opened = openTurn(
           tx,
           context,
           thread,
           {
             text: command.text,
-            model,
-            ...(rootGrantId === undefined ? {} : { rootGrantId }),
-            ...(thread.nodeId === undefined ? {} : { nodeId: thread.nodeId }),
+            model: during === undefined ? model : (command.model ?? live?.model),
+            ...(targetRoot === undefined ? {} : { rootGrantId: targetRoot }),
+            ...(targetNode === undefined ? {} : { nodeId: targetNode }),
             attachmentIds: command.attachmentIds ?? [],
             ...(command.toolless === true ? { toolless: true as const } : {}),
           },
           turnId,
           now,
         );
+        if (during === undefined || !opened.ok) return opened;
+        if (opened.value.value.jobId === undefined) {
+          return conflict({
+            kind: "unavailable",
+            entity: "turn",
+            reason: "replacement_unavailable",
+          });
+        }
+
+        const cancelled = cancelJobInTransaction(tx, kernel, context, during.jobId);
+        if (!cancelled.ok) return conflict(cancelled.conflict);
+        const nodeId = cancelled.value.value.job.nodeId;
+        if (nodeId !== undefined) {
+          stopped = { nodeId, jobId: during.jobId };
+          // A first turn only teaches the core its provider session on return.
+          tx.prepare(
+            "UPDATE node_jobs SET resume_after_job_id = ?, resume_deadline = ? WHERE id = ?",
+          ).run(during.jobId, new Date(now + 15_000).toISOString(), opened.value.value.jobId);
+        }
+        return ok({
+          value: opened.value.value,
+          events: [...cancelled.value.events, ...opened.value.events],
+        });
       },
     );
 
     if (steer !== undefined && outcome.ok) {
-      const pending = steers.get(steer.id);
+      steers.set(steer.id, steer.pending);
 
-      if (
-        pending !== undefined &&
-        !dispatcher.sendSteer(steer.nodeId, steer.jobId, steer.id, pending.text)
-      ) {
+      if (!dispatcher.sendSteer(steer.nodeId, steer.jobId, steer.id, steer.pending.text)) {
         onSteered(steer.nodeId, steer.jobId, steer.id, false);
       }
 
       return outcome;
     }
 
+    if (outcome.ok && stopped !== undefined) {
+      dispatcher.sendCancel(stopped.nodeId, stopped.jobId);
+    }
     dispatchOpened(outcome);
 
     return outcome;
@@ -1257,14 +1327,46 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
    * taken (the turn ended first, or the agent cannot be steered), the message
    * runs as the next turn, on the model and in the folder the steered one had.
    */
-  function onSteered(_nodeId: string, _jobId: string, steerId: string, delivered: boolean): void {
+  function onSteered(
+    nodeId: string,
+    jobId: string,
+    steerId: string,
+    delivery: SteerDelivery,
+  ): void {
     const pending = steers.get(steerId);
-
+    if (pending?.targetNodeId !== nodeId || pending.jobId !== jobId) return;
     steers.delete(steerId);
 
-    if (pending === undefined || delivered) {
+    if (pending.targeted) {
+      const status = delivery === true ? "delivered" : "unconfirmed";
+      const at = nowIso();
+      runCommand(
+        kernel,
+        { scope: "conversation.steer_delivery", key: steerId, resultId: pending.messageId },
+        (tx) => {
+          tx.prepare("UPDATE identity_messages SET steering = ? WHERE id = ?").run(
+            status,
+            pending.messageId,
+          );
+          return ok({
+            value: pending.messageId,
+            events: [
+              draft(
+                pending.context,
+                "identity",
+                pending.threadId,
+                "identity.message_delivery_changed.v1",
+                { messageId: pending.messageId, status },
+                at,
+              ),
+            ],
+          });
+        },
+      );
       return;
     }
+
+    if (delivery !== false) return;
 
     const now = kernel.clock.now();
     const turnId = kernel.ids.nextId();
@@ -1912,17 +2014,32 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
     const turn = getTurnByJobId(kernel.db, jobId);
     const parsed = RuntimeTurnEvidenceSchema.safeParse(evidence);
 
-    if (
-      turn === undefined ||
-      turn.status !== "cancelled" ||
-      turn.nodeId !== nodeId ||
-      !parsed.success ||
-      parsed.data.sessionRef === undefined
-    ) {
-      return;
-    }
+    if (turn === undefined || turn.status !== "cancelled" || turn.nodeId !== nodeId) return;
 
-    keepSession(kernel.db, turn, parsed.data.sessionRef, nowIso());
+    const sessionRef = parsed.success ? parsed.data.sessionRef : undefined;
+    const at = nowIso();
+    if (sessionRef !== undefined) keepSession(kernel.db, turn, sessionRef, at);
+
+    // Release the replacement only after we've had the chance to give it the
+    // session reported by the stopped turn. A different folder starts afresh.
+    const resumed = kernel.db
+      .prepare(
+        `UPDATE node_jobs SET resume_after_job_id = NULL, resume_deadline = NULL,
+        payload_json = CASE WHEN ? IS NOT NULL
+          AND json_extract(payload_json, '$.model.providerId') = ?
+          AND json_extract(payload_json, '$.primaryRootGrantId') = ?
+          THEN json_remove(json_set(payload_json, '$.sessionRef', ?), '$.forkSession')
+          ELSE payload_json END
+        WHERE resume_after_job_id = ? AND status = 'queued'`,
+      )
+      .run(
+        sessionRef ?? null,
+        turn.model.providerId,
+        turn.rootGrantId ?? null,
+        sessionRef ?? null,
+        jobId,
+      );
+    if (resumed.changes > 0) dispatcher.pass();
   }
 
   function completeTurn(jobId: string, final: Final): void {
@@ -1946,6 +2063,9 @@ export function createConversationService(deps: ConversationServiceDeps): Conver
         tx.prepare(
           `UPDATE identity_turns SET status = ?, failure_reason = ?, completed_at = ? WHERE id = ?`,
         ).run(final.status, final.failureReason ?? null, at, turn.id);
+        tx.prepare(
+          "UPDATE identity_messages SET steering = 'unconfirmed' WHERE steer_job_id = ? AND steering = 'sending'",
+        ).run(jobId);
 
         // The limit stopped this turn: wait it out, if the owner asked for that.
         if (final.limitHit !== undefined) {

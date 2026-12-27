@@ -12,7 +12,7 @@ import type { IdentityRuntimeState } from "../identities/useIdentityRuntime.js";
 import { useIsMobile } from "../layout/useIsMobile.js";
 import { buttonStyle } from "../layout/Page.js";
 import { usePendingAction } from "../layout/ActionButton.js";
-import { isTurnRunning } from "./turn-activity.js";
+import { activeConversationTurn, steeringLabel } from "./turn-activity.js";
 import type { CoreTransport } from "../transport/CoreTransport.js";
 import { GlucoseBadge } from "../health/GlucoseBadge.js";
 import { ProductivityPresence } from "./ProductivityPresence.js";
@@ -98,9 +98,7 @@ export function Presence({
   const wakeWhileTyping = useWakeWhileTyping(transport);
   const state = intelligenceState(conversation, listening, asleep);
   const stop = usePendingAction();
-  const activeTurn = conversation.turns.findLast(
-    (turn) => isTurnRunning(turn) && turn.jobId !== undefined,
-  );
+  const activeTurn = activeConversationTurn(conversation.turns);
   const questions = openQuestions(conversation.turns);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -139,8 +137,10 @@ export function Presence({
   const error = conversation.error ?? identity.error;
   const accent = identityAccent[identityId].primary;
   const exchange = sent ? lastExchange(conversation) : undefined;
+  const latestUser = conversation.messages.findLast((message) => message.role === "user");
+  const steerStatus = sent ? steeringLabel(latestUser?.steering) : undefined;
   const asking = conversation.turns.at(-1);
-  const presenceRun = lastRun(conversation.turns);
+  const presenceRun = activeTurn ?? lastRun(conversation.turns);
   const addPanel = (
     <AddPanel
       transport={transport}
@@ -444,6 +444,7 @@ export function Presence({
             defaultModel={conversation.defaultModel}
             disabled={transport === undefined}
             steering={activeTurn !== undefined}
+            {...(activeTurn === undefined ? {} : { activeTurn })}
             stopping={stop.pending}
             {...(activeTurn?.jobId === undefined
               ? {}
@@ -493,6 +494,11 @@ export function Presence({
             >
               New chat
             </button>
+          )}
+          {steerStatus !== undefined && (
+            <p role="status" style={{ color: typography.color.muted }}>
+              {steerStatus}
+            </p>
           )}
           {error !== undefined && (
             <p role="alert" style={{ color: semantic.error }}>

@@ -48,7 +48,14 @@ import type { FileTarget } from "./files-view.js";
 import { locateInRoots } from "./files-view.js";
 import { AgentMap } from "./AgentMap.js";
 import { ExchangeOutputs } from "./ExchangeOutputs.js";
-import { isTurnRunning, messageTime, turnActivity, turnTiming } from "./turn-activity.js";
+import {
+  activeConversationTurn,
+  isTurnRunning,
+  messageTime,
+  steeringLabel,
+  turnActivity,
+  turnTiming,
+} from "./turn-activity.js";
 
 /** How near the end still counts as being at it: a thumb rarely lands on the last pixel. */
 const FOLLOW_SLACK_PX = 80;
@@ -560,7 +567,7 @@ export function Threads({
   const delegated = thread?.parentThreadId !== undefined;
   const [now, setNow] = useState(Date.now);
   const running = turns.some(isTurnRunning);
-  const activeTurn = turns.findLast((turn) => isTurnRunning(turn) && turn.jobId !== undefined);
+  const activeTurn = activeConversationTurn(turns);
   const stop = usePendingAction();
   useEffect(() => {
     setNow(Date.now());
@@ -637,7 +644,7 @@ export function Threads({
   const pinned =
     editorRootLabel(conversation.roots) ??
     (thread === undefined ? undefined : pinnedTo(thread, conversation.roots));
-  const current = lastRun(turns);
+  const current = activeTurn ?? lastRun(turns);
   const subtitle =
     thread === undefined
       ? `${displayName} · nothing said yet`
@@ -864,6 +871,11 @@ export function Threads({
                               : entry.message.body
                           }
                         />
+                        {entry.message.steering !== undefined && (
+                          <small role="status" style={{ color: typography.color.muted }}>
+                            {steeringLabel(entry.message.steering)}
+                          </small>
+                        )}
                         {entry.message.role === "user" && (
                           <div style={{ display: "grid", gap: spacing.xs }}>
                             <ExchangeOutputs
@@ -1080,6 +1092,7 @@ export function Threads({
                 {...(thread === undefined ? {} : { threadId: thread.id })}
                 {...(current === undefined ? {} : { current })}
                 steering={running}
+                {...(activeTurn === undefined ? {} : { activeTurn })}
                 stopping={stop.pending}
                 {...(activeTurn?.jobId === undefined
                   ? {}

@@ -1,4 +1,10 @@
-import type { RuntimeAsk, RuntimeDelegation, RuntimeDelta, RuntimeItem } from "@noctis/contracts";
+import type {
+  RuntimeAsk,
+  RuntimeDelegation,
+  RuntimeDelta,
+  RuntimeItem,
+  SteerDelivery,
+} from "@noctis/contracts";
 
 /** What a node says mid-turn. The socket hands these over; it persists none of them. */
 export interface RuntimeFrameHandlers {
@@ -7,7 +13,7 @@ export interface RuntimeFrameHandlers {
   onAsk(nodeId: string, jobId: string, ask: RuntimeAsk): void;
   onDelegate(nodeId: string, jobId: string, delegation: RuntimeDelegation): void;
   /** Whether a steer reached the running turn. */
-  onSteered(nodeId: string, jobId: string, steerId: string, delivered: boolean): void;
+  onSteered(nodeId: string, jobId: string, steerId: string, delivery: SteerDelivery): void;
   /** A result the job record refused because the job was already cancelled. */
   onLateResult(nodeId: string, jobId: string, evidence: unknown): void;
 }
@@ -50,8 +56,8 @@ export function createRuntimeFrameHub(onError?: (error: unknown) => void): Runti
     onDelegate(nodeId, jobId, delegation) {
       each((handlers) => handlers.onDelegate?.(nodeId, jobId, delegation));
     },
-    onSteered(nodeId, jobId, steerId, delivered) {
-      each((handlers) => handlers.onSteered?.(nodeId, jobId, steerId, delivered));
+    onSteered(nodeId, jobId, steerId, delivery) {
+      each((handlers) => handlers.onSteered?.(nodeId, jobId, steerId, delivery));
     },
     onLateResult(nodeId, jobId, evidence) {
       each((handlers) => handlers.onLateResult?.(nodeId, jobId, evidence));

@@ -333,9 +333,7 @@ export function attachNodeSocket(deps: NodeSocketDeps): SocketRealm {
 
         // A stopped turn is cancelled before its node reports back, and the
         // node's result is refused. Its session is still the thread's.
-        if (outcome === "succeeded") {
-          deps.runtime.onLateResult(nodeId, jobId, evidence);
-        }
+        deps.runtime.onLateResult(nodeId, jobId, outcome === "succeeded" ? evidence : undefined);
 
         return;
       }
@@ -440,7 +438,12 @@ export function attachNodeSocket(deps: NodeSocketDeps): SocketRealm {
           // Not admitted like the frames above: the turn may have ended by the
           // time the node answers, and that is the answer, not a protocol fault.
           if (getJob(deps.kernel.db, frame.jobId)?.job.nodeId === nodeId) {
-            deps.runtime.onSteered(nodeId, frame.jobId, frame.steerId, frame.delivered);
+            deps.runtime.onSteered(
+              nodeId,
+              frame.jobId,
+              frame.steerId,
+              frame.unconfirmed === true ? "unconfirmed" : frame.delivered,
+            );
           }
           return;
         case "result":

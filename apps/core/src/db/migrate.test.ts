@@ -268,7 +268,13 @@ describe("migrate", () => {
       ]),
     );
     expect(runtimeSessions).toEqual(expect.arrayContaining(["fork_pending", "root_grant_id"]));
-    expect(version.v).toBe(36);
+    expect(version.v).toBe(37);
+    expect(columns("identity_messages")).toEqual(
+      expect.arrayContaining(["steer_job_id", "steering"]),
+    );
+    expect(columns("node_jobs")).toEqual(
+      expect.arrayContaining(["resume_after_job_id", "resume_deadline"]),
+    );
     expect(tables).toEqual(
       expect.arrayContaining([
         "health_report",

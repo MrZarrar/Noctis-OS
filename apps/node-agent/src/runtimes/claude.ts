@@ -708,7 +708,7 @@ interface ClaudeProcess extends LiveProcess {
     prompt: string,
     timeZone?: string,
     targets?: RuntimeTargets,
-    steer?: { uuid: ReturnType<typeof randomUUID>; priority: "next" },
+    steer?: { uuid: ReturnType<typeof randomUUID>; priority: "now"; origin: { kind: "human" } },
   ): void;
   /**
    * Hands a reused process the token its next turn was given for the vault tools. The core
@@ -983,6 +983,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
             systemPrompt: { type: "preset" as const, preset: "claude_code" as const, append: card },
           }),
       includePartialMessages: true,
+      extraArgs: { "replay-user-messages": null },
       // A line on what each sub-agent is doing, so the owner is not watching a spinner.
       agentProgressSummaries: true,
       abortController: controller,
@@ -1081,7 +1082,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
     /** The last time the CLI said a limit stopped it, and when it lifts: kept to tell a failed turn why. */
     let rejected: RuntimeTurnEvidence["limitHit"];
     /** The owner's mid-turn messages the CLI has not yet said it answered. */
-    const steered = new Set<string>();
+    const steered = new Map<string, (delivery: true | "unconfirmed") => void>();
 
     function emit(item: RuntimeItem): void {
       if (item.status !== "in_progress") {
@@ -1120,6 +1121,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
 
         settled = true;
         signal.removeEventListener("abort", cancel);
+        for (const acknowledge of steered.values()) acknowledge("unconfirmed");
+        steered.clear();
 
         if (holds.get(payload.threadId) === release) {
           holds.delete(payload.threadId);
@@ -1317,6 +1320,10 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
               break;
             }
             case "user": {
+              if ("isReplay" in message && message.isReplay === true) {
+                steered.get(message.uuid)?.(true);
+              }
+
               const content = message.message.content;
 
               if (typeof content === "string") {
@@ -1378,17 +1385,20 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
                 ...(typeof wrote === "number" ? { cacheWriteTokens: wrote } : {}),
               };
 
-              // A steer the CLI folded into this answer, or ran as its own turn
-              // since, is answered. One still queued keeps the turn open for
-              // its answer; a CLI too old to say which it took is taken at its word.
+              // A replay confirms receipt. The result IDs separately tell us
+              // which steers have had a response.
               const answered =
                 message.user_message_uuids ??
                 (message.user_message_uuid === undefined ? undefined : [message.user_message_uuid]);
 
-              if (answered === undefined) {
+              for (const uuid of answered ?? []) {
+                steered.get(uuid)?.(true);
+                steered.delete(uuid);
+              }
+
+              if (answered === undefined && (message.queued_turn_count ?? 0) === 0) {
+                for (const acknowledge of steered.values()) acknowledge("unconfirmed");
                 steered.clear();
-              } else {
-                for (const uuid of answered) steered.delete(uuid);
               }
 
               if (message.subtype === "success") {
@@ -1539,9 +1549,14 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Runtime
 
         const uuid = randomUUID();
 
-        steered.add(uuid);
-        proc.send(text, payload.ownerTimeZone, payload.targets, { uuid, priority: "next" });
-        return true;
+        return new Promise<true | "unconfirmed">((acknowledge) => {
+          steered.set(uuid, acknowledge);
+          proc.send(text, payload.ownerTimeZone, payload.targets, {
+            uuid,
+            priority: "now",
+            origin: { kind: "human" },
+          });
+        });
       });
 
       if (!proc.alive) {
