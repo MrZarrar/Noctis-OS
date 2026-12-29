@@ -137,11 +137,15 @@ export function Files({
   function selectAll(entries: readonly Entry[]): void {
     const next = new Map(picked);
 
-    for (const entry of entries) {
-      if (entry.kind === "file") {
-        const path = childPath(folder, entry.name);
-        next.set(path, pickedFile(entry, path));
-      }
+    const all = entries.filter((entry) => entry.kind === "file");
+    // Notes beside videos would stop a phone offering to save them to Photos.
+    const media = all.filter((entry) =>
+      ["video", "image"].includes(viewerKind(entry.name, entry.sizeBytes)),
+    );
+
+    for (const entry of media.length > 0 ? media : all) {
+      const path = childPath(folder, entry.name);
+      next.set(path, pickedFile(entry, path));
     }
 
     setPicked(next);
