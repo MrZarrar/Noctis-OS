@@ -8,6 +8,7 @@ import { useIsMobile } from "../layout/useIsMobile.js";
 import { Page, SectionHeading, Skeleton, buttonStyle, glass } from "../layout/Page.js";
 import { useBackLayer } from "../navigation/back.js";
 import type { CoreTransport } from "../transport/CoreTransport.js";
+import { DownloadBar, type PickedFile } from "./DownloadBar.js";
 import type { FileTarget } from "./files-view.js";
 import { childPath, filesQuery, parentPath, viewerKind } from "./files-view.js";
 import { useFileText } from "./useFileText.js";
@@ -112,6 +113,39 @@ export function Files({
   const viewer = useBackLayer("file", opened !== undefined, () => {
     setOpened(undefined);
   });
+  // Picked files by path, kept while moving between folders of one place.
+  const [picked, setPicked] = useState<ReadonlyMap<string, PickedFile>>();
+  // Only a window that can load files by link can download them.
+  const canDownload = transport?.contentUrl !== undefined;
+
+  function pickedFile(entry: Entry, path: string): PickedFile {
+    const url = transport?.contentUrl?.(`/files/content?${filesQuery(place!, path)}`) ?? "";
+
+    return { name: entry.name, sizeBytes: entry.sizeBytes, url };
+  }
+
+  function toggle(entry: Entry, path: string): void {
+    const next = new Map(picked);
+
+    if (!next.delete(path)) {
+      next.set(path, pickedFile(entry, path));
+    }
+
+    setPicked(next);
+  }
+
+  function selectAll(entries: readonly Entry[]): void {
+    const next = new Map(picked);
+
+    for (const entry of entries) {
+      if (entry.kind === "file") {
+        const path = childPath(folder, entry.name);
+        next.set(path, pickedFile(entry, path));
+      }
+    }
+
+    setPicked(next);
+  }
 
   useEffect(() => {
     if (target !== undefined) {
@@ -181,6 +215,7 @@ export function Files({
     viewer.dismiss();
 
     if (folder === "") {
+      setPicked(undefined);
       setPlace(undefined);
     } else {
       setFolder(parentPath(folder));
@@ -274,7 +309,7 @@ export function Files({
           <button type="button" onClick={back} style={buttonStyle}>
             {folder === "" ? "Places" : "Up"}
           </button>
-          <span style={{ display: "grid", minWidth: 0 }}>
+          <span style={{ display: "grid", minWidth: 0, flex: 1 }}>
             <span style={ellipsis}>
               {folder === "" ? folderName(place.path) : (folder.split("/").at(-1) ?? folder)}
             </span>
@@ -285,6 +320,21 @@ export function Files({
               {folder === "" ? "" : `/${folder}`}
             </span>
           </span>
+          {canDownload && picked !== undefined && listing.state === "ready" && (
+            <button type="button" onClick={() => selectAll(listing.entries)} style={buttonStyle}>
+              All
+            </button>
+          )}
+          {canDownload && (
+            <button
+              type="button"
+              aria-pressed={picked !== undefined}
+              onClick={() => setPicked(picked === undefined ? new Map() : undefined)}
+              style={buttonStyle}
+            >
+              {picked === undefined ? "Select" : "Done"}
+            </button>
+          )}
         </div>
 
         {listing.state === "loading" && (
@@ -306,15 +356,19 @@ export function Files({
             )}
             {listing.entries.map((entry) => {
               const path = childPath(folder, entry.name);
-              const selected = opened?.path === path;
+              const picking = picked !== undefined && entry.kind === "file";
+              const selected = picking ? picked.has(path) : opened?.path === path;
 
               return (
                 <li key={entry.name}>
                   <button
                     type="button"
-                    aria-current={selected ? "true" : undefined}
+                    aria-current={!picking && selected ? "true" : undefined}
+                    aria-pressed={picking ? selected : undefined}
                     onClick={() => {
-                      if (entry.kind === "directory") {
+                      if (picking) {
+                        toggle(entry, path);
+                      } else if (entry.kind === "directory") {
                         viewer.dismiss();
                         setFolder(path);
                       } else {
@@ -335,7 +389,17 @@ export function Files({
                             : typography.color.muted,
                       }}
                     >
-                      <NavIcon item="Files" size={18} />
+                      {picking ? (
+                        <input
+                          type="checkbox"
+                          checked={selected}
+                          readOnly
+                          tabIndex={-1}
+                          aria-hidden
+                        />
+                      ) : (
+                        <NavIcon item="Files" size={18} />
+                      )}
                     </span>
                     <span style={{ ...ellipsis, flex: 1, minWidth: 0 }}>{entry.name}</span>
                     <span
@@ -357,6 +421,14 @@ export function Files({
               </li>
             )}
           </ul>
+        )}
+
+        {picked !== undefined && (
+          <DownloadBar
+            files={[...picked.values()]}
+            phone={isMobile}
+            onClear={() => setPicked(new Map())}
+          />
         )}
       </section>
     );

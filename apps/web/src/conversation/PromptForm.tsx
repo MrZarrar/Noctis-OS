@@ -725,7 +725,10 @@ export function PromptForm({
           {aside}
         </div>
       )}
-      <div style={{ display: "flex", gap: spacing.sm, alignItems: "stretch" }}>
+      <div
+        className="noctis-prompt-row"
+        style={{ display: "flex", gap: spacing.sm, alignItems: "stretch" }}
+      >
         <div style={{ position: "relative", flex: "1 1 auto", minWidth: 0 }}>
           <textarea
             ref={textareaRef}

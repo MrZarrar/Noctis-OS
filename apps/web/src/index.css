@@ -86,6 +86,20 @@ select {
   font-size: 16px !important;
 }
 
+/* On a phone the message box takes the whole width and its buttons sit below;
+   sharing one row squeezed it to a few words a line. */
+@media (max-width: 719px) {
+  .noctis-prompt-row {
+    flex-wrap: wrap;
+  }
+  .noctis-prompt-row > div:first-child {
+    flex-basis: 100% !important;
+  }
+  .noctis-prompt-row > button {
+    flex: 1;
+  }
+}
+
 /* The shell is exactly one screen tall and every page scrolls inside it. If the
    document could scroll too, a wheel at the end of a page would carry the whole
    shell up and leave the background showing underneath. */
@@ -393,7 +407,9 @@ input[type="range"].noctis-range::-webkit-slider-thumb {
   border-radius: 50%;
   background: #f4f2fb;
   border: 2px solid rgba(21, 19, 31, 0.6);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25), 0 2px 8px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.25),
+    0 2px 8px rgba(0, 0, 0, 0.5);
 }
 input[type="range"].noctis-range::-moz-range-thumb {
   width: 18px;

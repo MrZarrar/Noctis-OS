@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { childPath, filesQuery, parentPath } from "./files-view.js";
+import { childPath, filesQuery, parentPath, shareBatches } from "./files-view.js";
+
+describe("saving many files through a phone's share sheet", () => {
+  const sized = (...sizes: number[]) => sizes.map((sizeBytes) => ({ sizeBytes }));
+
+  it("groups files in order so no batch is over the limit", () => {
+    expect(shareBatches(sized(4, 5, 3, 9, 1), 10)).toEqual([sized(4, 5), sized(3), sized(9, 1)]);
+  });
+
+  it("gives up when one file is too big to hold in memory", () => {
+    expect(shareBatches(sized(4, 11), 10)).toBeUndefined();
+  });
+});
 
 describe("paths in a shared folder", () => {
   it("steps down and back up", () => {
