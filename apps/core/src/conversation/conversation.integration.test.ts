@@ -3153,6 +3153,87 @@ describe("steering a turn that is still running", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  it("reports delivery for a targeted steer and never silently opens a second turn", async () => {
+    const core = await startTestCore();
+    const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));
+    const node = await connectFake(core, directory);
+    const { first, jobId, threadId } = await running(core, node);
+    const follow = await send(core, "strict-steer", {
+      threadId,
+      text: "use Astra",
+      duringTurn: { jobId, mode: "steer" },
+    });
+    expect(follow.body.id).toBe(first.body.id);
+    await waitFor(() => steers(node).length === 1, "a targeted steer");
+    expect((await userMessages(core, threadId)).at(-1)).toMatchObject({ steering: "sending" });
+    const steerId = (steers(node)[0] as { steerId: string }).steerId;
+    node.frame({ kind: "steered", jobId, steerId, delivered: true });
+    await waitFor(
+      async () => (await userMessages(core, threadId)).at(-1)?.steering === "delivered",
+      "delivery",
+    );
+
+    await send(core, "strict-missed", {
+      threadId,
+      text: "try another animation",
+      duringTurn: { jobId, mode: "steer" },
+    });
+    await waitFor(() => steers(node).length === 2, "a second steer");
+    node.frame({
+      kind: "steered",
+      jobId,
+      steerId: (steers(node)[1] as { steerId: string }).steerId,
+      delivered: false,
+    });
+    await waitFor(
+      async () => (await userMessages(core, threadId)).at(-1)?.steering === "unconfirmed",
+      "delivery failure",
+    );
+    expect(node.jobs()).toHaveLength(1);
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("stops exactly the named turn and starts the replacement once", async () => {
+    const core = await startTestCore();
+    const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));
+    const node = await connectFake(core, directory);
+    const { first, jobId, threadId } = await running(core, node);
+    const replacement = { threadId, text: "use Astra", duringTurn: { jobId, mode: "interrupt" } };
+    const refused = await send(core, "stop-send-invalid", {
+      ...replacement,
+      attachmentIds: ["0199a000-0000-7000-8000-0000000000ff"],
+    });
+    expect(refused.status).toBe(404);
+    expect(node.frames.some((frame) => frame.kind === "cancel")).toBe(false);
+    expect(await userMessages(core, threadId)).toHaveLength(1);
+
+    const sent = await send(core, "stop-send", replacement);
+    expect(sent.status).toBe(200);
+    expect(sent.body.id).not.toBe(first.body.id);
+    await waitFor(() => node.frames.some((frame) => frame.kind === "cancel"), "the stop signal");
+    expect(node.jobs()).toHaveLength(1);
+    expect(steers(node)).toHaveLength(0);
+    expect(node.frames).toContainEqual(expect.objectContaining({ kind: "cancel", jobId }));
+    node.frame({
+      kind: "result",
+      jobId,
+      outcome: "succeeded",
+      evidence: {
+        model: MODEL,
+        sessionRef: "stopped-session",
+        itemCount: 1,
+        stoppedReason: "cancelled",
+      },
+    });
+    await waitFor(() => node.jobs().length === 2, "the replacement job");
+    expect(lastTurnJob(node).payload.prompt).toContain("use Astra");
+    expect(lastTurnJob(node).payload.sessionRef).toBe("stopped-session");
+    await send(core, "stop-send", replacement);
+    expect(node.jobs()).toHaveLength(2);
+    expect(await userMessages(core, threadId)).toHaveLength(2);
+    rmSync(directory, { recursive: true, force: true });
+  });
+
   it("a message that picks another model, or brings a file, is a new turn", async () => {
     const core = await startTestCore();
     const directory = mkdtempSync(join(tmpdir(), "noctis-root-"));

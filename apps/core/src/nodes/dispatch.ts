@@ -143,7 +143,11 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
   }
 
   function dispatch(): void {
-    const queued = listQueuedJobs(kernel.db, DISPATCH_BATCH);
+    const queued = listQueuedJobs(
+      kernel.db,
+      DISPATCH_BATCH,
+      new Date(kernel.clock.now()).toISOString(),
+    );
 
     if (queued.length === 0) {
       return;

@@ -15,6 +15,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 import type { RuntimeAnswer, RuntimeAsk, RuntimeItem, RuntimeTurnPayload } from "@noctis/contracts";
+import type { SteerDelivery } from "@noctis/contracts";
 import { RuntimeItemSchema, RuntimeTurnEvidenceSchema } from "@noctis/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -875,8 +876,8 @@ describe("the Codex App Server runtime", () => {
   });
 
   it("THE GATE: hands the owner's mid-turn message to the running turn with turn/steer", async () => {
-    let steer: ((text: string) => boolean | Promise<boolean>) | undefined;
-    let accepted: boolean | undefined;
+    let steer: ((text: string) => SteerDelivery | Promise<SteerDelivery>) | undefined;
+    let accepted: SteerDelivery | undefined;
     const { runtime: codex, spawned } = runtime({
       async turn(server, record) {
         await new Promise((resolve) => setTimeout(resolve, 10));

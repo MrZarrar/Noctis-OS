@@ -54,6 +54,7 @@ export const EVENT_NAMES = [
   "surface.lifecycle_changed.v1",
   "identity.activated.v1",
   "identity.message_added.v1",
+  "identity.message_delivery_changed.v1",
   "authority.decision_recorded.v1",
   /**
    * Phase 8 appended these three. Section 4.3 names the decision and the

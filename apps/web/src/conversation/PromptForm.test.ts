@@ -173,12 +173,16 @@ describe("while a turn is working", () => {
         onSend: () => undefined,
         steering: true,
         onStop: () => undefined,
+        activeTurn: { jobId: "active", model: { providerId: "claude", model: "claude-example" } },
       }),
     );
 
     expect(markup).toMatch(/<button[^>]*type="button"[^>]*>Stop<\/button>/);
     expect(markup).toContain('placeholder="Add to what Vesper is doing..."');
     expect(markup).toContain(">Send<");
+    expect(markup).toMatch(
+      /<button[^>]*type="button"[^>]*disabled=""[^>]*>Stop and send<\/button>/,
+    );
   });
 
   it("shows an acknowledged stop request while it waits for the core", () => {

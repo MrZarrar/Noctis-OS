@@ -11,6 +11,7 @@ import type {
   RuntimeAsk,
   RuntimeItem,
   RuntimeProbe,
+  SteerDelivery,
 } from "@noctis/contracts";
 import {
   EnvironmentInspectEvidenceSchema,
@@ -647,7 +648,7 @@ describe("a runtime turn through the real core", () => {
 
   it("THE GATE: the owner's mid-turn message reaches the running turn, and a late one is turned away", async () => {
     const { core, credential, seen } = await turnReadyAgent();
-    const steered: Array<{ steerId: string; delivered: boolean }> = [];
+    const steered: Array<{ steerId: string; delivered: SteerDelivery }> = [];
     core.core.runtimeFrames.subscribe({
       onSteered: (_nodeId, _jobId, steerId, delivered) => steered.push({ steerId, delivered }),
     });

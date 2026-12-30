@@ -226,6 +226,11 @@ export const SendConversationMessageCommandSchema = z
      * not a thing a phone on a train should be asked to do.
      */
     attachmentIds: z.array(UuidSchema).max(8).optional(),
+    /** Act on this exact job in the named thread. */
+    duringTurn: z
+      .object({ jobId: UuidSchema, mode: z.enum(["steer", "interrupt"]) })
+      .strict()
+      .optional(),
     /** Only ever removes power: the turn runs with no tools. Used for upkeep over untrusted text. */
     toolless: z.literal(true).optional(),
   })

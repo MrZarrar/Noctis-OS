@@ -190,6 +190,7 @@ describe("migrate", () => {
     const indexes = names("index");
     const approvals = columns("approvals");
     const nodeJobs = columns("node_jobs");
+    const messages = columns("identity_messages");
     const nodes = columns("nodes");
     const threads = columns("identity_threads");
     const runtimeSessions = columns("identity_sessions");
@@ -268,7 +269,9 @@ describe("migrate", () => {
       ]),
     );
     expect(runtimeSessions).toEqual(expect.arrayContaining(["fork_pending", "root_grant_id"]));
-    expect(version.v).toBe(36);
+    expect(version.v).toBe(37);
+    expect(messages).toEqual(expect.arrayContaining(["steer_job_id", "steering"]));
+    expect(nodeJobs).toEqual(expect.arrayContaining(["resume_after_job_id", "resume_deadline"]));
     expect(tables).toEqual(
       expect.arrayContaining([
         "health_report",

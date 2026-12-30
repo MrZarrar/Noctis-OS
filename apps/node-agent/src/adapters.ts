@@ -13,6 +13,7 @@ import type {
   RuntimeDelegationResult,
   RuntimeItem,
   RuntimeProviderId,
+  SteerDelivery,
 } from "@noctis/contracts";
 import {
   EnvironmentInspectPayloadSchema,
@@ -89,7 +90,7 @@ export interface AdapterContext {
   /** Streams a live screen to the core for this job; rejects when the core hangs up. */
   streamScreen(screen: { contentType: string; body: ReadableStream<Uint8Array> }): Promise<void>;
   /** Where the owner's mid-turn messages for this job go, once the runtime can take them. */
-  steerable?(handler: (text: string) => boolean | Promise<boolean>): void;
+  steerable?(handler: (text: string) => SteerDelivery | Promise<SteerDelivery>): void;
 }
 
 export type Adapter = (payload: unknown, context: AdapterContext) => Promise<unknown>;

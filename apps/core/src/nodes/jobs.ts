@@ -105,10 +105,13 @@ export function getJob(db: NoctisDatabase, id: string): NodeJobRecord | undefine
   return row === undefined ? undefined : toRecord(row);
 }
 
-export function listQueuedJobs(db: NoctisDatabase, limit: number): NodeJobRecord[] {
+export function listQueuedJobs(db: NoctisDatabase, limit: number, nowIso: string): NodeJobRecord[] {
   const rows = db
-    .prepare(`SELECT ${JOB_COLUMNS} FROM node_jobs WHERE status = 'queued' ORDER BY id LIMIT ?`)
-    .all(limit) as JobRow[];
+    .prepare(
+      `SELECT ${JOB_COLUMNS} FROM node_jobs WHERE status = 'queued'
+      AND (resume_after_job_id IS NULL OR resume_deadline <= ?) ORDER BY id LIMIT ?`,
+    )
+    .all(nowIso, limit) as JobRow[];
 
   return rows.map(toRecord);
 }
@@ -472,78 +475,95 @@ export function completeJob(
   );
 }
 
+function changeStatusInTransaction(
+  tx: NoctisDatabase,
+  kernel: Kernel,
+  context: CommandContext,
+  input: { jobId: string; to: NodeJobStatus; reason: string },
+): Result<Mutation<NodeJobRecord>> {
+  const nowIso = new Date(kernel.clock.now()).toISOString();
+  const existing = getJob(tx, input.jobId);
+
+  if (existing === undefined) {
+    return conflict({ kind: "not_found", entity: "node_job", id: input.jobId });
+  }
+
+  const transition = transitionNodeJobStatus(existing.job.status, input.to);
+
+  if (!transition.ok) {
+    return conflict(transition.conflict);
+  }
+
+  // Leaving the node on the row would claim it still owns work it does not.
+  const clearNode = input.to === "queued";
+  // A running job is still leased: clearing the lease here would make it
+  // un-expirable, and a result that arrived years later would be accepted.
+  const keepLease = input.to === "running";
+
+  tx.prepare(
+    `UPDATE node_jobs
+        SET status = ?, lease_expires_at = ?, node_id = ?,
+            revision = revision + 1, updated_at = ?
+      WHERE id = ?`,
+  ).run(
+    input.to,
+    keepLease ? (existing.job.leaseExpiresAt ?? null) : null,
+    clearNode ? null : (existing.job.nodeId ?? null),
+    nowIso,
+    input.jobId,
+  );
+
+  const updated = getJob(tx, input.jobId);
+
+  if (updated === undefined) {
+    throw new Error(`Job ${input.jobId} vanished mid-transaction`);
+  }
+
+  return ok({
+    value: updated,
+    events: [
+      {
+        id: kernel.ids.nextId(),
+        streamType: "node_job",
+        streamId: input.jobId,
+        type: "node.job_status_changed.v1",
+        actorType: context.actorType,
+        actorId: context.actorId,
+        payloadVersion: 1,
+        payload: {
+          from: existing.job.status,
+          to: input.to,
+          reason: input.reason,
+          attempt: existing.job.attempts,
+        },
+        correlationId: context.correlationId,
+        occurredAt: nowIso,
+      },
+    ],
+  });
+}
+
 function changeStatus(
   kernel: Kernel,
   context: CommandContext,
   input: { jobId: string; to: NodeJobStatus; reason: string; scope: string; key: string },
 ): Result<NodeJobRecord> {
-  const nowIso = new Date(kernel.clock.now()).toISOString();
-
-  return runCommand<NodeJobRecord>(
-    kernel,
-    { scope: input.scope, key: input.key, resultId: input.jobId },
-    (tx) => {
-      const existing = getJob(tx, input.jobId);
-
-      if (existing === undefined) {
-        return conflict({ kind: "not_found", entity: "node_job", id: input.jobId });
-      }
-
-      const transition = transitionNodeJobStatus(existing.job.status, input.to);
-
-      if (!transition.ok) {
-        return conflict(transition.conflict);
-      }
-
-      // Leaving the node on the row would claim it still owns work it does not.
-      const clearNode = input.to === "queued";
-      // A running job is still leased: clearing the lease here would make it
-      // un-expirable, and a result that arrived years later would be accepted.
-      const keepLease = input.to === "running";
-
-      tx.prepare(
-        `UPDATE node_jobs
-            SET status = ?, lease_expires_at = ?, node_id = ?,
-                revision = revision + 1, updated_at = ?
-          WHERE id = ?`,
-      ).run(
-        input.to,
-        keepLease ? (existing.job.leaseExpiresAt ?? null) : null,
-        clearNode ? null : (existing.job.nodeId ?? null),
-        nowIso,
-        input.jobId,
-      );
-
-      const updated = getJob(tx, input.jobId);
-
-      if (updated === undefined) {
-        throw new Error(`Job ${input.jobId} vanished mid-transaction`);
-      }
-
-      return ok({
-        value: updated,
-        events: [
-          {
-            id: kernel.ids.nextId(),
-            streamType: "node_job",
-            streamId: input.jobId,
-            type: "node.job_status_changed.v1",
-            actorType: context.actorType,
-            actorId: context.actorId,
-            payloadVersion: 1,
-            payload: {
-              from: existing.job.status,
-              to: input.to,
-              reason: input.reason,
-              attempt: existing.job.attempts,
-            },
-            correlationId: context.correlationId,
-            occurredAt: nowIso,
-          },
-        ],
-      });
-    },
+  return runCommand(kernel, { scope: input.scope, key: input.key, resultId: input.jobId }, (tx) =>
+    changeStatusInTransaction(tx, kernel, context, input),
   );
+}
+
+export function cancelJobInTransaction(
+  tx: NoctisDatabase,
+  kernel: Kernel,
+  context: CommandContext,
+  jobId: string,
+): Result<Mutation<NodeJobRecord>> {
+  return changeStatusInTransaction(tx, kernel, context, {
+    jobId,
+    to: "cancelled",
+    reason: "operator_cancelled",
+  });
 }
 
 /**

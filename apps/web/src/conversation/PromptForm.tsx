@@ -67,10 +67,11 @@ export interface PromptFormProps {
   /** The open thread. Another one brings its own model and folder with it. */
   threadId?: string;
   /** What the thread's latest turn ran on, shown until the owner picks otherwise. */
-  current?: { model?: ModelRef; rootGrantId?: string };
+  current?: { model?: ModelRef; rootGrantId?: string | undefined };
   /** A turn is still working: what is sent now joins it, so the box says so. */
   steering?: boolean;
   onStop?: () => void;
+  activeTurn?: { jobId: string; model: ModelRef; rootGrantId?: string | undefined };
   stopping?: boolean;
   /** Under the identity switch: the clock, and the usage of the agent the picker is set to. */
   status?: (providerId: string | undefined) => ReactNode;
@@ -419,6 +420,7 @@ export function PromptForm({
   current,
   steering = false,
   onStop,
+  activeTurn,
   stopping = false,
   status,
   onSend,
@@ -547,7 +549,7 @@ export function PromptForm({
     setFiles((current) => [...current, ...incoming].slice(0, MAX_FILES));
   };
 
-  const submit = (): void => {
+  const submit = (interrupt = false): void => {
     const trimmed = text.trim();
     const body = sendableText(text, files.length);
 
@@ -555,7 +557,8 @@ export function PromptForm({
       return;
     }
 
-    const activates = onSwitchIdentity === undefined ? undefined : activationFor(trimmed);
+    const activates =
+      interrupt || onSwitchIdentity === undefined ? undefined : activationFor(trimmed);
 
     if (activates !== undefined) {
       onSwitchIdentity?.(activates);
@@ -567,10 +570,28 @@ export function PromptForm({
     sentUnstarted.current = threadId === undefined;
     // What the picker shows is what is sent, the default included, so the
     // thread keeps it for the next message.
+    const model = selected === undefined ? undefined : withEffort(selected, effort);
+    const targetRoot = rootGrantId === "" || lockedTo !== undefined ? undefined : rootGrantId;
+    const canSteer =
+      activeTurn !== undefined &&
+      files.length === 0 &&
+      (model === undefined ||
+        (modelKey(model) === modelKey(activeTurn.model) &&
+          model.effort === activeTurn.model.effort)) &&
+      (targetRoot === undefined || targetRoot === activeTurn.rootGrantId);
+    const duringTurn =
+      activeTurn === undefined || (!interrupt && !canSteer)
+        ? undefined
+        : {
+            jobId: activeTurn.jobId,
+            mode: interrupt ? ("interrupt" as const) : ("steer" as const),
+          };
     const outcome = onSend(body, {
-      ...(selected === undefined ? {} : { model: withEffort(selected, effort) }),
+      ...(model === undefined ? {} : { model }),
       ...(files.length === 0 ? {} : { files }),
-      ...(rootGrantId === "" || lockedTo !== undefined ? {} : { rootGrantId }),
+      ...(targetRoot === undefined ? {} : { rootGrantId: targetRoot }),
+      ...(duringTurn === undefined ? {} : { duringTurn }),
+      ...(duringTurn === undefined || threadId === undefined ? {} : { threadId }),
     });
     setText("");
     setFiles([]);
@@ -599,7 +620,7 @@ export function PromptForm({
   useEffect(() => {
     if (!spoken) return;
     setSpoken(false);
-    void (beforeSpoken?.() ?? Promise.resolve()).then(submit);
+    void (beforeSpoken?.() ?? Promise.resolve()).then(() => submit());
   }, [spoken]);
 
   const cannotSend =
@@ -872,6 +893,16 @@ export function PromptForm({
             style={buttonStyle}
           >
             {stopping ? "Stopping..." : "Stop"}
+          </button>
+        )}
+        {steering && activeTurn !== undefined && (
+          <button
+            type="button"
+            disabled={cannotSend}
+            onClick={() => submit(true)}
+            style={buttonStyle}
+          >
+            Stop and send
           </button>
         )}
         {offersCompact({ threadId, providerId: selected?.providerId, steering }) && (
