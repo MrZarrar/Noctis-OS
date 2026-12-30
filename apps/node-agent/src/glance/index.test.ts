@@ -209,6 +209,27 @@ describe("createGlanceController", () => {
     expect(state.calls.filter((call) => call === "show")).toHaveLength(1);
   });
 
+  it.each([undefined, false, true])(
+    "puts glance on the second monitor on clap with prior visibility %s",
+    async (visible) => {
+      const { state, desktop } = fakeDesktop();
+      const path = join(home(), "glance-window.json");
+      const saved = { x: 200, y: 100, width: 1360, height: 900 };
+      writeFileSync(path, JSON.stringify(saved));
+      if (visible !== undefined) state.window = { rect: saved, visible };
+      const glance = createGlanceController(desktop, path, { pollMs: 1 });
+
+      await glance.ensureShown();
+      expect(state.window).toEqual({
+        visible: true,
+        rect: { x: 2840, y: 318, width: 1360, height: 900 },
+      });
+      await glance.toggle();
+      await glance.toggle();
+      expect(state.window).toEqual({ visible: true, rect: saved });
+    },
+  );
+
   it("opens hidden at start, then toggles without ever taking the focus", async () => {
     const { state, desktop } = fakeDesktop();
     const dir = home();

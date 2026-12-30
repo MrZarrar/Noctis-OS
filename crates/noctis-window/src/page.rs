@@ -31,17 +31,24 @@ impl Role {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenRequest {
+    App,
+    AppPrimary,
+    Glance,
+}
+
 #[derive(Debug)]
 pub struct Launch {
     pub core: Url,
     pub profile: PathBuf,
-    pub role: Role,
+    pub request: OpenRequest,
 }
 
 impl Launch {
     pub fn parse(args: Vec<OsString>) -> Result<Self, &'static str> {
-        let [core, profile, role] = <[OsString; 3]>::try_from(args)
-            .map_err(|_| "usage: noctis <core url> <profile folder> app|glance")?;
+        let [core, profile, request] = <[OsString; 3]>::try_from(args)
+            .map_err(|_| "usage: noctis <core url> <profile folder> app|app-primary|glance")?;
         let core = core
             .to_str()
             .and_then(http_url)
@@ -49,15 +56,16 @@ impl Launch {
         if profile.is_empty() {
             return Err("the profile folder is required");
         }
-        let role = match role.to_str() {
-            Some("app") => Role::App,
-            Some("glance") => Role::Glance,
-            _ => return Err("the requested window must be app or glance"),
+        let request = match request.to_str() {
+            Some("app") => OpenRequest::App,
+            Some("app-primary") => OpenRequest::AppPrimary,
+            Some("glance") => OpenRequest::Glance,
+            _ => return Err("the request must be app, app-primary or glance"),
         };
         Ok(Self {
             core,
             profile: profile.into(),
-            role,
+            request,
         })
     }
 }
@@ -280,9 +288,9 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(launch.profile, PathBuf::from("C:\\Noctis profile"));
-        assert_eq!(launch.role, Role::Glance);
+        assert_eq!(launch.request, OpenRequest::Glance);
         assert_eq!(
-            launch.role.page(&launch.core).as_str(),
+            Role::Glance.page(&launch.core).as_str(),
             "https://core.example:8443/?screen=Glance"
         );
         assert_eq!(
@@ -296,6 +304,15 @@ mod tests {
         assert!(parse(&["file:///C:/noctis", "profile", "app"]).is_err());
         assert!(parse(&["https://core.example", "profile", "vault"]).is_err());
         assert!(parse(&["https://core.example", "", "app"]).is_err());
+    }
+
+    #[test]
+    fn accepts_a_primary_app_launch() {
+        let args = ["https://core.example", "profile", "app-primary"].map(OsString::from);
+        assert_eq!(
+            Launch::parse(args.to_vec()).unwrap().request,
+            OpenRequest::AppPrimary
+        );
     }
 
     #[test]

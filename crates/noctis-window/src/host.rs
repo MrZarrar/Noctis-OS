@@ -20,7 +20,7 @@ use wry::{
 
 use crate::bounds::{self, Placement};
 use crate::instance::Instance;
-use crate::page::{self, Ask, Edge, Launch, Link, Role, View};
+use crate::page::{self, Ask, Edge, Launch, Link, OpenRequest, Role, View};
 use crate::win32;
 
 const LOOK: Duration = Duration::from_millis(120);
@@ -280,6 +280,7 @@ impl App {
         launch: &Launch,
         glance: &Panel,
         context: &mut WebContext,
+        on_primary: bool,
     ) -> Result<Self, Box<dyn Error>> {
         let placement_file = launch.profile.join("app-window.json");
         let saved = fs::read(&placement_file)
@@ -309,7 +310,7 @@ impl App {
         let window = builder.build(target)?;
         let popouts = Rc::new(RefCell::new(Popouts::default()));
         Popouts::prepare(&popouts, target);
-        let mut panel = Panel::new(
+        let panel = Panel::new(
             window,
             WebViewBuilder::new_with_web_context(context)
                 .with_environment(glance.view.environment()),
@@ -318,18 +319,43 @@ impl App {
             Role::App,
             Some(Rc::clone(&popouts)),
         )?;
-        panel.show();
-        if placement.is_some_and(|placement| placement.maximized) {
-            panel.window.set_maximized(true);
-        }
-        Ok(Self {
+        let mut app = Self {
             panel,
             popouts,
             placement_file,
             saved,
             pending_placement: None,
             sent_maximized: None,
-        })
+        };
+        app.show(on_primary);
+        if !on_primary && placement.is_some_and(|placement| placement.maximized) {
+            app.panel.window.set_maximized(true);
+        }
+        Ok(app)
+    }
+
+    fn show(&mut self, on_primary: bool) {
+        if on_primary {
+            let window = &self.panel.window;
+            let placement = window
+                .primary_monitor()
+                .filter(|monitor| window.current_monitor().as_ref() != Some(monitor))
+                .and_then(win32::monitor)
+                .and_then(|monitor| bounds::restore(win32::placement(window), &[monitor]));
+            if let Some(placement) = placement {
+                let rect = placement.bounds;
+                // Windows maximizes on the monitor containing the restored window.
+                if window.is_minimized() {
+                    window.set_minimized(false);
+                }
+                window.set_outer_position(PhysicalPosition::new(rect.x, rect.y));
+                window.set_inner_size(PhysicalSize::new(rect.width as u32, rect.height as u32));
+            }
+        }
+        self.panel.show();
+        if on_primary {
+            self.panel.window.set_maximized(true);
+        }
     }
 
     fn remember(&mut self, flush: bool) {
@@ -419,7 +445,7 @@ fn direction(edge: Edge) -> ResizeDirection {
 
 pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
     let launch = Launch::parse(args)?;
-    let Some(instance) = Instance::start(&launch.profile, launch.role)? else {
+    let Some(instance) = Instance::start(&launch.profile, launch.request)? else {
         return Ok(());
     };
     let pressed = Rc::new(Cell::new(None));
@@ -452,13 +478,14 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
         Role::Glance,
         None,
     )?;
-    let mut app = if launch.role == Role::App {
+    let mut app = if launch.request != OpenRequest::Glance {
         Some(App::new(
             &event_loop,
             &proxy,
             &launch,
             &glance,
             &mut context,
+            launch.request == OpenRequest::AppPrimary,
         )?)
     } else {
         None
@@ -532,10 +559,11 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
             }
             Event::MainEventsCleared => {
                 let look = Instant::now() >= next_look;
-                let requested_app = look && instance.take(Role::App);
+                let requested_primary = look && instance.take(OpenRequest::AppPrimary);
+                let requested_app = look && instance.take(OpenRequest::App);
                 if look {
                     // The hidden glance window already exists, even when the app was requested first.
-                    instance.take(Role::Glance);
+                    instance.take(OpenRequest::Glance);
                     next_look = Instant::now() + LOOK;
                     glance.retry();
                 }
@@ -545,11 +573,18 @@ pub fn run(args: Vec<OsString>) -> Result<(), Box<dyn Error>> {
                     links.push_back(page::talk_link(&launch.core));
                     follow_link = true;
                 }
-                if std::mem::take(&mut follow_link) || requested_app {
+                if std::mem::take(&mut follow_link) || requested_app || requested_primary {
                     if let Some(app) = app.as_mut() {
-                        app.panel.show();
+                        app.show(requested_primary);
                     } else {
-                        match App::new(target, &proxy, &launch, &glance, &mut context) {
+                        match App::new(
+                            target,
+                            &proxy,
+                            &launch,
+                            &glance,
+                            &mut context,
+                            requested_primary,
+                        ) {
                             Ok(created) => app = Some(created),
                             Err(error) => {
                                 eprintln!("noctis: could not open the app window: {error}");

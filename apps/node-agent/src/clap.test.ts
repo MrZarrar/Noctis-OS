@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   SAMPLE_RATE,
@@ -6,8 +9,13 @@ import {
   missingWindows,
   parseAudioDevices,
   placementWindows,
+  startClapToOpen,
   windowLaunches,
 } from "./clap.js";
+
+vi.mock("node:child_process", { spy: true });
+vi.mock("node:fs", { spy: true });
+vi.mock("./screen/view.js", () => ({ inInteractiveSession: () => Promise.resolve(true) }));
 
 /** A seeded generator, so a failing run fails the same way twice. */
 function noise(seed: number): () => number {
@@ -168,6 +176,39 @@ describe("the ffmpeg device list", () => {
 
     expect(parseAudioDevices(listing)).toEqual(["Microphone (G55)"]);
   });
+});
+
+it("requests the primary Noctis window and shows glance on every detected double clap", async () => {
+  const program = String.raw`C:\Local AppData\Noctis\noctis.exe`;
+  const stdout = new EventEmitter();
+  const child = Object.assign(new EventEmitter(), { stdout, kill: vi.fn(), unref: vi.fn() });
+  vi.mocked(existsSync).mockImplementation((path) => path === program);
+  vi.mocked(spawn).mockReturnValue(child as unknown as ReturnType<typeof spawn>);
+  const showGlance = vi.fn();
+  const url = "https://noctis.example";
+  const stop = await startClapToOpen(
+    url,
+    vi.fn(),
+    { LOCALAPPDATA: String.raw`C:\Local AppData`, NOCTIS_CLAP_MIC: "test" },
+    showGlance,
+  );
+  try {
+    const pair = audio(5, [
+      { at: 0.5, peak: 0.9 },
+      { at: 0.9, peak: 0.9 },
+    ]);
+    stdout.emit("data", Buffer.from(pair.buffer));
+    stdout.emit("data", Buffer.from(pair.buffer));
+    const args = [url, String.raw`C:\Local AppData\Noctis\glance-window`, "app-primary"];
+    expect(spawn).toHaveBeenCalledTimes(3);
+    expect(spawn).toHaveBeenNthCalledWith(2, program, args, { detached: true, stdio: "ignore" });
+    expect(spawn).toHaveBeenNthCalledWith(3, program, args, { detached: true, stdio: "ignore" });
+    expect(showGlance).toHaveBeenCalledTimes(2);
+  } finally {
+    stop();
+    vi.mocked(existsSync).mockReset();
+    vi.mocked(spawn).mockReset();
+  }
 });
 
 describe("the Chrome fallback", () => {

@@ -277,16 +277,23 @@ export function createGlanceController(
 
   const changeVisibility = async (toggle: boolean): Promise<"shown" | "hidden" | "missing"> => {
     const handle = desktop.find();
+    const monitors = desktop.monitors();
+    const secondary = toggle ? [] : monitors.filter((monitor) => !monitor.primary);
+    const screens = secondary.length > 0 ? secondary : monitors;
     if (handle !== undefined && desktop.isVisible(handle)) {
-      if (!toggle) return "shown";
-      remember(handle);
-      desktop.hide(handle);
-      return "hidden";
+      if (toggle) {
+        remember(handle);
+        desktop.hide(handle);
+        return "hidden";
+      }
+      const current = desktop.rect(handle);
+      if (current !== undefined && same(current, choosePlacement(current, screens).rect)) {
+        return "shown";
+      }
     }
     // Its own Hide button leaves without passing here, so a move before that is kept now.
     if (handle !== undefined) remember(handle);
-    const monitors = desktop.monitors();
-    const { rect } = choosePlacement(saved(), monitors);
+    const { rect } = choosePlacement(saved(), screens);
     const target = handle ?? (await launch(rect));
     if (target === undefined) return "missing";
     show(target, monitors, rect);
@@ -566,13 +573,13 @@ function keepMusicBridge(
 
 export function noctisWindowLaunch(
   coreUrl: string,
-  role: "app" | "glance",
+  request: "app" | "app-primary" | "glance",
   env: NodeJS.ProcessEnv,
 ): { program: string; args: string[] } {
   const home = winPath.join(env.LOCALAPPDATA ?? homedir(), "Noctis");
   return {
     program: env.NOCTIS_GLANCE_WINDOW?.trim() || winPath.join(home, "noctis.exe"),
-    args: [coreUrl, winPath.join(home, "glance-window"), role],
+    args: [coreUrl, winPath.join(home, "glance-window"), request],
   };
 }
 

@@ -2,7 +2,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::page::Role;
+use crate::page::OpenRequest;
 
 pub struct Instance {
     profile: PathBuf,
@@ -10,7 +10,7 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub fn start(profile: &Path, role: Role) -> io::Result<Option<Self>> {
+    pub fn start(profile: &Path, request: OpenRequest) -> io::Result<Option<Self>> {
         fs::create_dir_all(profile)?;
         let lock = OpenOptions::new()
             .read(true)
@@ -26,7 +26,7 @@ impl Instance {
             Err(TryLockError::WouldBlock) => {
                 // A request stays queued while the first process creates WebView2. Repeated
                 // requests for the same window can share a marker.
-                match File::create_new(request_path(profile, role)) {
+                match File::create_new(request_path(profile, request)) {
                     Ok(_) => Ok(None),
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(None),
                     Err(error) => Err(error),
@@ -36,16 +36,17 @@ impl Instance {
         }
     }
 
-    pub fn take(&self, role: Role) -> bool {
+    pub fn take(&self, request: OpenRequest) -> bool {
         // Removal claims the marker in one operation. A later launch can then queue another.
-        fs::remove_file(request_path(&self.profile, role)).is_ok()
+        fs::remove_file(request_path(&self.profile, request)).is_ok()
     }
 }
 
-fn request_path(profile: &Path, role: Role) -> PathBuf {
-    profile.join(match role {
-        Role::App => "noctis-open-app",
-        Role::Glance => "noctis-open-glance",
+fn request_path(profile: &Path, request: OpenRequest) -> PathBuf {
+    profile.join(match request {
+        OpenRequest::App => "noctis-open-app",
+        OpenRequest::AppPrimary => "noctis-open-app-primary",
+        OpenRequest::Glance => "noctis-open-glance",
     })
 }
 
@@ -68,25 +69,35 @@ mod tests {
         let (app, glance) = std::thread::scope(|scope| {
             let app = scope.spawn(|| {
                 barrier.wait();
-                Instance::start(&profile, Role::App).unwrap()
+                Instance::start(&profile, OpenRequest::AppPrimary).unwrap()
             });
             barrier.wait();
-            let glance = Instance::start(&profile, Role::Glance).unwrap();
+            let glance = Instance::start(&profile, OpenRequest::Glance).unwrap();
             (app.join().unwrap(), glance)
         });
         let (owner, pending) = match (app, glance) {
-            (Some(owner), None) => (owner, Role::Glance),
-            (None, Some(owner)) => (owner, Role::App),
+            (Some(owner), None) => (owner, OpenRequest::Glance),
+            (None, Some(owner)) => (owner, OpenRequest::AppPrimary),
             _ => panic!("the profile must have one owner"),
         };
         assert!(owner.take(pending));
         assert!(!owner.take(pending));
-        assert!(Instance::start(&profile, Role::App).unwrap().is_none());
-        assert!(Instance::start(&profile, Role::App).unwrap().is_none());
-        assert!(owner.take(Role::App));
-        assert!(!owner.take(Role::App));
+        assert!(Instance::start(&profile, OpenRequest::App)
+            .unwrap()
+            .is_none());
+        assert!(Instance::start(&profile, OpenRequest::AppPrimary)
+            .unwrap()
+            .is_none());
+        assert!(Instance::start(&profile, OpenRequest::AppPrimary)
+            .unwrap()
+            .is_none());
+        assert!(owner.take(OpenRequest::App));
+        assert!(owner.take(OpenRequest::AppPrimary));
+        assert!(!owner.take(OpenRequest::AppPrimary));
         drop(owner);
-        assert!(Instance::start(&profile, Role::App).unwrap().is_some());
+        assert!(Instance::start(&profile, OpenRequest::AppPrimary)
+            .unwrap()
+            .is_some());
         fs::remove_file(profile.join("noctis.lock")).unwrap();
         fs::remove_dir(profile).unwrap();
     }

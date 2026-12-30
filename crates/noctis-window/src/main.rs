@@ -1,4 +1,4 @@
-//! `noctis <core url> <profile folder> app|glance`
+//! `noctis <core url> <profile folder> app|app-primary|glance`
 //! The main app and the node-managed glance panel share one sign-in.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 

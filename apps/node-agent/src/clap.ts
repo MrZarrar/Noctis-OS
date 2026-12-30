@@ -332,7 +332,7 @@ export async function startClapToOpen(
   const threshold = Number(env.NOCTIS_CLAP_THRESHOLD) || 0.3;
   const browser = env.NOCTIS_CLAP_BROWSER?.trim() || CHROME;
   const profiles = win32.join(env.LOCALAPPDATA ?? homedir(), "Noctis", "clap");
-  const { program, args } = noctisWindowLaunch(pageUrl, "app", env);
+  const { program, args } = noctisWindowLaunch(pageUrl, "app-primary", env);
   let stopped = false;
   let child: ChildProcess | undefined;
   let retry: NodeJS.Timeout | undefined;
